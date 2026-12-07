@@ -77,6 +77,8 @@ private sealed class FamilyRoute {
     data object Requests : FamilyRoute()
     data object Monthly : FamilyRoute()
     data object Wallet : FamilyRoute()
+    data object Vault : FamilyRoute()
+    data object Weekly : FamilyRoute()
     data object TopFamilies : FamilyRoute()
 }
 
@@ -146,6 +148,8 @@ fun FamilyScreen(
                             onOpenRoom = onOpenRoom,
                             onOpenMembers = { route = FamilyRoute.Members },
                             onOpenWallet = { route = FamilyRoute.Wallet },
+                            onOpenVault = { route = FamilyRoute.Vault },
+                            onOpenWeekly = { route = FamilyRoute.Weekly },
                             onOpenRequests = { route = FamilyRoute.Requests },
                         )
                     }
@@ -220,6 +224,30 @@ fun FamilyScreen(
                         )
                     }
                 }
+                FamilyRoute.Vault -> {
+                    val currentFamily = family
+                    if (currentFamily == null) {
+                        LaunchedEffect(Unit) { route = FamilyRoute.Home }
+                        Box(modifier = Modifier.fillMaxSize())
+                    } else {
+                        FamilyVaultScreen(
+                            family = currentFamily,
+                            store = store,
+                            appState = appState,
+                            navGuard = navGuard,
+                            notice = ::notice,
+                            onBack = { route = FamilyRoute.Detail("mine") },
+                        )
+                    }
+                }
+                FamilyRoute.Weekly -> FamilyWeeklyScreen(
+                    family = family,
+                    appState = appState,
+                    navGuard = navGuard,
+                    onBack = {
+                        route = if (family != null) FamilyRoute.Detail("mine") else FamilyRoute.Home
+                    },
+                )
                 FamilyRoute.TopFamilies -> TopFamiliesScreen(
                     navGuard = navGuard,
                     onBack = { route = FamilyRoute.Home },
@@ -239,6 +267,7 @@ fun FamilyScreen(
                     onOpenMyFamily = { navGuard.tryNavigate { route = FamilyRoute.Detail("mine") } },
                     onOpenFamily = { id -> navGuard.tryNavigate { route = FamilyRoute.Detail(id) } },
                     onMonthly = { navGuard.tryNavigate { route = FamilyRoute.Monthly } },
+                    onWeekly = { navGuard.tryNavigate { route = FamilyRoute.Weekly } },
                     onTopFamilies = { navGuard.tryNavigate { route = FamilyRoute.TopFamilies } },
                     onLeave = { confirmLeave = true },
                 )
@@ -307,6 +336,7 @@ private fun FamilyHomeContent(
     onOpenMyFamily: () -> Unit,
     onOpenFamily: (String) -> Unit,
     onMonthly: () -> Unit,
+    onWeekly: () -> Unit,
     onTopFamilies: () -> Unit,
     onLeave: () -> Unit,
 ) {
@@ -521,6 +551,38 @@ private fun FamilyHomeContent(
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 "Monthly ranking",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = "Open",
+                tint = VybeDColors.Muted,
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // ---- Weekly rewards shortcut ----
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(VybeDColors.PurpleCard)
+                .clickable { onWeekly() }
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Default.EmojiEvents,
+                contentDescription = null,
+                tint = VybeDColors.Gold,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                "Weekly rewards",
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,

@@ -2,15 +2,19 @@ package com.vybed.app.ui.family
 
 import android.content.Context
 import com.vybed.app.data.state.AppState
+import com.vybed.app.data.state.WalletTx
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
+import kotlin.math.roundToLong
 import kotlin.random.Random
 
 /**
@@ -77,6 +81,15 @@ data class WalletTransfer(
     val time: String,
 )
 
+/** One family-vault ledger entry (local only). Positive = into the vault. */
+@Serializable
+data class VaultTx(
+    val id: String,
+    val label: String,
+    val amount: Long,
+    val time: String,
+)
+
 @Serializable
 data class JoinRequest(
     val id: String,
@@ -96,6 +109,14 @@ data class Family(
     val roomId: String? = null,
     val roomName: String? = null,
     val walletBalance: Long = 0L,
+    /**
+     * Family vault — the shared pot. Coins land here from level-up
+     * rewards ([familyUpgradeVaultReward]) and monthly top-10 rewards
+     * ([familyMonthlyVaultReward]); the vault is at the disposal of
+     * the family leader (Owner) — only the Owner can withdraw.
+     */
+    val vaultBalance: Long = 0L,
+    val vaultHistory: List<VaultTx> = emptyList(),
     val lastCheckInDate: String = "",
     val wheelSpinsDate: String = "",
     val wheelSpinsUsed: Int = 0,
@@ -140,6 +161,139 @@ fun wheelPrizesForLevel(level: Int): List<Long> = when {
     else -> listOf(100L, 200L, 500L, 1_000L, 2_000L)
 }
 
+// ---------------------------------------------------------------------------
+// Family vault rewards — pure port of Flutter `family_rules.dart`
+// (`familyUpgradeVaultReward` / `familyMonthlyVaultReward`), which
+// mirrors Worker `family_rules.js`. Level-up coins go into the vault
+// (see [FamilyStore.addExp]); monthly top-10 coins are the vault's
+// other income (server-settled in the full app; seeded locally here).
+// ---------------------------------------------------------------------------
+
+/** Vault coins the family vault receives on reaching [level]. */
+fun familyUpgradeVaultReward(level: Int): Long = when {
+    level <= 1 -> 0L
+    level == 2 -> 6_075_000L
+    level == 3 -> 8_100_000L
+    level == 4 -> 10_125_000L
+    level == 5 -> 12_150_000L
+    level <= 10 -> 13_500_000L
+    level <= 15 -> 16_875_000L
+    level <= 20 -> 20_250_000L
+    level <= 25 -> 28_350_000L
+    level <= 30 -> 40_500_000L
+    level <= 35 -> 56_700_000L
+    level <= 40 -> 81_000_000L
+    level <= 45 -> 101_250_000L
+    else -> 121_500_000L
+}
+
+/** Monthly vault coins for the top-10 families of the month. */
+fun familyMonthlyVaultReward(rank: Int): Long = when {
+    rank == 1 -> 40_500_000L
+    rank == 2 -> 24_300_000L
+    rank == 3 -> 16_200_000L
+    rank in 4..6 -> 8_100_000L
+    rank in 7..10 -> 4_050_000L
+    else -> 0L
+}
+
+/** Level-up vault reward table, for the vault screen (band -> coins). */
+fun familyUpgradeVaultRewardTable(): List<Pair<String, Long>> = listOf(
+    "Lv.2" to 6_075_000L,
+    "Lv.3" to 8_100_000L,
+    "Lv.4" to 10_125_000L,
+    "Lv.5" to 12_150_000L,
+    "Lv.6–10" to 13_500_000L,
+    "Lv.11–15" to 16_875_000L,
+    "Lv.16–20" to 20_250_000L,
+    "Lv.21–25" to 28_350_000L,
+    "Lv.26–30" to 40_500_000L,
+    "Lv.31–35" to 56_700_000L,
+    "Lv.36–40" to 81_000_000L,
+    "Lv.41–45" to 101_250_000L,
+    "Lv.46–50" to 121_500_000L,
+)
+
+// ---------------------------------------------------------------------------
+// Family Weekly Rewards — pure port of Flutter `family_rules.dart`
+// (mirrors Worker `family_rules.js`). Week = Monday 00:00 to Sunday
+// 23:59, UTC+3. A member's weekly gifts must be over
+// [FAMILY_WEEKLY_ELIGIBILITY_COINS] to receive a top reward.
+// ---------------------------------------------------------------------------
+
+/** A member's weekly gifts must be over this to receive a top reward. */
+const val FAMILY_WEEKLY_ELIGIBILITY_COINS: Long = 7_200_000L
+
+/** Weekly tiers: (weekly-gift threshold, leader coins). */
+val FAMILY_WEEKLY_TIERS: List<Pair<Long, Long>> = listOf(
+    148_500_000L to 6_750_000L,
+    315_000_000L to 15_150_000L,
+    765_000_000L to 37_875_000L,
+)
+
+/** Highest weekly tier reached by [weeklyGifts] coins (0 = none). */
+fun familyWeeklyTierFor(weeklyGifts: Long): Int {
+    var tier = 0
+    for ((index, tierDef) in FAMILY_WEEKLY_TIERS.withIndex()) {
+        if (weeklyGifts >= tierDef.first) tier = index + 1
+    }
+    return tier
+}
+
+/** Weekly top-15 coins for [rank] (1-15); 0 outside the top 15. */
+fun familyWeeklyTopCoins(rank: Int): Long {
+    if (rank == 1) return 2_400_000L
+    if (rank == 2) return 1_800_000L
+    if (rank == 3) return 1_065_000L
+    if (rank in 4..15) {
+        return ((390_000 - (rank - 4) * (255_000.0 / 11)) / 1000)
+            .roundToLong() * 1000L
+    }
+    return 0L
+}
+
+/** Items every tier grants (leader + all members), per the rules. */
+const val FAMILY_WEEKLY_TIER_ITEMS: String =
+    "Super Leader medal + Bronze Family frame + Tag-Bronze Family (7 days)"
+
+/** UTC+3 zone for the family week (Monday 00:00 – Sunday 23:59). */
+private val FAMILY_WEEK_TZ: TimeZone = TimeZone.getTimeZone("GMT+03:00")
+
+/** Start (Mon 00:00) and end (next Mon 00:00, exclusive) of the family week containing [nowMillis]. */
+fun familyWeekWindowMillis(nowMillis: Long): Pair<Long, Long> {
+    val cal = Calendar.getInstance(FAMILY_WEEK_TZ).apply {
+        timeInMillis = nowMillis
+        firstDayOfWeek = Calendar.MONDAY
+        set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val start = cal.timeInMillis
+    cal.add(Calendar.DAY_OF_YEAR, 7)
+    return start to cal.timeInMillis
+}
+
+/**
+ * My gift coins sent in the current family week, from the local wallet
+ * ledger: negative gift transactions only ("Sent …" from room sends,
+ * "Gift sent: …" from the Gift Festival). Backpack sends cost 0 coins
+ * and Lucky Number entries are game bets, not gifts — neither counts.
+ */
+fun weeklyGiftsTotal(transactions: List<WalletTx>, nowMillis: Long): Long {
+    val (start, end) = familyWeekWindowMillis(nowMillis)
+    var total = 0L
+    for (tx in transactions) {
+        if (tx.timeMillis < start || tx.timeMillis >= end) continue
+        if (tx.coinsDelta >= 0L) continue
+        if (tx.label.startsWith("Sent ") || tx.label.startsWith("Gift sent:")) {
+            total += -tx.coinsDelta
+        }
+    }
+    return total
+}
+
 fun todayString(): String =
     SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
@@ -179,6 +333,10 @@ fun placeholderFamilies(): List<Family> = listOf(
         roomId = "10000004",
         roomName = "Royal Darbar",
         walletBalance = 128_000L,
+        vaultBalance = 40_500_000L,
+        vaultHistory = listOf(
+            VaultTx("v1", "Monthly reward — Rank #1", 40_500_000L, "Dec 1"),
+        ),
         tasks = defaultFamilyTasks(),
         posts = listOf(
             FamilyPost("p1", "King Khan", "Welcome to Royal Darbar! Sing, chat, enjoy.", likes = 214, comments = 38, time = "2h ago"),
@@ -206,6 +364,10 @@ fun placeholderFamilies(): List<Family> = listOf(
         roomId = "10000003",
         roomName = "Singing Stars",
         walletBalance = 96_500L,
+        vaultBalance = 24_300_000L,
+        vaultHistory = listOf(
+            VaultTx("v1", "Monthly reward — Rank #2", 24_300_000L, "Dec 1"),
+        ),
         tasks = defaultFamilyTasks(),
         posts = listOf(
             FamilyPost("p1", "Anita", "Golden Voice family — auditions open every Sunday!", likes = 143, comments = 26, time = "3h ago"),
@@ -230,6 +392,10 @@ fun placeholderFamilies(): List<Family> = listOf(
         roomId = "10000002",
         roomName = "Midnight Chai Talks",
         walletBalance = 74_200L,
+        vaultBalance = 16_200_000L,
+        vaultHistory = listOf(
+            VaultTx("v1", "Monthly reward — Rank #3", 16_200_000L, "Dec 1"),
+        ),
         tasks = defaultFamilyTasks(),
         posts = listOf(
             FamilyPost("p1", "Kabir", "Midnight talks start at 12 — bring your chai.", likes = 121, comments = 30, time = "1h ago"),
@@ -251,6 +417,10 @@ fun placeholderFamilies(): List<Family> = listOf(
         roomId = "10000001",
         roomName = "Dil Se Dosti",
         walletBalance = 58_000L,
+        vaultBalance = 8_100_000L,
+        vaultHistory = listOf(
+            VaultTx("v1", "Monthly reward — Rank #4–6", 8_100_000L, "Dec 1"),
+        ),
         tasks = defaultFamilyTasks(),
         posts = listOf(
             FamilyPost("p1", "Simran", "Dil Se Family welcomes everyone with an open heart.", likes = 79, comments = 14, time = "4h ago"),
@@ -417,18 +587,41 @@ class FamilyStore(context: Context) {
         save(null)
     }
 
-    /** Adds EXP, levelling up (max Lv.50). Returns the new level. */
+    /**
+     * Adds EXP, levelling up (max Lv.50). Returns the new level.
+     * Every level gained pays its vault reward
+     * ([familyUpgradeVaultReward]) into the family vault, with a
+     * vault-history entry — the vault's level-up income.
+     */
     fun addExp(amount: Long): Int {
         var newLevel = 1
         update { family ->
             var level = family.level
             var exp = family.exp + amount
+            val gainedLevels = mutableListOf<Int>()
             while (level < 50 && exp >= expForNextLevel(level)) {
                 exp -= expForNextLevel(level)
                 level += 1
+                gainedLevels += level
             }
             newLevel = level
-            family.copy(level = level, exp = exp)
+            var vault = family.vaultBalance
+            var history = family.vaultHistory
+            for (gained in gainedLevels) {
+                val reward = familyUpgradeVaultReward(gained)
+                if (reward > 0L) {
+                    vault += reward
+                    history = listOf(
+                        VaultTx(
+                            id = newId(),
+                            label = "Level-up reward — Lv.$gained",
+                            amount = reward,
+                            time = nowTimeString(),
+                        ),
+                    ) + history
+                }
+            }
+            family.copy(level = level, exp = exp, vaultBalance = vault, vaultHistory = history)
         }
         return newLevel
     }
@@ -594,6 +787,58 @@ class FamilyStore(context: Context) {
         update { family ->
             family.copy(members = family.members.filterNot { it.id == memberId && !it.isYou })
         }
+    }
+
+    /**
+     * Contributes [amount] of the user's own coins to the family vault.
+     * The caller cuts the coins from the user's wallet first (via
+     * AppState) and only calls this on success. Any member can
+     * contribute. Returns false when the amount is invalid.
+     */
+    fun contributeToVault(amount: Long): Boolean {
+        if (amount <= 0L) return false
+        update { family ->
+            family.copy(
+                vaultBalance = family.vaultBalance + amount,
+                vaultHistory = listOf(
+                    VaultTx(
+                        id = newId(),
+                        label = "Contribution from ${family.myName}",
+                        amount = amount,
+                        time = nowTimeString(),
+                    ),
+                ) + family.vaultHistory,
+            )
+        }
+        return true
+    }
+
+    /**
+     * Withdraws [amount] from the family vault to the user's wallet.
+     * OWNER ONLY — the vault is at the disposal of the family leader
+     * (Flutter family rules). The caller credits the user's wallet
+     * (via AppState) only on a true return. Returns false when the
+     * caller is not the Owner, the amount is invalid, or the vault
+     * is short.
+     */
+    fun withdrawFromVault(amount: Long): Boolean {
+        val current = _family.value ?: return false
+        if (current.myRole != FamilyRole.OWNER) return false
+        if (amount <= 0L || amount > current.vaultBalance) return false
+        update { family ->
+            family.copy(
+                vaultBalance = family.vaultBalance - amount,
+                vaultHistory = listOf(
+                    VaultTx(
+                        id = newId(),
+                        label = "Withdrawn by the Owner",
+                        amount = -amount,
+                        time = nowTimeString(),
+                    ),
+                ) + family.vaultHistory,
+            )
+        }
+        return true
     }
 
     /**

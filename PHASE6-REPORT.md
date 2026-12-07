@@ -107,7 +107,11 @@ Note: this phase was done by the coordinator directly — no subagents could be 
 ## 6. PR #7 — CI / merge status
 
 - Branch: `phase6` (main `7c4bfa9` se)
-- PR: (fill)
-- CI runs: (fill as they happen)
-- Merge: (fill)
-- Main CI after merge: (fill)
+- PR: [#7](https://github.com/vinay1997mishra/vybed-native/pull/7) — "update", 18 files, +2603 / −273
+- CI runs:
+  - Run 47857504276 — **FAILURE**: 1 test failed (`phaseFor_fruitParty_30s` — test expected 2881 rounds/day, correct is 2880; test-only error, build passed). Fix: 1 line, push `4ce31959` (tree MATCH).
+  - Run 47858821051 — **SUCCESS** (pull_request, full suite 24 tests incl. 10 new)
+- Merge: **PR #7 merged 2026-12-07 ~21:30 IST**, merge commit `0e1e555`
+- Main CI after merge: Run 47860012840 (head `0e1e555`) — **SUCCESS** (push) — Build debug APK ✅, unit tests ✅, Upload debug APK ✅ — debug-apk **145 MB** ready
+- Remote + local `phase6` branch deleted; local main `0e1e555` par synced.
+- §6 ka ye update abhi uncommitted hai — agle phase ki PR me jayega (Phase 3/4/5 pattern).

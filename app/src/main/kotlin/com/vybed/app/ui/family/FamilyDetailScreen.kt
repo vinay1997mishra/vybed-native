@@ -78,6 +78,8 @@ fun FamilyDetailScreen(
     onOpenRoom: (RoomItem) -> Unit,
     onOpenMembers: () -> Unit,
     onOpenWallet: () -> Unit,
+    onOpenVault: () -> Unit,
+    onOpenWeekly: () -> Unit,
     onOpenRequests: () -> Unit,
 ) {
     var tab by remember { mutableStateOf(0) } // 0 = HOME, 1 = TRENDS
@@ -615,6 +617,20 @@ fun FamilyDetailScreen(
                         FamilyShortcutButton(
                             label = "Requests (${family.joinRequests.size})",
                             onClick = { navGuard.tryNavigate { onOpenRequests() } },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        FamilyShortcutButton(
+                            label = "Vault (%,d)".format(family.vaultBalance),
+                            onClick = { navGuard.tryNavigate { onOpenVault() } },
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FamilyShortcutButton(
+                            label = "Weekly rewards",
+                            onClick = { navGuard.tryNavigate { onOpenWeekly() } },
                             modifier = Modifier.weight(1f),
                         )
                     }
