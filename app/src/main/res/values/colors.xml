@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Purple-gold theme colours (official app colours). -->
+<resources>
+    <color name="purple_deep">#FF1E0B33</color>
+    <color name="purple_mid">#FF37275C</color>
+    <color name="purple_light">#FF8B5D82</color>
+    <color name="gold">#FFD4AF37</color>
+    <color name="gold_dark">#FFB8860B</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="black">#FF000000</color>
+    <color name="notification_channel_bg">#FF1E0B33</color>
+</resources>

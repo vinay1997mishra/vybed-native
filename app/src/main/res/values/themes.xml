@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Native themes. Flutter wale manifest me @style/LaunchTheme aur
+  @style/NormalTheme refer hote the, lekin wo styles kahin exist nahi
+  karte the (Flutter tool generate karta tha) — yahan real themes hain.
+-->
+<resources>
+    <style name="Theme.VybeD" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/purple_deep</item>
+        <item name="android:colorBackground">@color/purple_deep</item>
+        <item name="android:statusBarColor">@color/purple_deep</item>
+        <item name="android:navigationBarColor">@color/purple_deep</item>
+    </style>
+</resources>

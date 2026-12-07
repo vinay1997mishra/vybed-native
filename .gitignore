@@ -1,0 +1,23 @@
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore
+
+# Local Android SDK (bada hai, repo me nahi jayega)
+android-sdk/
+
+# Phase 0 working docs — public repo me app details nahi jayengi
+AUDIT-partA-flutter-ui.md
+AUDIT-partB-api-worker.md
+AUDIT-partC-native-existing.md
+PLAN.md
+PHASE0-REPORT.md
+create_repo.py
+flutter-original/
+
+# IDE
+.idea/
+*.iml
+.DS_Store
