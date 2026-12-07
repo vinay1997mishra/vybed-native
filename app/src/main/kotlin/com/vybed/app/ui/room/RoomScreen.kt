@@ -1,5 +1,6 @@
 package com.vybed.app.ui.room
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,23 +21,29 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,37 +64,52 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vybed.app.data.state.AppState
+import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
 
+/** Which bottom sheet (if any) is open over the room. */
+private enum class RoomSheet {
+    NONE, GIFT, EMOJI, BGM, TOOLS, SETTINGS, ADMIN, ROCKET,
+    LUCKY_NUMBER, LUCKY_POUCH, SEAT, BLOCK_EFFECTS, REPORT, MESSAGES,
+    PUBLIC_SCREEN,
+}
+
 /**
- * Room screen — Phase 2 part A, LOCAL ONLY. LOCAL PLACEHOLDER — backend
- * later. Mirrors the Dart `room_screen.dart` structure (header, seats
- * grid, chat area, bottom bar) with local placeholder data only:
+ * Room screen — Phase 3 part B, COMPLETE, LOCAL ONLY. Mirrors the Dart
+ * `room_screen.dart` structure (header, seats grid, chat area, bottom
+ * bar) with local placeholder data only — and now every button does
+ * something real (locally):
  *
- * - (a) Header: room name + room number + online count + close (X).
- * - (b) Seats grid: [RoomItem.seatCount] seats (8–42), three fixed sizes
- *   like Dart — 57dp (8–12 seats), 48dp (13–24), 40dp (25–42). Every
- *   seat is a circle: occupied seats show an initial-letter tile + a
- *   mic-on/off icon (local state), empty seats show "+" — tap to sit
- *   (local "sit" state only, nothing is sent anywhere).
- * - (c) Chat area: local static placeholder messages + the Dart note
- *   "Room chat is not saved". The typing box adds to the local list
- *   only; the keyboard opens on touching the typing box (Dart rule —
+ * - (a) Header: room name + room number + online count + minimize
+ *   ("—", calls [onMinimize]) + gift-ranking trophy + close (X).
+ * - (b) Seats grid: [RoomUiState.seatCount] seats (8–42), three fixed
+ *   sizes like Dart — 57dp (8–12 seats), 48dp (13–24), 40dp (25–42).
+ *   Every seat is a circle: occupied seats show an initial-letter
+ *   tile + a mic-on/off icon (local state), empty seats show "+" —
+ *   tap to sit (local "sit" state only). Tapping another seated user
+ *   opens the admin sheet (send gift / view profile / kick / ban /
+ *   mute / make admin — all local).
+ * - (c) Chat area: local placeholder messages + the Dart note "Room
+ *   chat is not saved". The typing box adds to the local list only;
+ *   the keyboard opens on touching the typing box (Dart rule —
  *   default Compose focus behaviour, nothing forces it open).
- * - (d) Bottom bar: mic toggle, gift, emoji, BGM, more — ALL visible,
- *   none hidden or dead. Mic toggles local state; gift / emoji / BGM /
- *   more show a notice — real voice, gifts, BGM and games come in
- *   Phase 3/4.
+ * - (d) Bottom bar: mic toggle, gift, emoji, BGM, more — ALL open
+ *   real panels: Gift (10 categories + combo), Emoji (grid, inserts
+ *   into the draft), BGM (local songs + transport + volume + repeat
+ *   + broadcast), More (Basic Tools — every item does something).
+ * - (e) Floating Games button on the side opens the games list
+ *   (Ludo / Girls Party / Greedy Girl via H5, Fruit Party local).
  *
- * No network here: no Retrofit/OkHttp, no socket, no API call.
+ * No network here: no sockets, no API calls.
  */
 @Composable
 fun RoomScreen(
     room: RoomItem,
     appState: AppState,
     onClose: () -> Unit,
+    onMinimize: (() -> Unit)? = null,
 ) {
     val viewModel: RoomViewModel = viewModel(
         factory = RoomViewModel.factory(room, appState),
@@ -96,9 +118,28 @@ fun RoomScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
+    var sheet by remember { mutableStateOf(RoomSheet.NONE) }
+    var settingsSection by remember { mutableStateOf(RoomSettingsSection.GENERAL) }
+    var adminUserId by remember { mutableStateOf<String?>(null) }
+    var showRanking by remember { mutableStateOf(false) }
+    var showGames by remember { mutableStateOf(false) }
+    // Local NavGuard for the H5 games (same guard as the other
+    // sub-screens — one tap = one page).
+    val navGuard = remember { NavGuard() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
+    }
+
+    fun closeSheet() {
+        sheet = RoomSheet.NONE
+        adminUserId = null
+    }
+
+    fun openSettings(section: RoomSettingsSection) {
+        settingsSection = section
+        sheet = RoomSheet.SETTINGS
     }
 
     // Seated ids in display order: owner first, then the rest sorted, so
@@ -114,15 +155,18 @@ fun RoomScreen(
     fun seatName(userId: String): String = when (userId) {
         room.ownerUserId -> room.ownerName
         viewModel.myUserId -> viewModel.myDisplayName
-        else -> placeholderGuestName(userId) ?: "Guest"
+        else -> placeholderGuestName(userId)
+            ?: placeholderRequesterName(userId)
+            ?: "Guest"
     }
 
     fun onSeatTap(index: Int) {
         when {
             index == mySeatIndex -> viewModel.standUp()
-            index < seatedList.size -> notice(
-                "${seatName(seatedList[index])} is sitting here (local placeholder).",
-            )
+            index < seatedList.size -> adminUserId = seatedList[index].also {
+                sheet = RoomSheet.ADMIN
+            }
+            index in uiState.lockedSeats -> notice("That seat is locked.")
             isSeated -> notice("You are already seated — tap your seat to stand up.")
             else -> viewModel.sitDown()
         }
@@ -134,204 +178,395 @@ fun RoomScreen(
         draft = ""
     }
 
+    /** Basic Tools routing — every item does something (local only). */
+    fun onTool(tool: RoomTool) {
+        when (tool) {
+            RoomTool.LUCKY_NUMBER_GAME, RoomTool.LUCKY_NUMBER ->
+                sheet = RoomSheet.LUCKY_NUMBER
+            RoomTool.RED_POCKET -> sheet = RoomSheet.LUCKY_POUCH
+            RoomTool.SOUND -> {
+                viewModel.toggleSound()
+                notice(if (uiState.soundMuted) "Room sound on." else "Room sound muted (local only).")
+            }
+            RoomTool.ROOM_MODE -> openSettings(RoomSettingsSection.MODE)
+            RoomTool.ROOM_THEME -> openSettings(RoomSettingsSection.THEME)
+            RoomTool.BLOCK_EFFECTS -> sheet = RoomSheet.BLOCK_EFFECTS
+            RoomTool.SEAT -> sheet = RoomSheet.SEAT
+            RoomTool.PRIVATE_ROOM -> openSettings(RoomSettingsSection.PRIVATE)
+            RoomTool.COUNTER -> {
+                viewModel.toggleCounter()
+                notice(
+                    if (uiState.counterEnabled) "Charm counter on — ${uiState.counterValue}."
+                    else "Charm counter off.",
+                )
+            }
+            RoomTool.PUBLIC_SCREEN -> sheet = RoomSheet.PUBLIC_SCREEN
+            RoomTool.SETTING -> openSettings(RoomSettingsSection.GENERAL)
+            RoomTool.REPORT -> sheet = RoomSheet.REPORT
+            RoomTool.LAUNCH_EVENT -> sheet = RoomSheet.ROCKET
+            RoomTool.VIP_ONLY_ROOM -> openSettings(RoomSettingsSection.VIP)
+            RoomTool.CHAT_CLEAR -> {
+                viewModel.clearChat()
+                notice("Room chat cleared (local only).")
+                closeSheet()
+            }
+            RoomTool.MESSAGES -> sheet = RoomSheet.MESSAGES
+        }
+    }
+
+    BackHandler(enabled = showRanking) { showRanking = false }
+    BackHandler(enabled = showGames) { showGames = false }
+
     Scaffold(
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(VybeDColors.PurpleDeep)
+                .background(roomThemeBackground(uiState.themeId))
                 .padding(padding),
         ) {
-            // ---- (a) Header: name + number + online + close (X) ----
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = room.name,
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Black,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // ---- (a) Header: name + number + online + minimize + ranking + close ----
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "ID: ${room.roomNumber}",
-                            color = VybeDColors.Muted,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = uiState.roomName,
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .background(VybeDColors.OnlineGreen, CircleShape),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "${room.online} online",
-                            color = VybeDColors.Muted,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (room.vipOnlyLevel > 0) {
-                            Spacer(modifier = Modifier.width(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "VIP ${room.vipOnlyLevel}+",
-                                color = VybeDColors.Gold,
+                                text = "ID: ${room.roomNumber}",
+                                color = VybeDColors.Muted,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(VybeDColors.OnlineGreen, CircleShape),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "${room.online} online",
+                                color = VybeDColors.Muted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (uiState.vipOnlyLevel > 0) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "VIP ${uiState.vipOnlyLevel}+",
+                                    color = VybeDColors.Gold,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                            if (uiState.counterEnabled) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Charm ${uiState.counterValue}",
+                                    color = VybeDColors.Gold,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                        if (uiState.announcement.isNotBlank()) {
+                            Text(
+                                text = uiState.announcement,
+                                color = VybeDColors.Gold,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
-                }
-                IconButton(onClick = onClose) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Leave room",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
-            }
-
-            // ---- (b) Seats grid ----
-            val seatSize = seatSizeDp(room.seatCount)
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = seatSize + 28.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
-            ) {
-                items((0 until room.seatCount).toList()) { index ->
-                    val occupantId = seatedList.getOrNull(index)
-                    SeatTile(
-                        size = seatSize,
-                        occupantName = occupantId?.let { seatName(it) },
-                        isMine = index == mySeatIndex,
-                        isMuted = index == mySeatIndex && uiState.muted,
-                        onTap = { onSeatTap(index) },
-                    )
-                }
-            }
-
-            // ---- (c) Chat area: placeholder messages + typing box ----
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, top = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(uiState.messages) { message ->
-                    if (message.isSystem) {
-                        Text(
-                            text = message.text,
-                            color = VybeDColors.Muted,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
+                    IconButton(onClick = { onMinimize?.invoke() }) {
+                        Icon(
+                            imageVector = Icons.Default.Remove,
+                            contentDescription = "Minimize room",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp),
                         )
-                    } else {
-                        Column {
-                            Text(
-                                text = message.senderName,
-                                color = if (message.isMine) {
-                                    VybeDColors.Gold
-                                } else {
-                                    VybeDColors.MutedDark
-                                },
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
+                    }
+                    IconButton(onClick = { showRanking = true }) {
+                        Icon(
+                            imageVector = Icons.Default.EmojiEvents,
+                            contentDescription = "Gift ranking",
+                            tint = VybeDColors.Gold,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    IconButton(onClick = onClose) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Leave room",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
+
+                // ---- (b) Seats grid ----
+                val seatSize = seatSizeDp(uiState.seatCount)
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = seatSize + 28.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                ) {
+                    items((0 until uiState.seatCount).toList()) { index ->
+                        val occupantId = seatedList.getOrNull(index)
+                        SeatTile(
+                            size = seatSize,
+                            occupantName = occupantId?.let { seatName(it) },
+                            isMine = index == mySeatIndex,
+                            isMuted = index == mySeatIndex && uiState.muted ||
+                                (occupantId != null && occupantId in uiState.mutedUserIds),
+                            isLocked = index !in seatedList.indices && index in uiState.lockedSeats,
+                            onTap = { onSeatTap(index) },
+                        )
+                    }
+                }
+
+                // ---- (c) Chat area: placeholder messages + typing box ----
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(uiState.messages) { message ->
+                        if (message.isSystem) {
                             Text(
                                 text = message.text,
-                                color = Color.White,
-                                fontSize = 14.sp,
+                                color = VybeDColors.Muted,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
                             )
+                        } else {
+                            Column {
+                                Text(
+                                    text = message.senderName,
+                                    color = if (message.isMine) {
+                                        VybeDColors.Gold
+                                    } else {
+                                        VybeDColors.MutedDark
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = message.text,
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                )
+                            }
                         }
                     }
                 }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    placeholder = { Text("Type a message…", color = VybeDColors.Muted) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                IconButton(onClick = ::sendDraft) {
-                    Icon(
-                        imageVector = Icons.Default.Send,
-                        contentDescription = "Send message",
-                        tint = VybeDColors.Gold,
-                        modifier = Modifier.size(26.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        placeholder = { Text("Type a message…", color = VybeDColors.Muted) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(onClick = ::sendDraft) {
+                        Icon(
+                            imageVector = Icons.Default.Send,
+                            contentDescription = "Send message",
+                            tint = VybeDColors.Gold,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
+
+                // ---- (d) Bottom bar: mic / gift / emoji / BGM / more ----
+                // All five buttons open real panels (local only).
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(VybeDColors.PurpleMid)
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RoomBottomButton(
+                        label = if (uiState.muted) "Muted" else "Mic",
+                        icon = if (uiState.muted) Icons.Default.MicOff else Icons.Default.Mic,
+                        tint = if (uiState.muted) VybeDColors.Danger else VybeDColors.Gold,
+                        onClick = { viewModel.toggleMute() },
+                    )
+                    RoomBottomButton(
+                        label = "Gift",
+                        icon = Icons.Default.CardGiftcard,
+                        onClick = { sheet = RoomSheet.GIFT },
+                    )
+                    RoomBottomButton(
+                        label = "Emoji",
+                        icon = Icons.Default.EmojiEmotions,
+                        onClick = { sheet = RoomSheet.EMOJI },
+                    )
+                    RoomBottomButton(
+                        label = "BGM",
+                        icon = Icons.Default.MusicNote,
+                        onClick = { sheet = RoomSheet.BGM },
+                    )
+                    RoomBottomButton(
+                        label = "More",
+                        icon = Icons.Default.MoreHoriz,
+                        onClick = { sheet = RoomSheet.TOOLS },
                     )
                 }
             }
 
-            // ---- (d) Bottom bar: mic / gift / emoji / BGM / more ----
-            // All five buttons are visible; mic toggles local state, the
-            // rest show a notice — real voice/gifts/BGM come in Phase 3/4.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(VybeDColors.PurpleMid)
-                    .padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RoomBottomButton(
-                    label = if (uiState.muted) "Muted" else "Mic",
-                    icon = if (uiState.muted) Icons.Default.MicOff else Icons.Default.Mic,
-                    tint = if (uiState.muted) VybeDColors.Danger else VybeDColors.Gold,
-                    onClick = { viewModel.toggleMute() },
-                )
-                RoomBottomButton(
-                    label = "Gift",
-                    icon = Icons.Default.CardGiftcard,
-                    onClick = {
-                        // LOCAL PLACEHOLDER — backend later: gifts Phase 3.
-                        notice("Gifts come in Phase 3.")
-                    },
-                )
-                RoomBottomButton(
-                    label = "Emoji",
-                    icon = Icons.Default.EmojiEmotions,
-                    onClick = {
-                        // LOCAL PLACEHOLDER — backend later: emoji Phase 3.
-                        notice("Emoji panel comes in Phase 3.")
-                    },
-                )
-                RoomBottomButton(
-                    label = "BGM",
-                    icon = Icons.Default.MusicNote,
-                    onClick = {
-                        // LOCAL PLACEHOLDER — backend later: BGM Phase 4.
-                        notice("BGM comes in Phase 4.")
-                    },
-                )
-                RoomBottomButton(
-                    label = "More",
-                    icon = Icons.Default.MoreHoriz,
-                    onClick = {
-                        // LOCAL PLACEHOLDER — backend later: more Phase 3.
-                        notice("More options come in Phase 3.")
-                    },
-                )
+            // ---- (e) Floating Games button (Dart parity: floating side) ----
+            if (!showRanking && !showGames) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 8.dp)
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(VybeDColors.Gold)
+                        .clickable { showGames = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Casino,
+                        contentDescription = "Games",
+                        tint = Color.Black,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+
+            // ---- Full-screen overlays: ranking + games ----
+            if (showRanking) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    GiftRankingScreen(onBack = { showRanking = false })
+                }
+            }
+            if (showGames) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    GamesScreen(navGuard = navGuard, onBack = { showGames = false })
+                }
+            }
+
+            // ---- Bottom sheets ----
+            if (sheet != RoomSheet.NONE) {
+                ModalBottomSheet(
+                    onDismissRequest = ::closeSheet,
+                    sheetState = sheetState,
+                    containerColor = VybeDColors.PurpleMid,
+                ) {
+                    when (sheet) {
+                        RoomSheet.GIFT -> GiftPanel(
+                            viewModel = viewModel,
+                            onNotice = ::notice,
+                            onClose = {
+                                viewModel.resetGiftCombo()
+                                closeSheet()
+                            },
+                        )
+                        RoomSheet.EMOJI -> EmojiPanel(
+                            onEmojiTap = { emoji -> draft += emoji },
+                            onSendDraft = {
+                                sendDraft()
+                                closeSheet()
+                            },
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.BGM -> BgmPanel(
+                            viewModel = viewModel,
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.TOOLS -> RoomToolsPanel(
+                            viewModel = viewModel,
+                            onTool = ::onTool,
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.SETTINGS -> RoomSettingsSheet(
+                            viewModel = viewModel,
+                            initialSection = settingsSection,
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.ADMIN -> {
+                            val targetId = adminUserId
+                            if (targetId != null) {
+                                RoomAdminSheet(
+                                    userId = targetId,
+                                    userName = seatName(targetId),
+                                    isOwner = targetId == room.ownerUserId,
+                                    viewModel = viewModel,
+                                    onSendGift = { sheet = RoomSheet.GIFT },
+                                    onNotice = ::notice,
+                                    onClose = ::closeSheet,
+                                )
+                            }
+                        }
+                        RoomSheet.ROCKET -> RocketSheet(
+                            viewModel = viewModel,
+                            onNotice = ::notice,
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.LUCKY_NUMBER -> LuckyNumberSheet(
+                            viewModel = viewModel,
+                            onNotice = ::notice,
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.LUCKY_POUCH -> LuckyPouchSheet(
+                            viewModel = viewModel,
+                            onNotice = ::notice,
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.SEAT -> SeatManageSheet(
+                            viewModel = viewModel,
+                            onNotice = ::notice,
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.BLOCK_EFFECTS -> BlockEffectsSheet(
+                            viewModel = viewModel,
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.REPORT -> ReportSheet(
+                            viewModel = viewModel,
+                            onNotice = ::notice,
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.MESSAGES -> RoomMessagesSheet(
+                            viewModel = viewModel,
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.PUBLIC_SCREEN -> PublicScreenSheet(
+                            viewModel = viewModel,
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.NONE -> Unit
+                    }
+                }
             }
         }
     }
@@ -349,8 +584,9 @@ fun seatSizeDp(seatCount: Int): Dp = when {
 
 /**
  * One seat: a circle with an initial-letter tile + mic badge when
- * occupied, "+" when empty. Tap an empty seat to sit (local only),
- * tap my own seat to stand up.
+ * occupied, "+" when empty (a lock icon when locked). Tap an empty
+ * seat to sit (local only), tap my own seat to stand up, tap another
+ * seated user for the admin sheet.
  */
 @Composable
 private fun SeatTile(
@@ -358,6 +594,7 @@ private fun SeatTile(
     occupantName: String?,
     isMine: Boolean,
     isMuted: Boolean,
+    isLocked: Boolean,
     onTap: () -> Unit,
 ) {
     Column(
@@ -419,6 +656,11 @@ private fun SeatTile(
                         modifier = Modifier.size(11.dp),
                     )
                 }
+            } else if (isLocked) {
+                Text(
+                    text = "\uD83D\uDD12",
+                    fontSize = 18.sp,
+                )
             } else {
                 Icon(
                     imageVector = Icons.Default.Add,
@@ -430,7 +672,7 @@ private fun SeatTile(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = occupantName ?: "Empty",
+            text = occupantName ?: if (isLocked) "Locked" else "Empty",
             color = if (isMine) VybeDColors.Gold else VybeDColors.Muted,
             fontSize = 10.sp,
             fontWeight = if (isMine) FontWeight.Bold else FontWeight.Normal,
