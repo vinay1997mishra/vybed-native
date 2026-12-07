@@ -28,9 +28,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.settings.BlocklistStore
 import com.vybed.app.ui.theme.VybeDColors
 
 /**
@@ -38,8 +40,9 @@ import com.vybed.app.ui.theme.VybeDColors
  *
  * Opens when another seated user's seat is tapped: a profile popover
  * with actions. Send gift, View profile (local info), Kick, Ban,
- * Mute, Make admin — all local state only. Kick removes the guest
- * from the seats grid locally.
+ * Mute, Make admin, Block — all local state only. Kick removes the guest
+ * from the seats grid locally; Block adds the user to the local
+ * blocklist (Settings → Blocklist to unblock).
  */
 @Composable
 fun RoomAdminSheet(
@@ -53,6 +56,7 @@ fun RoomAdminSheet(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showProfile by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val isMe = userId == viewModel.myUserId
     val isMuted = userId in uiState.mutedUserIds
     val isAdmin = userId in uiState.adminUserIds
@@ -209,6 +213,25 @@ fun RoomAdminSheet(
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                     )
+                }
+            }
+            // ---- Block (Phase 8 follow-up): local blocklist, same row
+            // style as Kick/Ban. Blocked users can be unblocked from
+            // Settings → Blocklist. Server-side blocking is backend later.
+            if (!isMe && !isOwner) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            BlocklistStore.get(context).block(userId, userName, userId)
+                            onNotice("$userName was blocked (local only).")
+                            onClose()
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Block", color = VybeDColors.Danger, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
