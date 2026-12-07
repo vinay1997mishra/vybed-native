@@ -24,6 +24,13 @@ data class GiftItem(
     val coinCost: Long,
     val vipLevel: Int,
     val category: String,
+    /**
+     * Worker `gift_catalog.js` `svga_key` (e.g. "gifts/svga/rose.svga"),
+     * "" = no SVGA file. 33 normal gifts have one (Phase 8 follow-up);
+     * emoji stays as the fallback for gifts without one and for SVGA
+     * load failures. Flutter rule: SVGA plays only at unit cost >= 20,000.
+     */
+    val svgaKey: String = "",
 )
 
 /** The 10 gift categories (Flutter `gifts_screen.dart` labels). */
@@ -42,23 +49,23 @@ enum class GiftCategory(val label: String) {
 
 /** The 117 catalogue entries, copied exactly from gift-catalog-source.json. */
 private val CATALOGUE: List<GiftItem> = listOf(
-        GiftItem(id = "rose", name = "Rose", emoji = "🌹", coinCost = 100L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "crown", name = "Crown", emoji = "👑", coinCost = 1000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "hot-biryani", name = "Royal Biryani", emoji = "🍲", coinCost = 50000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "rose-bouquet", name = "Rose Bouquet", emoji = "💐", coinCost = 150000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "steaming-dim-sum", name = "Steaming Dim Sum", emoji = "🥟", coinCost = 168000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "royal-saffron-feast", name = "Royal Saffron Feast", emoji = "🍛", coinCost = 208000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "chocolate-fountain", name = "Chocolate Fountain", emoji = "🍫", coinCost = 263000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "sushi-palace", name = "Sushi Palace", emoji = "🍣", coinCost = 332000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "royal-cake", name = "Royal Cake", emoji = "🎂", coinCost = 412000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "diamond-crown", name = "Diamond Crown", emoji = "👑", coinCost = 720000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "crystal-swan", name = "Crystal Swan", emoji = "🦢", coinCost = 973000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "diamond-yacht", name = "Diamond Yacht", emoji = "🛥️", coinCost = 1262000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "luxury-jet", name = "Luxury Jet", emoji = "✈️", coinCost = 1420000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "star-castle", name = "Star Castle", emoji = "🏰", coinCost = 1585000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "aurora", name = "Aurora", emoji = "🌌", coinCost = 2322000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "golden-lion", name = "Golden Lion", emoji = "🦁", coinCost = 3885000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "fire-dragon", name = "Fire Dragon", emoji = "🐲", coinCost = 4134000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "rose", name = "Rose", emoji = "🌹", coinCost = 100L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/rose.svga"),
+        GiftItem(id = "crown", name = "Crown", emoji = "👑", coinCost = 1000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/crown.svga"),
+        GiftItem(id = "hot-biryani", name = "Royal Biryani", emoji = "🍲", coinCost = 50000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/royal-biryani.svga"),
+        GiftItem(id = "rose-bouquet", name = "Rose Bouquet", emoji = "💐", coinCost = 150000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/rose-bouquet.svga"),
+        GiftItem(id = "steaming-dim-sum", name = "Steaming Dim Sum", emoji = "🥟", coinCost = 168000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/steaming-dim-sum.svga"),
+        GiftItem(id = "royal-saffron-feast", name = "Royal Saffron Feast", emoji = "🍛", coinCost = 208000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/royal-saffron-feast.svga"),
+        GiftItem(id = "chocolate-fountain", name = "Chocolate Fountain", emoji = "🍫", coinCost = 263000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/chocolate-fountain.svga"),
+        GiftItem(id = "sushi-palace", name = "Sushi Palace", emoji = "🍣", coinCost = 332000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/sushi-palace.svga"),
+        GiftItem(id = "royal-cake", name = "Royal Cake", emoji = "🎂", coinCost = 412000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/royal-cake.svga"),
+        GiftItem(id = "diamond-crown", name = "Diamond Crown", emoji = "👑", coinCost = 720000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/diamond-crown.svga"),
+        GiftItem(id = "crystal-swan", name = "Crystal Swan", emoji = "🦢", coinCost = 973000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/crystal-swan.svga"),
+        GiftItem(id = "diamond-yacht", name = "Diamond Yacht", emoji = "🛥️", coinCost = 1262000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/diamond-yacht.svga"),
+        GiftItem(id = "luxury-jet", name = "Luxury Jet", emoji = "✈️", coinCost = 1420000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/luxury-jet.svga"),
+        GiftItem(id = "star-castle", name = "Star Castle", emoji = "🏰", coinCost = 1585000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/star-castle.svga"),
+        GiftItem(id = "aurora", name = "Aurora", emoji = "🌌", coinCost = 2322000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/aurora.svga"),
+        GiftItem(id = "golden-lion", name = "Golden Lion", emoji = "🦁", coinCost = 3885000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/golden-lion.svga"),
+        GiftItem(id = "fire-dragon", name = "Fire Dragon", emoji = "🐲", coinCost = 4134000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/fire-dragon.svga"),
         GiftItem(id = "cp-heart", name = "My Heart", emoji = "💗", coinCost = 44444L, vipLevel = 0, category = "cp"),
         GiftItem(id = "cp-love-ring", name = "Love Ring", emoji = "💍", coinCost = 150000L, vipLevel = 0, category = "cp"),
         GiftItem(id = "cp-first-kiss", name = "First Kiss", emoji = "💏", coinCost = 500000L, vipLevel = 0, category = "cp"),
@@ -78,17 +85,17 @@ private val CATALOGUE: List<GiftItem> = listOf(
         GiftItem(id = "cp-starlight-couple", name = "Starlight Couple", emoji = "💖", coinCost = 5400000L, vipLevel = 0, category = "cp"),
         GiftItem(id = "cp-eternal-vows", name = "Eternal Vows", emoji = "💒", coinCost = 5750000L, vipLevel = 0, category = "cp"),
         GiftItem(id = "cp-infinity-love", name = "Infinity Love", emoji = "💖", coinCost = 6100000L, vipLevel = 0, category = "cp"),
-        GiftItem(id = "matar-paneer", name = "Matar Paneer", emoji = "🍲", coinCost = 300000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "royal-lantern", name = "Royal Lantern", emoji = "🏮", coinCost = 500000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "heart-crystal", name = "Heart Crystal", emoji = "💗", coinCost = 800000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "diya-blessing", name = "Diya Blessing", emoji = "🪔", coinCost = 250000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "magic-lamp", name = "Magic Lamp", emoji = "🪔", coinCost = 2000000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "flower-swing", name = "Flower Swing", emoji = "🌺", coinCost = 1100000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "palace-feast", name = "Palace Feast", emoji = "🍛", coinCost = 3000000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "peacock-dance", name = "Peacock Dance", emoji = "🦚", coinCost = 5000000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "royal-elephant", name = "Royal Elephant", emoji = "🐘", coinCost = 6000000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "maharaja-carriage", name = "Maharaja Carriage", emoji = "🎠", coinCost = 8000000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "galaxy-celebration", name = "Galaxy Celebration", emoji = "🌌", coinCost = 12000000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "matar-paneer", name = "Matar Paneer", emoji = "🍲", coinCost = 300000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/matar-paneer.svga"),
+        GiftItem(id = "royal-lantern", name = "Royal Lantern", emoji = "🏮", coinCost = 500000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/royal-lantern.svga"),
+        GiftItem(id = "heart-crystal", name = "Heart Crystal", emoji = "💗", coinCost = 800000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/heart-crystal.svga"),
+        GiftItem(id = "diya-blessing", name = "Diya Blessing", emoji = "🪔", coinCost = 250000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/diya-blessing.svga"),
+        GiftItem(id = "magic-lamp", name = "Magic Lamp", emoji = "🪔", coinCost = 2000000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/magic-lamp.svga"),
+        GiftItem(id = "flower-swing", name = "Flower Swing", emoji = "🌺", coinCost = 1100000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/flower-swing.svga"),
+        GiftItem(id = "palace-feast", name = "Palace Feast", emoji = "🍛", coinCost = 3000000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/palace-feast.svga"),
+        GiftItem(id = "peacock-dance", name = "Peacock Dance", emoji = "🦚", coinCost = 5000000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/peacock-dance.svga"),
+        GiftItem(id = "royal-elephant", name = "Royal Elephant", emoji = "🐘", coinCost = 6000000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/royal-elephant.svga"),
+        GiftItem(id = "maharaja-carriage", name = "Maharaja Carriage", emoji = "🎠", coinCost = 8000000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/maharaja-carriage.svga"),
+        GiftItem(id = "galaxy-celebration", name = "Galaxy Celebration", emoji = "🌌", coinCost = 12000000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/galaxy-celebration.svga"),
         GiftItem(id = "glass-cherry", name = "Cherry", emoji = "🍒", coinCost = 10L, vipLevel = 0, category = "lucky"),
         GiftItem(id = "glass-balloon", name = "Balloon", emoji = "🎈", coinCost = 10L, vipLevel = 0, category = "lucky"),
         GiftItem(id = "glass-music-note", name = "Music Note", emoji = "🎵", coinCost = 10L, vipLevel = 0, category = "lucky"),
@@ -154,11 +161,11 @@ private val CATALOGUE: List<GiftItem> = listOf(
         GiftItem(id = "glass-golden-key", name = "Golden Key", emoji = "🔑", coinCost = 2500L, vipLevel = 0, category = "lucky"),
         GiftItem(id = "glass-castle", name = "Castle", emoji = "🏰", coinCost = 5000L, vipLevel = 0, category = "lucky"),
         GiftItem(id = "glass-phoenix", name = "Phoenix", emoji = "🔥", coinCost = 5000L, vipLevel = 0, category = "lucky"),
-        GiftItem(id = "royal-galaxy-castle", name = "Royal Galaxy Castle", emoji = "🏰", coinCost = 15000000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "diamond-universe-throne", name = "Diamond Universe Throne", emoji = "👑", coinCost = 20000000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "golden-phoenix-empire", name = "Golden Phoenix Empire", emoji = "🔥", coinCost = 25000000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "cosmic-dragon-palace", name = "Cosmic Dragon Palace", emoji = "🐉", coinCost = 28000000L, vipLevel = 0, category = "normal"),
-        GiftItem(id = "ultimate-royal-universe", name = "Ultimate Royal Universe", emoji = "🌌", coinCost = 30000000L, vipLevel = 0, category = "normal"),)
+        GiftItem(id = "royal-galaxy-castle", name = "Royal Galaxy Castle", emoji = "🏰", coinCost = 15000000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/royal-galaxy-castle.svga"),
+        GiftItem(id = "diamond-universe-throne", name = "Diamond Universe Throne", emoji = "👑", coinCost = 20000000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/diamond-universe-throne.svga"),
+        GiftItem(id = "golden-phoenix-empire", name = "Golden Phoenix Empire", emoji = "🔥", coinCost = 25000000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/golden-phoenix-empire.svga"),
+        GiftItem(id = "cosmic-dragon-palace", name = "Cosmic Dragon Palace", emoji = "🐉", coinCost = 28000000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/cosmic-dragon-palace.svga"),
+        GiftItem(id = "ultimate-royal-universe", name = "Ultimate Royal Universe", emoji = "🌌", coinCost = 30000000L, vipLevel = 0, category = "normal", svgaKey = "gifts/svga/ultimate-royal-universe.svga"),)
 
 /** 4 exclusive extras (not in the Worker catalogue — local additions). */
 private val EXCLUSIVE_EXTRAS: List<GiftItem> = listOf(

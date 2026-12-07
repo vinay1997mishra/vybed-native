@@ -19,7 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -33,10 +36,65 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.svgaUrlForKey
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+/**
+ * The gift's VISUAL — real SVGA animation when the Flutter rule says so,
+ * emoji circle otherwise. (Phase 8 follow-up, SVGA.)
+ *
+ * SVGA plays only when [shouldPlaySvga] is true (SVGA file exists AND unit
+ * price >= 20,000 coins). The SVGA view is keyed by the effect id, so a
+ * new gift always restarts the parse + animation. If the SVGA URL is
+ * empty or the load fails, the emoji circle shows instead — a gift NEVER
+ * shows a blank box.
+ */
+@Composable
+private fun GiftVisual(effect: GiftEffect, size: androidx.compose.ui.unit.Dp, emojiSize: Int) {
+    val useSvga = shouldPlaySvga(effect.gift.svgaKey, effect.gift.coinCost)
+    if (!useSvga) {
+        GiftEmojiCircle(emoji = effect.gift.emoji, size = size, emojiSize = emojiSize)
+        return
+    }
+    var loadFailed by remember(effect.id) { mutableStateOf(false) }
+    val url = remember(effect.id) { svgaUrlForKey(effect.gift.svgaKey) }
+    if (loadFailed || url.isBlank()) {
+        GiftEmojiCircle(emoji = effect.gift.emoji, size = size, emojiSize = emojiSize)
+    } else {
+        androidx.compose.runtime.key(effect.id) {
+            SvgaGiftView(
+                url = url,
+                modifier = Modifier.size(size),
+                onLoadFailed = { loadFailed = true },
+            )
+        }
+    }
+}
+
+/** The old emoji-in-a-gold-ring visual — now the SVGA fallback. */
+@Composable
+private fun GiftEmojiCircle(emoji: String, size: androidx.compose.ui.unit.Dp, emojiSize: Int) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        VybeDColors.GoldBright.copy(alpha = 0.55f),
+                        VybeDColors.PurpleMid.copy(alpha = 0.85f),
+                    ),
+                ),
+            )
+            .border(3.dp, VybeDColors.Gold, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = emoji, fontSize = emojiSize.sp)
+    }
+}
 
 /**
  * Full-screen gift effect, driven by [RoomViewModel.lastGiftEffect].
@@ -116,23 +174,7 @@ private fun SmallGiftEffect(
                 .scale(scale.value)
                 .alpha(alpha.value),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(120.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                VybeDColors.GoldBright.copy(alpha = 0.55f),
-                                VybeDColors.PurpleMid.copy(alpha = 0.85f),
-                            ),
-                        ),
-                    )
-                    .border(3.dp, VybeDColors.Gold, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(text = effect.gift.emoji, fontSize = 64.sp)
-            }
+            GiftVisual(effect = effect, size = 120.dp, emojiSize = 64)
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = effect.gift.name,
@@ -207,23 +249,7 @@ private fun BigGiftEffect(
                 .scale(scale.value)
                 .padding(horizontal = 32.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(180.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                VybeDColors.GoldBright.copy(alpha = 0.6f),
-                                VybeDColors.PurpleMid.copy(alpha = 0.9f),
-                            ),
-                        ),
-                    )
-                    .border(4.dp, VybeDColors.GoldBright, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(text = effect.gift.emoji, fontSize = 96.sp)
-            }
+            GiftVisual(effect = effect, size = 180.dp, emojiSize = 96)
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = effect.gift.name,
