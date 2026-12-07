@@ -551,22 +551,51 @@ class RoomViewModel(
         _uiState.update { it.copy(giftCombo = 0, lastGiftName = null) }
     }
 
-    // ---- BGM + room sound (local state only, no real audio yet) ----
+    // ---- BGM + room sound (real audio via BgmPlayer, owned by the panel) ----
+
+    private val _bgmSongs = MutableStateFlow<List<BgmSong>>(emptyList())
+    /** The phone's real songs (MediaStore), loaded by the BGM panel. */
+    val bgmSongs: StateFlow<List<BgmSong>> = _bgmSongs.asStateFlow()
+
+    /**
+     * Replace the song list (MediaStore query result). Clamps the track
+     * index and stops playback when the list becomes empty.
+     */
+    fun setBgmSongs(songs: List<BgmSong>) {
+        _bgmSongs.value = songs
+        _uiState.update {
+            val index = if (songs.isEmpty()) 0 else it.bgmTrackIndex.coerceIn(0, songs.size - 1)
+            it.copy(bgmTrackIndex = index, bgmPlaying = it.bgmPlaying && songs.isNotEmpty())
+        }
+    }
+
+    /** Add one picked audio file to the list (file-picker fallback). */
+    fun addBgmSongFile(uri: String, fileName: String) {
+        if (uri.isBlank()) return
+        val title = fileName.substringAfterLast('/').substringBeforeLast('.')
+            .takeIf { it.isNotBlank() } ?: "Local file"
+        _bgmSongs.value = _bgmSongs.value + BgmSong(title, "Local file", "—", uri)
+    }
 
     fun toggleBgmPlay() {
+        if (_bgmSongs.value.isEmpty()) return
         _uiState.update { it.copy(bgmPlaying = !it.bgmPlaying) }
     }
 
     fun bgmNext() {
+        val size = _bgmSongs.value.size
+        if (size == 0) return
         _uiState.update {
-            it.copy(bgmTrackIndex = (it.bgmTrackIndex + 1) % BgmSongs.size)
+            it.copy(bgmTrackIndex = (it.bgmTrackIndex + 1) % size)
         }
     }
 
     fun bgmPrevious() {
+        val size = _bgmSongs.value.size
+        if (size == 0) return
         _uiState.update {
             it.copy(
-                bgmTrackIndex = (it.bgmTrackIndex - 1 + BgmSongs.size) % BgmSongs.size,
+                bgmTrackIndex = (it.bgmTrackIndex - 1 + size) % size,
             )
         }
     }
@@ -596,9 +625,40 @@ class RoomViewModel(
     }
 
     fun selectBgmTrack(index: Int) {
-        if (index in BgmSongs.indices) {
+        if (index in _bgmSongs.value.indices) {
             _uiState.update { it.copy(bgmTrackIndex = index, bgmPlaying = true) }
         }
+    }
+
+    /**
+     * The player auto-advanced to [index] (playlist progression): keep
+     * the state's track index in sync so the UI shows the right song.
+     */
+    fun onBgmTrackChanged(index: Int) {
+        if (index in _bgmSongs.value.indices && index != _uiState.value.bgmTrackIndex) {
+            _uiState.update { it.copy(bgmTrackIndex = index) }
+        }
+    }
+
+    /** The playlist truly ended (repeat OFF): stop the playing state. */
+    fun bgmEnded() {
+        _uiState.update { it.copy(bgmPlaying = false) }
+    }
+
+    /**
+     * Stop the BGM (Flutter rule, MEMORY.md: small white STOP button;
+     * only the broadcaster, the room owner or a room admin may stop —
+     * anyone else gets the local equivalent of server 403
+     * 'bgm_stop_not_allowed'). Returns false (and changes nothing) when
+     * the caller may not stop. On success stops playback + broadcast.
+     */
+    fun stopBgm(): Boolean {
+        val isOwner = myUserId == room.ownerUserId
+        val isAdmin = myUserId in _uiState.value.adminUserIds
+        val isBroadcasting = _uiState.value.bgmBroadcast
+        if (!canStopBgm(isOwner, isAdmin, isBroadcasting)) return false
+        _uiState.update { it.copy(bgmPlaying = false, bgmBroadcast = false) }
+        return true
     }
 
     /** Room sound (Basic Tools -> Sound): local mute toggle. */
@@ -1140,18 +1200,17 @@ class RoomViewModel(
     }
 }
 
-/** Local BGM song catalogue (placeholder rows — no real audio yet). */
+/** One BGM song. [uri] is the MediaStore content URI ("" = no audio). */
 data class BgmSong(
     val title: String,
     val singer: String,
     val duration: String,
+    val uri: String = "",
 )
 
-val BgmSongs: List<BgmSong> = listOf(
-    BgmSong("Golden Hour", "Aria", "3:24"),
-    BgmSong("Purple Rain Nights", "Neon", "4:02"),
-    BgmSong("Voice of Stars", "Luna", "2:58"),
-    BgmSong("Midnight Drive", "Kai", "3:41"),
-    BgmSong("Echoes", "Mira", "3:15"),
-    BgmSong("Sunrise Party", "DJ Vox", "2:47"),
-)
+/**
+ * Pure stop rule (Flutter BGM OFF rule): the broadcaster, the room owner
+ * or a room admin may stop the BGM. Anyone else may not.
+ */
+fun canStopBgm(isOwner: Boolean, isAdmin: Boolean, isBroadcasting: Boolean): Boolean =
+    isOwner || isAdmin || isBroadcasting
