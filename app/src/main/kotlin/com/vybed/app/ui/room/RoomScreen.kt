@@ -101,7 +101,9 @@ private enum class RoomSheet {
  *   into the draft), BGM (local songs + transport + volume + repeat
  *   + broadcast), More (Basic Tools — every item does something).
  * - (e) Floating Games button on the side opens the games list
- *   (Ludo / Girls Party / Greedy Girl via H5, Fruit Party local).
+ *   (Ludo via H5; Girls Party / Greedy Girl / Fruit Party native
+ *   with the exact round rules; Lucky Number / Lucky Pouch / Rocket
+ *   as sheets; Game Rooms lobby).
  *
  * No network here: no sockets, no API calls.
  */
@@ -479,7 +481,13 @@ fun RoomScreen(
             }
             if (showGames) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    GamesScreen(navGuard = navGuard, onBack = { showGames = false })
+                    GamesScreen(
+                        navGuard = navGuard,
+                        appState = appState,
+                        viewModel = viewModel,
+                        onBack = { showGames = false },
+                        onNotice = ::notice,
+                    )
                 }
             }
 
