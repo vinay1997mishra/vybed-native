@@ -91,8 +91,11 @@ Gifts + economy A to Z, app-only (no backend/server). Gift catalogue 117 exact (
 ## 6. PR #6 — CI / merge status
 
 - Branch: `phase5` (main `48d5e34` se)
-- PR: [#6](https://github.com/vinay1997mishra/vybed-native/pull/6) — "update"
+- PR: [#6](https://github.com/vinay1997mishra/vybed-native/pull/6) — "update", 18 files, +3007 / −230
 - CI runs:
-  - (fill as they happen)
-- Merge: (fill)
-- Main CI after merge: (fill)
+  - Run 47852398008 (head `fbe1f37e`) — **FAILURE**: `compileDebugKotlin` — 21 errors in 3 files: GiftEffectOverlay.kt (`Offset.VectorConverter` unresolved + type inference), GiftRankingScreen.kt (`collectAsState()` on Elvis of StateFlow vs MutableState — type inferred as Nothing), RoomViewModel.kt (`awaitAll` import missing). Fix: 3 files, commit `13ff907` (push `dbc6f68e`, tree MATCH) — Offset animatable replaced by two Float animatables; ranking empty-flow changed to `MutableStateFlow`; `awaitAll` import added.
+  - Run 47853186782 (head `dbc6f68e`) — **SUCCESS** (pull_request)
+- Merge: **PR #6 merged 2026-12-07 ~21:00 IST**, merge commit `7c4bfa9e2e138419321986c7df92bf72805ef75b`
+- Main CI after merge: Run 47854554704 (head `7c4bfa9e`) — **SUCCESS** (push) — Build debug APK ✅, unit tests ✅, Upload debug APK ✅ — debug-apk **145 MB** ready
+- Remote branch `phase5` deleted (204). Local `phase5` branch bhi delete kar di gayi; local main `7c4bfa9e` par synced.
+- §6 ka ye update abhi uncommitted hai — agle phase ki PR me jayega (Phase 3/4 pattern).

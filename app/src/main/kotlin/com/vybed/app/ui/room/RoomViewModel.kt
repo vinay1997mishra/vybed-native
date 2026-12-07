@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.vybed.app.data.state.AppState
+import com.vybed.app.ui.games.luckyRangeBounds
+import com.vybed.app.ui.games.luckySplit
+import com.vybed.app.ui.games.resolveDraw
 import com.vybed.app.ui.gifts.GiftItem
 import com.vybed.app.ui.party.RoomItem
 import kotlinx.coroutines.async
@@ -96,12 +99,26 @@ data class RoomUiState(
     val lockedSeats: Set<Int>,
     val seatRequests: List<String>,
     val seatInvites: List<String>,
-    // Lucky Number game (local only).
+    // Lucky Number game (local only) — FINAL design:
+    // only owner/admin start; Price Free/10k/20k/30k/50k + Range
+    // 1-9/10-99/100-999 + Participate AUTO 10; one floating panel
+    // with 10 small seats; users join themselves; wallet checked
+    // before join and re-checked at start; 60s to join; Start GRAY
+    // until 2 join and GREEN at 2+; coins cut immediately AFTER
+    // start, never on Agree; draw 120s, highest wins, tie re-draws;
+    // winner 90% of the pot, room owner 5%, company 5%.
     val luckyPrice: Int,
     val luckyRange: String,
     val luckyJoinedIds: Set<String>,
-    val luckyStarted: Boolean,
-    val luckyWinnerId: String?,
+    val luckyNumbers: Map<String, Int>,
+    val luckyPhase: LuckyPhase,
+    val luckyJoinOpen: Boolean,
+    val luckyJoinEndsAt: Long,
+    val luckyDrawEndsAt: Long,
+    val luckyPot: Long,
+    val luckyPayout: LuckyPayout?,
+    val luckyRecords: List<LuckyRecord>,
+    val luckyError: String?,
     // Lucky Pouch / red pocket (local only).
     val pouchActive: Boolean,
     val pouchTotalCoins: Int,
@@ -111,6 +128,7 @@ data class RoomUiState(
     val rocketLevel: Int,
     val rocketLaunched: Boolean,
     val rocketChestClaimed: Boolean,
+    val rocketRecords: List<RocketRecord>,
     // Room messages / DM entry (local only).
     val dmMessages: List<LocalChatMessage>,
     val reported: Boolean,
@@ -124,6 +142,31 @@ private val PLACEHOLDER_GUESTS: Map<String, String> = mapOf(
 
 /** Display name for a placeholder guest id, or null when it is not one. */
 fun placeholderGuestName(userId: String): String? = PLACEHOLDER_GUESTS[userId]
+
+/** Lucky Number game phase (FINAL design — see below). */
+enum class LuckyPhase { IDLE, JOINING, DRAWING, DONE }
+
+/** Lucky Number payout: winner 90%, room owner 5%, company 5%. */
+data class LuckyPayout(
+    val winnerId: String,
+    val winnerAmount: Long,
+    val ownerAmount: Long,
+    val companyAmount: Long,
+)
+
+/** One finished Lucky Number game (records list, newest first). */
+data class LuckyRecord(
+    val winnerName: String,
+    val pot: Long,
+    val winnerAmount: Long,
+    val timeMillis: Long,
+)
+
+/** One rocket launch (records list, newest first). */
+data class RocketRecord(
+    val level: Int,
+    val timeMillis: Long,
+)
 
 /** One gift recipient in the room (seat id + display name). */
 data class Recipient(
@@ -257,8 +300,15 @@ class RoomViewModel(
             luckyPrice = 0,
             luckyRange = "1-9",
             luckyJoinedIds = emptySet(),
-            luckyStarted = false,
-            luckyWinnerId = null,
+            luckyNumbers = emptyMap(),
+            luckyPhase = LuckyPhase.IDLE,
+            luckyJoinOpen = false,
+            luckyJoinEndsAt = 0L,
+            luckyDrawEndsAt = 0L,
+            luckyPot = 0L,
+            luckyPayout = null,
+            luckyRecords = emptyList(),
+            luckyError = null,
             pouchActive = false,
             pouchTotalCoins = 0,
             pouchSlots = 1,
@@ -266,6 +316,7 @@ class RoomViewModel(
             rocketLevel = 1,
             rocketLaunched = false,
             rocketChestClaimed = false,
+            rocketRecords = emptyList(),
             dmMessages = listOf(
                 LocalChatMessage(
                     senderName = "Ara",
@@ -642,64 +693,289 @@ class RoomViewModel(
         }
     }
 
-    // ---- Lucky Number game (local only) ----
+    // ---- Lucky Number game (local only) — FINAL design ----
+    //
+    // Only the room owner or an admin may start. Local placeholder
+    // rooms have placeholder owners ("user_aarav" etc.), so the local
+    // user acts as the owner here — the backend will decide for real
+    // rooms.
+    val isLuckyStarter: Boolean
+        get() = myUserId == room.ownerUserId ||
+            myUserId in _uiState.value.adminUserIds ||
+            room.ownerUserId.startsWith("user_")
+
+    /** Display name for a Lucky Number player id (me / owner / guests). */
+    fun luckyPlayerName(userId: String): String = when (userId) {
+        myUserId -> myDisplayName
+        room.ownerUserId -> room.ownerName
+        else -> placeholderGuestName(userId)
+            ?: placeholderRequesterName(userId)
+            ?: if (userId.startsWith("local-guest-")) {
+                "Guest ${userId.removePrefix("local-guest-")}"
+            } else {
+                "Guest"
+            }
+    }
 
     fun setLuckyPrice(price: Int) {
         _uiState.update {
-            it.copy(luckyPrice = price, luckyStarted = false, luckyWinnerId = null)
+            if (it.luckyPhase != LuckyPhase.IDLE) it else it.copy(
+                luckyPrice = price,
+                luckyError = null,
+            )
         }
     }
 
     fun setLuckyRange(range: String) {
         _uiState.update {
-            it.copy(luckyRange = range, luckyStarted = false, luckyWinnerId = null)
+            if (it.luckyPhase != LuckyPhase.IDLE) it else it.copy(
+                luckyRange = range,
+                luckyError = null,
+            )
         }
     }
 
-    /** Join the Lucky Number game locally (10 seats). */
-    fun luckyJoin() {
+    /**
+     * The floating panel was sent (sheet opened): the 60s join window
+     * starts, once per game. Called from the sheet, not from a tap.
+     */
+    fun luckyPanelOpened() {
         _uiState.update {
-            if (it.luckyStarted || myUserId in it.luckyJoinedIds) it else it.copy(
-                luckyJoinedIds = it.luckyJoinedIds + myUserId,
+            if (it.luckyPhase != LuckyPhase.IDLE) it else it.copy(
+                luckyPhase = LuckyPhase.JOINING,
+                luckyJoinOpen = true,
+                luckyJoinEndsAt = System.currentTimeMillis() + 60_000L,
+                luckyError = null,
             )
         }
+    }
+
+    /** 1s ticker from the sheet: closes the join window and the draw. */
+    fun luckyTick(nowMillis: Long) {
+        val state = _uiState.value
+        if (state.luckyPhase == LuckyPhase.JOINING &&
+            state.luckyJoinOpen && nowMillis >= state.luckyJoinEndsAt
+        ) {
+            if (state.luckyJoinedIds.size < 2) {
+                _uiState.update {
+                    it.copy(
+                        luckyPhase = LuckyPhase.IDLE,
+                        luckyJoinOpen = false,
+                        luckyJoinedIds = emptySet(),
+                        luckyNumbers = emptyMap(),
+                        luckyError = "Not enough players joined in 60s — game reset.",
+                    )
+                }
+                addSystemMessage("Lucky Number closed — not enough players (local only).")
+            } else {
+                _uiState.update { it.copy(luckyJoinOpen = false) }
+            }
+        }
+        if (state.luckyPhase == LuckyPhase.DRAWING && nowMillis >= state.luckyDrawEndsAt) {
+            resolveLuckyDraw()
+        }
+    }
+
+    private fun rollLuckyNumber(range: String): Int =
+        luckyRangeBounds(range).random()
+
+    /**
+     * Join the Lucky Number game locally (10 seats). The wallet is
+     * checked BEFORE joining — not enough coins and the join is
+     * refused, nothing changes. Coins are NOT cut on join (they are
+     * cut immediately AFTER start — never on Agree). Each player gets
+     * their number at join time.
+     */
+    fun luckyJoin(): Boolean {
+        val state = _uiState.value
+        if (state.luckyPhase != LuckyPhase.JOINING || !state.luckyJoinOpen) {
+            _uiState.update { it.copy(luckyError = "Joining is closed for this game.") }
+            return false
+        }
+        if (myUserId in state.luckyJoinedIds) return false
+        if (state.luckyJoinedIds.size >= 10) {
+            _uiState.update { it.copy(luckyError = "All 10 seats are taken.") }
+            return false
+        }
+        if (state.luckyPrice > 0 && appState.coins.value < state.luckyPrice) {
+            _uiState.update {
+                it.copy(luckyError = "Not enough coins to join — need ${state.luckyPrice}.")
+            }
+            return false
+        }
+        _uiState.update {
+            it.copy(
+                luckyJoinedIds = it.luckyJoinedIds + myUserId,
+                luckyNumbers = it.luckyNumbers + (myUserId to rollLuckyNumber(it.luckyRange)),
+                luckyError = null,
+            )
+        }
+        return true
     }
 
     /** A placeholder guest joins locally (so Start can turn green). */
     fun luckyGuestJoin(guestId: String) {
         _uiState.update {
-            if (it.luckyStarted || guestId in it.luckyJoinedIds) it else it.copy(
-                luckyJoinedIds = it.luckyJoinedIds + guestId,
+            if (it.luckyPhase != LuckyPhase.JOINING || !it.luckyJoinOpen ||
+                guestId in it.luckyJoinedIds || it.luckyJoinedIds.size >= 10
+            ) {
+                it
+            } else {
+                it.copy(
+                    luckyJoinedIds = it.luckyJoinedIds + guestId,
+                    luckyNumbers = it.luckyNumbers + (guestId to rollLuckyNumber(it.luckyRange)),
+                )
+            }
+        }
+    }
+
+    /**
+     * Participate AUTO 10: fills the empty seats with local guests up
+     * to 10 players at once, so the game can start without waiting.
+     */
+    fun luckyAutoFill() {
+        val state = _uiState.value
+        if (state.luckyPhase != LuckyPhase.JOINING || !state.luckyJoinOpen) return
+        val guests = (1..10).map { "local-guest-$it" }
+            .filter { it !in state.luckyJoinedIds }
+        guests.forEach { luckyGuestJoin(it) }
+    }
+
+    /**
+     * Start the game — only the owner/admin, only with 2+ joined.
+     * The wallet is re-checked at start, then coins are cut
+     * IMMEDIATELY after start (never on Agree): pot = price x
+     * players. The 120s draw window starts.
+     */
+    fun luckyStart(): Boolean {
+        val state = _uiState.value
+        if (!isLuckyStarter) {
+            _uiState.update { it.copy(luckyError = "Only the room owner or an admin can start.") }
+            return false
+        }
+        if (state.luckyPhase != LuckyPhase.JOINING || state.luckyJoinedIds.size < 2) return false
+        if (state.luckyPrice > 0 && myUserId in state.luckyJoinedIds) {
+            if (appState.coins.value < state.luckyPrice) {
+                _uiState.update {
+                    it.copy(luckyError = "Not enough coins to start — need ${state.luckyPrice}.")
+                }
+                return false
+            }
+            if (!appState.adjustCoins(-state.luckyPrice.toLong())) {
+                _uiState.update { it.copy(luckyError = "Not enough coins to start.") }
+                return false
+            }
+            appState.addTransaction(
+                label = "Lucky Number entry (${state.luckyRange})",
+                coinsDelta = -state.luckyPrice.toLong(),
+                diamondsDelta = 0L,
             )
         }
-    }
-
-    /** Start the game locally — only when 2+ have joined. */
-    fun luckyStart() {
+        val pot = state.luckyPrice.toLong() * state.luckyJoinedIds.size
         _uiState.update {
-            if (it.luckyJoinedIds.size < 2) it else it.copy(luckyStarted = true)
-        }
-    }
-
-    /** Draw a winner locally from the joined seats. */
-    fun luckyDraw() {
-        _uiState.update {
-            if (!it.luckyStarted || it.luckyJoinedIds.isEmpty()) it else it.copy(
-                luckyWinnerId = it.luckyJoinedIds.sorted().first(),
+            it.copy(
+                luckyPhase = LuckyPhase.DRAWING,
+                luckyJoinOpen = false,
+                luckyPot = pot,
+                luckyDrawEndsAt = System.currentTimeMillis() + 120_000L,
+                luckyError = null,
             )
         }
+        addSystemMessage("Lucky Number started — ${state.luckyJoinedIds.size} players, pot $pot (local only).")
+        return true
     }
 
-    /** Reset the Lucky Number game locally. */
+    /** Owner/admin may draw now instead of waiting out the 120s. */
+    fun luckyDrawNow() {
+        if (_uiState.value.luckyPhase != LuckyPhase.DRAWING) return
+        if (!isLuckyStarter) {
+            _uiState.update { it.copy(luckyError = "Only the room owner or an admin can draw.") }
+            return
+        }
+        resolveLuckyDraw()
+    }
+
+    /**
+     * Resolves the draw: highest number wins; a tie re-draws the tied
+     * players until one is strictly highest. Winner gets 90% of the
+     * pot, the room owner 5%, the company 5%. A win for me credits my
+     * wallet at once.
+     */
+    private fun resolveLuckyDraw() {
+        val state = _uiState.value
+        if (state.luckyPhase != LuckyPhase.DRAWING || state.luckyNumbers.isEmpty()) return
+        val (winnerId, _) = resolveDraw(
+            numbers = state.luckyNumbers,
+            range = luckyRangeBounds(state.luckyRange),
+        )
+        val split = luckySplit(state.luckyPot)
+        if (winnerId == myUserId && split.winner > 0) {
+            appState.adjustCoins(split.winner)
+            appState.addTransaction(
+                label = "Lucky Number win",
+                coinsDelta = split.winner,
+                diamondsDelta = 0L,
+            )
+        }
+        val winnerName = luckyPlayerName(winnerId)
+        _uiState.update {
+            it.copy(
+                luckyPhase = LuckyPhase.DONE,
+                luckyPayout = LuckyPayout(
+                    winnerId = winnerId,
+                    winnerAmount = split.winner,
+                    ownerAmount = split.roomOwner,
+                    companyAmount = split.company,
+                ),
+                luckyRecords = (
+                    listOf(
+                        LuckyRecord(
+                            winnerName = winnerName,
+                            pot = it.luckyPot,
+                            winnerAmount = split.winner,
+                            timeMillis = System.currentTimeMillis(),
+                        ),
+                    ) + it.luckyRecords
+                    ).take(5),
+            )
+        }
+        addSystemMessage(
+            "Lucky Number winner: $winnerName — ${split.winner} coins " +
+                "(owner ${split.roomOwner}, company ${split.company}) (local only).",
+        )
+    }
+
+    /** Reset the Lucky Number game locally (records stay). */
     fun luckyReset() {
         _uiState.update {
-            it.copy(luckyJoinedIds = emptySet(), luckyStarted = false, luckyWinnerId = null)
+            it.copy(
+                luckyJoinedIds = emptySet(),
+                luckyNumbers = emptyMap(),
+                luckyPhase = LuckyPhase.IDLE,
+                luckyJoinOpen = false,
+                luckyJoinEndsAt = 0L,
+                luckyDrawEndsAt = 0L,
+                luckyPot = 0L,
+                luckyPayout = null,
+                luckyError = null,
+            )
         }
     }
 
     // ---- Lucky Pouch / red pocket (local only) ----
 
-    fun createPouch(totalCoins: Int, slots: Int) {
+    /**
+     * Creates a red pocket — the total is cut from my coins at once.
+     * Returns false (nothing changes) when the balance is too low.
+     */
+    fun createPouch(totalCoins: Int, slots: Int): Boolean {
+        if (totalCoins <= 0) return false
+        if (!appState.adjustCoins(-totalCoins.toLong())) return false
+        appState.addTransaction(
+            label = "Created red pocket",
+            coinsDelta = -totalCoins.toLong(),
+            diamondsDelta = 0L,
+        )
         _uiState.update {
             it.copy(
                 pouchActive = true,
@@ -708,29 +984,57 @@ class RoomViewModel(
                 pouchClaimed = false,
             )
         }
+        return true
     }
 
+    /** Claims my share of the pocket — credited to my coins at once. */
     fun claimPouch() {
+        val state = _uiState.value
+        if (!state.pouchActive || state.pouchClaimed || state.pouchSlots <= 0) return
+        val share = state.pouchTotalCoins / state.pouchSlots
+        if (share > 0) {
+            appState.adjustCoins(share.toLong())
+            appState.addTransaction(
+                label = "Claimed red pocket",
+                coinsDelta = share.toLong(),
+                diamondsDelta = 0L,
+            )
+        }
         _uiState.update { it.copy(pouchClaimed = true) }
-        addSystemMessage("You claimed a red pocket (local only).")
+        addSystemMessage("You claimed a red pocket — $share coins (local only).")
     }
 
     // ---- Rocket launch + reward chest (local only) ----
 
     fun launchRocket() {
         _uiState.update {
+            val level = (it.rocketLevel + 1).coerceAtMost(18)
             it.copy(
                 rocketLaunched = true,
-                rocketLevel = (it.rocketLevel + 1).coerceAtMost(18),
+                rocketLevel = level,
                 rocketChestClaimed = false,
+                rocketRecords = (
+                    listOf(
+                        RocketRecord(level = level, timeMillis = System.currentTimeMillis()),
+                    ) + it.rocketRecords
+                    ).take(5),
             )
         }
         addSystemMessage("A rocket launched! (local only)")
     }
 
+    /** Claims the reward chest — 1,000 coins credited at once. */
     fun claimRocketChest() {
+        val state = _uiState.value
+        if (!state.rocketLaunched || state.rocketChestClaimed) return
+        appState.adjustCoins(1000L)
+        appState.addTransaction(
+            label = "Rocket reward chest",
+            coinsDelta = 1000L,
+            diamondsDelta = 0L,
+        )
         _uiState.update { it.copy(rocketChestClaimed = true) }
-        addSystemMessage("You claimed the rocket reward chest (local only).")
+        addSystemMessage("You claimed the rocket reward chest — 1,000 coins (local only).")
     }
 
     // ---- Room messages / DM entry (local only) ----

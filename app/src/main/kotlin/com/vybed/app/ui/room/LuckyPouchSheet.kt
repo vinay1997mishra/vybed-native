@@ -138,8 +138,11 @@ fun LuckyPouchSheet(
             Spacer(modifier = Modifier.height(12.dp))
             Button(
                 onClick = {
-                    viewModel.createPouch(totalCoins, slots)
-                    onNotice("Red pocket created (local only).")
+                    if (viewModel.createPouch(totalCoins, slots)) {
+                        onNotice("Red pocket created (local only).")
+                    } else {
+                        onNotice("Not enough coins for a $totalCoins red pocket.")
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = VybeDColors.Gold,
