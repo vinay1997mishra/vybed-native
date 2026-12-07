@@ -17,12 +17,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,22 +45,31 @@ import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
 
 /**
- * CP Nest — LOCAL ONLY (Phase 4, page 4 of 4).
+ * CP Nest — LOCAL ONLY (Phase 4, page 4 of 4; request/respond + heartbeat
+ * added in the Phase 8 follow-up).
  *
- * Dart parity (`mine_social_screens.dart` CpScreen): CP status, request,
- * ring, memories, disconnect.
- * - No partner: pick someone from the local contacts list (names from
- *   this phone only — no server, no real request is sent; the pairing is
- *   stored locally as "requested" and shown as your CP partner).
+ * Dart parity (`mine_social_screens.dart` CpScreen):
+ *
+ * - No partner: pick someone from the local contacts list to send a CP
+ *   request. The request stays PENDING ("CP invitation sent. Waiting for
+ *   your friend to accept.") with a Cancel button — the partner is set
+ *   only when the request is accepted, never instantly. An incoming
+ *   request shows Accept / Decline (the request itself arrives from the
+ *   server after the backend connects; the respond flow is real).
  * - Partner: ring button toggles the CP ring on/off (local), memories
- *   list with add (title + note, local) and delete, disconnect with a
- *   confirm dialog (local only).
+ *   list with add (title + note, local) and delete, heartbeat panel
+ *   (start → pick ❤️ A / ❤️ B → wait for the partner → matched /
+ *   mismatched → close), disconnect as a REQUEST (partner must accept;
+ *   an incoming disconnect ask shows Accept / Decline).
+ * - CP Ranking button opens [CpRankingScreen] (CP Ranking + CP Square
+ *   tabs; rows come from the server after the backend connects).
  * No backend, no coins move.
  */
 @Composable
 fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
+    val cpStore = remember { CpStore.get(context) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -67,9 +80,21 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
     var addMemory by remember { mutableStateOf(false) }
     var memoryTitle by remember { mutableStateOf("") }
     var memoryNote by remember { mutableStateOf("") }
+    var openScreen by remember { mutableStateOf<String?>(null) }
+
+    val outgoingRequest by cpStore.outgoingRequest.collectAsState()
+    val incomingRequest by cpStore.incomingRequest.collectAsState()
+    val disconnectOutgoing by cpStore.disconnectOutgoing.collectAsState()
+    val disconnectIncoming by cpStore.disconnectIncoming.collectAsState()
+    val heartbeat by cpStore.heartbeat.collectAsState()
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
+    }
+
+    if (openScreen == "ranking") {
+        CpRankingScreen(navGuard) { openScreen = null }
+        return
     }
 
     if (confirmDisconnect) {
@@ -78,21 +103,18 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
             title = { Text("Disconnect CP", color = Color.White) },
             text = {
                 Text(
-                    "Disconnect from ${partner ?: "your CP partner"}? This is local only — nothing is sent to a server.",
+                    "Ask ${partner ?: "your CP partner"} to disconnect? They must accept before the CP ends. This is local only — nothing is sent to a server.",
                     color = Color.White,
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     navGuard.tryNavigate {
-                        store.setCpPartner(null)
-                        store.setCpRing(false)
-                        partner = null
-                        ringOn = false
+                        cpStore.setDisconnectOutgoing(true)
                         confirmDisconnect = false
-                        notice("CP disconnected (local).")
+                        notice("Disconnect requested (local) — waiting for your partner to accept.")
                     }
-                }) { Text("Disconnect", color = VybeDColors.Danger) }
+                }) { Text("Ask to disconnect", color = VybeDColors.Danger) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDisconnect = false }) {
@@ -117,37 +139,119 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
             MeSubHeader(title = "CP Nest", navGuard = navGuard, onBack = onBack)
             Spacer(modifier = Modifier.height(20.dp))
 
+            // ---- Incoming CP request (accept / decline) ----
+            val incoming = incomingRequest
+            if (incoming != null && partner == null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VybeDColors.PurpleMid)
+                        .padding(16.dp),
+                ) {
+                    Text(
+                        text = "$incoming sent you a CP request.",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Accept to become CP partners, or decline to turn it down.",
+                        color = VybeDColors.Muted,
+                        fontSize = 12.sp,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = {
+                                navGuard.tryNavigate {
+                                    store.setCpPartner(incoming)
+                                    cpStore.setIncomingRequest(null)
+                                    partner = incoming
+                                    notice("You are now CP partners with $incoming (local).")
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = VybeDColors.Gold,
+                                contentColor = Color.Black,
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Accept CP", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                navGuard.tryNavigate {
+                                    cpStore.setIncomingRequest(null)
+                                    notice("CP request from $incoming declined (local).")
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Decline", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
             val currentPartner = partner
             if (currentPartner == null) {
                 // ---- No partner: request UI with local user picker ----
-                Text(
-                    "No CP partner yet.",
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    "Pick someone to send a CP request to. Local only — the pairing is saved on this phone.",
-                    color = VybeDColors.Muted,
-                    fontSize = 13.sp,
-                )
-                MeSpacer()
-                MeSectionLabel("People (local contacts)")
-                Spacer(modifier = Modifier.height(8.dp))
-                for (name in LOCAL_CP_CONTACTS) {
-                    MeRow(
-                        title = name,
-                        subtitle = "Send CP request",
-                        onClick = {
-                            navGuard.tryNavigate {
-                                store.setCpPartner(name)
-                                partner = name
-                                notice("CP request sent to $name (local).")
-                            }
-                        },
+                val outgoing = outgoingRequest
+                if (outgoing != null) {
+                    Text(
+                        "CP invitation sent.",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "CP invitation sent to $outgoing. Waiting for your friend to accept.",
+                        color = VybeDColors.Muted,
+                        fontSize = 13.sp,
+                    )
+                    MeSpacer()
+                    MePurpleButton("Cancel request") {
+                        navGuard.tryNavigate {
+                            cpStore.setOutgoingRequest(null)
+                            notice("CP request to $outgoing cancelled (local).")
+                        }
+                    }
+                } else {
+                    Text(
+                        "No CP partner yet.",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Pick someone to send a CP request to. Local only — the request stays pending until they accept.",
+                        color = VybeDColors.Muted,
+                        fontSize = 13.sp,
+                    )
+                    MeSpacer()
+                    MeSectionLabel("People (local contacts)")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    for (name in LOCAL_CP_CONTACTS) {
+                        MeRow(
+                            title = name,
+                            subtitle = "Send CP request",
+                            onClick = {
+                                navGuard.tryNavigate {
+                                    cpStore.setOutgoingRequest(name)
+                                    notice("CP request sent to $name (local).")
+                                }
+                            },
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
                 }
             } else {
                 // ---- Partner state ----
@@ -174,6 +278,79 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
                 }
                 MeSpacer()
 
+                // ---- Incoming disconnect ask (accept / decline) ----
+                if (disconnectIncoming) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(VybeDColors.PurpleMid)
+                            .padding(16.dp),
+                    ) {
+                        Text(
+                            text = "$currentPartner wants to disconnect.",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Button(
+                                onClick = {
+                                    navGuard.tryNavigate {
+                                        store.setCpPartner(null)
+                                        store.setCpRing(false)
+                                        cpStore.setDisconnectIncoming(false)
+                                        cpStore.setDisconnectOutgoing(false)
+                                        partner = null
+                                        ringOn = false
+                                        notice("CP disconnected (local).")
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = VybeDColors.Gold,
+                                    contentColor = Color.Black,
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Accept disconnect", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    navGuard.tryNavigate {
+                                        cpStore.setDisconnectIncoming(false)
+                                        notice("Disconnect declined — you are still CP partners (local).")
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Decline", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                    MeSpacer()
+                }
+
+                // ---- Outgoing disconnect request (pending) ----
+                if (disconnectOutgoing && !disconnectIncoming) {
+                    Text(
+                        "Disconnect requested — waiting for $currentPartner to accept.",
+                        color = VybeDColors.Muted,
+                        fontSize = 13.sp,
+                    )
+                    MeSpacer()
+                    MePurpleButton("Cancel disconnect request") {
+                        navGuard.tryNavigate {
+                            cpStore.setDisconnectOutgoing(false)
+                            notice("Disconnect request cancelled (local).")
+                        }
+                    }
+                    MeSpacer()
+                }
+
                 // ---- Ring button ----
                 MeGoldButton(
                     text = if (ringOn) "💍  Ring on — tap to turn off" else "💍  Show CP ring",
@@ -185,6 +362,16 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
                             notice(if (next) "CP ring on." else "CP ring off.")
                         }
                     },
+                )
+                MeSpacer()
+
+                // ---- Heartbeat panel ----
+                HeartbeatPanel(
+                    heartbeat = heartbeat,
+                    navGuard = navGuard,
+                    onStart = { cpStore.startHeartbeatRound() },
+                    onChoose = { choice -> cpStore.chooseHeartbeatChoice(choice) },
+                    onClose = { cpStore.closeHeartbeatRound() },
                 )
                 MeSpacer()
 
@@ -269,12 +456,108 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
                 }
                 MeSpacer()
 
-                // ---- Disconnect ----
-                MePurpleButton("Disconnect CP") {
-                    navGuard.tryNavigate { confirmDisconnect = true }
+                // ---- Disconnect (request, partner must accept) ----
+                if (!disconnectOutgoing && !disconnectIncoming) {
+                    MePurpleButton("Disconnect CP") {
+                        navGuard.tryNavigate { confirmDisconnect = true }
+                    }
+                    MeSpacer()
                 }
             }
+
+            // ---- CP Ranking (both states) ----
+            MePurpleButton("CP Ranking") {
+                navGuard.tryNavigate { openScreen = "ranking" }
+            }
             Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+/**
+ * Heartbeat panel (Flutter `mine_social_screens.dart`): IDLE shows the
+ * Heartbeat button; SELECTING shows ❤️ A / ❤️ B; WAITING_PARTNER shows
+ * both picks (partner "waiting" until the server delivers their choice);
+ * MATCHED / MISMATCHED show the result + Close Heartbeat.
+ */
+@Composable
+private fun HeartbeatPanel(
+    heartbeat: CpHeartbeat,
+    navGuard: NavGuard,
+    onStart: () -> Unit,
+    onChoose: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(VybeDColors.PurpleMid)
+            .padding(16.dp),
+    ) {
+        Text(
+            text = when (heartbeat.phase) {
+                CpHeartbeatPhase.IDLE -> "Heartbeat"
+                CpHeartbeatPhase.SELECTING -> "Choose heartbeat"
+                CpHeartbeatPhase.WAITING_PARTNER -> "Heartbeat: waiting for partner"
+                CpHeartbeatPhase.MATCHED -> "Heartbeat matched ❤️"
+                CpHeartbeatPhase.MISMATCHED -> "Heartbeat did not match"
+            },
+            color = VybeDColors.Gold,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Black,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        if (heartbeat.phase != CpHeartbeatPhase.IDLE) {
+            Text(
+                text = "You: ${heartbeat.myChoice.ifEmpty { "waiting" }} • Partner: ${heartbeat.partnerChoice.ifEmpty { "waiting" }}",
+                color = VybeDColors.Muted,
+                fontSize = 12.sp,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+        when (heartbeat.phase) {
+            CpHeartbeatPhase.IDLE -> {
+                MeGoldButton("❤️  Heartbeat") {
+                    navGuard.tryNavigate { onStart() }
+                }
+            }
+            CpHeartbeatPhase.SELECTING -> {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { navGuard.tryNavigate { onChoose("A") } },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("❤️ A", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { navGuard.tryNavigate { onChoose("B") } },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("❤️ B", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            else -> {
+                OutlinedButton(
+                    onClick = { navGuard.tryNavigate { onClose() } },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Close Heartbeat", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        if (heartbeat.phase == CpHeartbeatPhase.WAITING_PARTNER) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Your partner's choice arrives from the server after the backend connects.",
+                color = VybeDColors.Muted,
+                fontSize = 11.sp,
+            )
         }
     }
 }

@@ -147,6 +147,10 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
             CpScreen(navGuard) { openScreen = null }
             return
         }
+        "visitors" -> {
+            VisitorsScreen(navGuard) { openScreen = null }
+            return
+        }
         "rewards" -> {
             RewardRecordsScreen(navGuard) { openScreen = null }
             return
@@ -439,6 +443,13 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
                 subtitle = "Your CP partner",
                 onClick = {
                     navGuard.tryNavigate { openScreen = "cp" }
+                },
+            )
+            SectionRow(
+                title = "Visitors",
+                subtitle = "Who visited your profile",
+                onClick = {
+                    navGuard.tryNavigate { openScreen = "visitors" }
                 },
             )
             SectionRow(
