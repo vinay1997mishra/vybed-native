@@ -67,10 +67,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.gifts.BackpackStore
+import com.vybed.app.ui.gifts.CustomGiftStore
+import com.vybed.app.ui.gifts.GiftCategory
+import com.vybed.app.ui.gifts.GiftItem
+import com.vybed.app.ui.gifts.giftItemForOwned
+import com.vybed.app.ui.gifts.giftsForCategory
 import com.vybed.app.ui.navigation.NavGuard
-import com.vybed.app.ui.room.GiftCategory
-import com.vybed.app.ui.room.LocalGift
-import com.vybed.app.ui.room.localGiftsFor
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
 
@@ -961,12 +964,24 @@ private fun EnvelopeBubble(message: DmMessage, onTap: () -> Unit) {
 /** DM gift picker — same categories + prices as the room gift panel. */
 @Composable
 private fun DmGiftPicker(
-    onSend: (LocalGift) -> Unit,
+    onSend: (GiftItem) -> Unit,
     onClose: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val backpackStore = remember { BackpackStore.get(context) }
+    val customStore = remember { CustomGiftStore.get(context) }
+    val ownedBackpack by backpackStore.owned.collectAsState()
+    val customGifts by customStore.gifts.collectAsState()
+
     var category by remember { mutableStateOf(GiftCategory.POPULAR) }
-    var selected by remember { mutableStateOf<LocalGift?>(null) }
-    val gifts = remember(category) { localGiftsFor(category) }
+    var selected by remember { mutableStateOf<GiftItem?>(null) }
+    val gifts = remember(category, ownedBackpack, customGifts) {
+        giftsForCategory(
+            category,
+            backpackGifts = ownedBackpack.map { giftItemForOwned(it) },
+            customGifts = customGifts.map { it.toGiftItem() },
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -1029,7 +1044,7 @@ private fun DmGiftPicker(
                         .padding(vertical = 10.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(text = gift.glyph, fontSize = 30.sp)
+                    Text(text = gift.emoji, fontSize = 30.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = gift.name,
@@ -1041,7 +1056,7 @@ private fun DmGiftPicker(
                         textAlign = TextAlign.Center,
                     )
                     Text(
-                        text = "${gift.cost} coins",
+                        text = "${gift.coinCost} coins",
                         color = VybeDColors.Gold,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1055,7 +1070,7 @@ private fun DmGiftPicker(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = selected?.let { "${it.glyph} ${it.name} — ${it.cost} coins" }
+                text = selected?.let { "${it.emoji} ${it.name} — ${it.coinCost} coins" }
                     ?: "Pick a gift first",
                 color = Color.White,
                 fontSize = 13.sp,

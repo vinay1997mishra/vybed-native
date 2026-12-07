@@ -87,10 +87,14 @@ Check: braces/parens balance OK on all 13 files; no "Saaky"; no "Phase 2"/"Phase
 ## 6. PR #5 — CI / merge status
 
 - Branch: `phase4` (main `b0eb48e` se)
-- PR: [#5](https://github.com/vinay1997mishra/vybed-native/pull/5) — "update"
-- CI runs: (filled in as they happen)
-- Merge: (filled in on merge)
-- Main CI after merge: (filled in on merge)
+- PR: [#5](https://github.com/vinay1997mishra/vybed-native/pull/5) — "update", 23 files, +6855 / −370
+- CI runs:
+  - Run 47846592355 (head `98ebdf95`) — **FAILURE**: `compileDebugKotlin` — 10 errors: `FamilyData.kt:366` + `MessageData.kt:203` (`encodeToString` — `FamilyRole`/`DmKind` enums par `@Serializable` nahi tha; fix: enum par `@Serializable` + explicit `Family.serializer()`/`MessageState.serializer()`), `FamilyManageScreens.kt:54` (`familyFieldColors()` par `@Composable` missing), `CpScreen.kt:156` (`size` import missing), `MessageScreen.kt:386` (`combinedClickable` — `@OptIn(ExperimentalFoundationApi::class)` + import missing). Fix: 5 files, commit `9fa2272`, push `6c19618c` (tree MATCH).
+  - Run 47847798423 (head `6c19618c`) — **SUCCESS** (pull_request)
+- Merge: **PR #5 merged 2026-12-07 ~20:40 IST**, merge commit `48d5e34d045b8e9f91d3022b50be12c5a3a7ee3f`
+- Main CI after merge: Run 47848960694 (head `48d5e34d`) — **SUCCESS** (push) — Build debug APK ✅, unit tests ✅, Upload debug APK ✅ — APK ready
+- Remote branch `phase4` deleted (204). Local `phase4` branch bhi delete kar di gayi; local main `48d5e34` par synced, clean (sirf untracked `gh_api.py` bacha, kabhi commit nahi hoga).
+- §6 ka ye update abhi uncommitted hai — agle phase ki PR me jayega (Phase 3 pattern).
 
 ## 7. Khule blockers (pehle se — abhi bhi khule)
 

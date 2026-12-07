@@ -1,0 +1,267 @@
+package com.vybed.app.ui.gifts
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+
+/**
+ * Gift catalogue — Phase 5, Part AB. LOCAL ONLY, no server.
+ *
+ * Source of truth: `gift-catalog-source.json` at the repo root, extracted
+ * from the live Worker `gift_catalog.js`. EXACTLY 117 entries, copied
+ * verbatim — normal 33 (100–30,000,000 coins), lucky/glass 65
+ * (10–5,000), CP 19 (44,444–6,100,000) — plus 4 exclusive extras.
+ * No invented names or prices.
+ */
+
+/** One gift in the catalogue. coinCost is Long: top gifts cost 30,000,000. */
+data class GiftItem(
+    val id: String,
+    val name: String,
+    val emoji: String,
+    val coinCost: Long,
+    val vipLevel: Int,
+    val category: String,
+)
+
+/** The 10 gift categories (Flutter `gifts_screen.dart` labels). */
+enum class GiftCategory(val label: String) {
+    POPULAR("Popular"),
+    NORMAL("Normal"),
+    GIFT_BOX("Gift Box"),
+    LUCKY("Lucky"),
+    CP("CP"),
+    COUNTRY("Country"),
+    LUXURY("Luxury"),
+    BACKPACK("Backpack"),
+    EXCLUSIVE("Exclusive"),
+    CUSTOM("Custom"),
+}
+
+/** The 117 catalogue entries, copied exactly from gift-catalog-source.json. */
+private val CATALOGUE: List<GiftItem> = listOf(
+        GiftItem(id = "rose", name = "Rose", emoji = "🌹", coinCost = 100L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "crown", name = "Crown", emoji = "👑", coinCost = 1000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "hot-biryani", name = "Royal Biryani", emoji = "🍲", coinCost = 50000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "rose-bouquet", name = "Rose Bouquet", emoji = "💐", coinCost = 150000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "steaming-dim-sum", name = "Steaming Dim Sum", emoji = "🥟", coinCost = 168000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "royal-saffron-feast", name = "Royal Saffron Feast", emoji = "🍛", coinCost = 208000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "chocolate-fountain", name = "Chocolate Fountain", emoji = "🍫", coinCost = 263000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "sushi-palace", name = "Sushi Palace", emoji = "🍣", coinCost = 332000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "royal-cake", name = "Royal Cake", emoji = "🎂", coinCost = 412000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "diamond-crown", name = "Diamond Crown", emoji = "👑", coinCost = 720000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "crystal-swan", name = "Crystal Swan", emoji = "🦢", coinCost = 973000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "diamond-yacht", name = "Diamond Yacht", emoji = "🛥️", coinCost = 1262000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "luxury-jet", name = "Luxury Jet", emoji = "✈️", coinCost = 1420000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "star-castle", name = "Star Castle", emoji = "🏰", coinCost = 1585000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "aurora", name = "Aurora", emoji = "🌌", coinCost = 2322000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "golden-lion", name = "Golden Lion", emoji = "🦁", coinCost = 3885000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "fire-dragon", name = "Fire Dragon", emoji = "🐲", coinCost = 4134000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "cp-heart", name = "My Heart", emoji = "💗", coinCost = 44444L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-love-ring", name = "Love Ring", emoji = "💍", coinCost = 150000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-first-kiss", name = "First Kiss", emoji = "💏", coinCost = 500000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-royal-wedding", name = "Royal Wedding", emoji = "💒", coinCost = 850000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-hand-in-hand", name = "Hand In Hand", emoji = "💖", coinCost = 1200000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-forever-hug", name = "Forever Hug", emoji = "💖", coinCost = 1550000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-moonlight-date", name = "Moonlight Date", emoji = "💖", coinCost = 1900000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-rose-proposal", name = "Rose Proposal", emoji = "💖", coinCost = 2250000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-heart-fountain", name = "Heart Fountain", emoji = "💖", coinCost = 2600000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-love-carriage", name = "Love Carriage", emoji = "💖", coinCost = 2950000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-diamond-promise", name = "Diamond Promise", emoji = "💍", coinCost = 3300000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-garden-romance", name = "Garden Romance", emoji = "💖", coinCost = 3650000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-beach-wedding", name = "Beach Wedding", emoji = "💒", coinCost = 4000000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-valentine-palace", name = "Valentine Palace", emoji = "💖", coinCost = 4350000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-twin-hearts", name = "Twin Hearts", emoji = "💖", coinCost = 4700000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-anniversary-cake", name = "Anniversary Cake", emoji = "💖", coinCost = 5050000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-starlight-couple", name = "Starlight Couple", emoji = "💖", coinCost = 5400000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-eternal-vows", name = "Eternal Vows", emoji = "💒", coinCost = 5750000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "cp-infinity-love", name = "Infinity Love", emoji = "💖", coinCost = 6100000L, vipLevel = 0, category = "cp"),
+        GiftItem(id = "matar-paneer", name = "Matar Paneer", emoji = "🍲", coinCost = 300000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "royal-lantern", name = "Royal Lantern", emoji = "🏮", coinCost = 500000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "heart-crystal", name = "Heart Crystal", emoji = "💗", coinCost = 800000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "diya-blessing", name = "Diya Blessing", emoji = "🪔", coinCost = 250000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "magic-lamp", name = "Magic Lamp", emoji = "🪔", coinCost = 2000000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "flower-swing", name = "Flower Swing", emoji = "🌺", coinCost = 1100000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "palace-feast", name = "Palace Feast", emoji = "🍛", coinCost = 3000000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "peacock-dance", name = "Peacock Dance", emoji = "🦚", coinCost = 5000000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "royal-elephant", name = "Royal Elephant", emoji = "🐘", coinCost = 6000000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "maharaja-carriage", name = "Maharaja Carriage", emoji = "🎠", coinCost = 8000000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "galaxy-celebration", name = "Galaxy Celebration", emoji = "🌌", coinCost = 12000000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "glass-cherry", name = "Cherry", emoji = "🍒", coinCost = 10L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-balloon", name = "Balloon", emoji = "🎈", coinCost = 10L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-music-note", name = "Music Note", emoji = "🎵", coinCost = 10L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-tulip", name = "Tulip", emoji = "🌷", coinCost = 10L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-lotus", name = "Lotus", emoji = "🪷", coinCost = 10L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-cloud", name = "Cloud", emoji = "☁️", coinCost = 10L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-snowflake", name = "Snowflake", emoji = "❄️", coinCost = 10L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-heart", name = "Heart", emoji = "❤️", coinCost = 15L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-star", name = "Star", emoji = "⭐", coinCost = 15L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-moon", name = "Moon", emoji = "🌙", coinCost = 15L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-lightning", name = "Lightning", emoji = "⚡", coinCost = 15L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-mushroom", name = "Mushroom", emoji = "🍄", coinCost = 15L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-autumn-leaf", name = "Autumn Leaf", emoji = "🍂", coinCost = 15L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-cupcake", name = "Cupcake", emoji = "🧁", coinCost = 25L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-ice-cream", name = "Ice Cream", emoji = "🍦", coinCost = 25L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-strawberry", name = "Strawberry", emoji = "🍓", coinCost = 25L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-mango", name = "Mango", emoji = "🥭", coinCost = 25L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-coral", name = "Coral", emoji = "🪸", coinCost = 25L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-starfish", name = "Starfish", emoji = "⭐", coinCost = 25L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-rose", name = "Rose", emoji = "🌹", coinCost = 30L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-butterfly", name = "Butterfly", emoji = "🦋", coinCost = 30L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-bee", name = "Bee", emoji = "🐝", coinCost = 30L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-sunflower", name = "Sunflower", emoji = "🌻", coinCost = 30L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-jellyfish", name = "Jellyfish", emoji = "🪼", coinCost = 30L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-seahorse", name = "Seahorse", emoji = "🐴", coinCost = 30L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-cat", name = "Cat", emoji = "🐱", coinCost = 50L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-dog", name = "Dog", emoji = "🐶", coinCost = 50L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-rabbit", name = "Rabbit", emoji = "🐰", coinCost = 50L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-panda", name = "Panda", emoji = "🐼", coinCost = 50L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-frog", name = "Frog", emoji = "🐸", coinCost = 50L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-turtle", name = "Turtle", emoji = "🐢", coinCost = 50L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-pot", name = "Flower Pot", emoji = "🪴", coinCost = 100L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-rainbow", name = "Rainbow", emoji = "🌈", coinCost = 100L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-fireworks", name = "Fireworks", emoji = "🎆", coinCost = 100L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-guitar", name = "Guitar", emoji = "🎸", coinCost = 100L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-snowman", name = "Snowman", emoji = "⛄", coinCost = 100L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-crab", name = "Crab", emoji = "🦀", coinCost = 100L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-car", name = "Car", emoji = "🚗", coinCost = 150L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-dolphin", name = "Dolphin", emoji = "🐬", coinCost = 150L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-swan", name = "Swan", emoji = "🦢", coinCost = 150L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-peacock", name = "Peacock", emoji = "🦚", coinCost = 150L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-octopus", name = "Octopus", emoji = "🐙", coinCost = 150L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-whale", name = "Whale", emoji = "🐳", coinCost = 150L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-lion", name = "Lion", emoji = "🦁", coinCost = 200L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-tiger", name = "Tiger", emoji = "🐅", coinCost = 200L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-elephant", name = "Elephant", emoji = "🐘", coinCost = 200L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-horse", name = "Horse", emoji = "🐎", coinCost = 200L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-penguin", name = "Penguin", emoji = "🐧", coinCost = 200L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-owl", name = "Owl", emoji = "🦉", coinCost = 200L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-fox", name = "Fox", emoji = "🦊", coinCost = 300L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-deer", name = "Deer", emoji = "🦌", coinCost = 300L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-koala", name = "Koala", emoji = "🐨", coinCost = 300L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-dragon", name = "Dragon", emoji = "🐉", coinCost = 300L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-diamond", name = "Diamond", emoji = "💎", coinCost = 500L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-crown", name = "Crown", emoji = "👑", coinCost = 500L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-crystal-ball", name = "Crystal Ball", emoji = "🔮", coinCost = 500L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-magic-wand", name = "Magic Wand", emoji = "🪄", coinCost = 500L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-unicorn", name = "Unicorn", emoji = "🦄", coinCost = 777L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-sun", name = "Sun", emoji = "☀️", coinCost = 777L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-hot-air-balloon", name = "Hot Air Balloon", emoji = "🎈", coinCost = 1000L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-rocket", name = "Rocket", emoji = "🚀", coinCost = 1000L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-treasure-chest", name = "Treasure Chest", emoji = "🗝️", coinCost = 2500L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-golden-key", name = "Golden Key", emoji = "🔑", coinCost = 2500L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-castle", name = "Castle", emoji = "🏰", coinCost = 5000L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "glass-phoenix", name = "Phoenix", emoji = "🔥", coinCost = 5000L, vipLevel = 0, category = "lucky"),
+        GiftItem(id = "royal-galaxy-castle", name = "Royal Galaxy Castle", emoji = "🏰", coinCost = 15000000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "diamond-universe-throne", name = "Diamond Universe Throne", emoji = "👑", coinCost = 20000000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "golden-phoenix-empire", name = "Golden Phoenix Empire", emoji = "🔥", coinCost = 25000000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "cosmic-dragon-palace", name = "Cosmic Dragon Palace", emoji = "🐉", coinCost = 28000000L, vipLevel = 0, category = "normal"),
+        GiftItem(id = "ultimate-royal-universe", name = "Ultimate Royal Universe", emoji = "🌌", coinCost = 30000000L, vipLevel = 0, category = "normal"),)
+
+/** 4 exclusive extras (not in the Worker catalogue — local additions). */
+private val EXCLUSIVE_EXTRAS: List<GiftItem> = listOf(
+    GiftItem(id = "basic-star", name = "Star", emoji = "\u2B50", coinCost = 5000L, vipLevel = 0, category = "exclusive"),
+    GiftItem(id = "vip-rose", name = "VIP Rose", emoji = "\uD83C\uDF39", coinCost = 10000L, vipLevel = 3, category = "exclusive"),
+    GiftItem(id = "vip-crown", name = "Royal Crown", emoji = "\uD83D\uDC51", coinCost = 50000L, vipLevel = 3, category = "exclusive"),
+    GiftItem(id = "vip-phoenix", name = "Golden Phoenix", emoji = "\uD83D\uDD25", coinCost = 100000L, vipLevel = 3, category = "exclusive"),
+)
+
+/** All 121 gifts: the 117 catalogue entries + the 4 exclusive extras. */
+fun allGifts(): List<GiftItem> = CATALOGUE + EXCLUSIVE_EXTRAS
+
+/** One gift by id, or null when the id is not in the catalogue. */
+fun giftById(id: String): GiftItem? = allGifts().firstOrNull { it.id == id }
+
+/**
+ * Gifts for a category, following the Flutter `gifts_screen.dart`
+ * `_category()` rules:
+ *
+ * - Popular = all gifts.
+ * - Luxury = category "luxury" OR coinCost >= 1,000,000.
+ * - Gift Box = category "gift_box" (none exist in the catalogue, so
+ *   this is empty — the caller shows an empty state).
+ * - Country = category "country" (none exist — empty, same as above).
+ * - Backpack = owned backpack gifts, passed in by the caller.
+ * - Custom = locally-created custom gifts, passed in by the caller.
+ * - Normal / Lucky / CP = the explicit category.
+ */
+fun giftsForCategory(
+    category: GiftCategory,
+    backpackGifts: List<GiftItem> = emptyList(),
+    customGifts: List<GiftItem> = emptyList(),
+): List<GiftItem> = when (category) {
+    GiftCategory.POPULAR -> allGifts()
+    GiftCategory.NORMAL -> CATALOGUE.filter { it.category == "normal" }
+    GiftCategory.LUCKY -> CATALOGUE.filter { it.category == "lucky" }
+    GiftCategory.CP -> CATALOGUE.filter { it.category == "cp" }
+    GiftCategory.LUXURY -> allGifts().filter { it.category == "luxury" || it.coinCost >= 1_000_000L }
+    GiftCategory.GIFT_BOX -> CATALOGUE.filter { it.category == "gift_box" }
+    GiftCategory.COUNTRY -> CATALOGUE.filter { it.category == "country" }
+    GiftCategory.BACKPACK -> backpackGifts
+    GiftCategory.EXCLUSIVE -> allGifts().filter { it.category == "exclusive" }
+    GiftCategory.CUSTOM -> customGifts
+}
+
+/** Case-insensitive name search over a gift list (the panel search field). */
+fun searchGifts(gifts: List<GiftItem>, query: String): List<GiftItem> {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return gifts
+    return gifts.filter { it.name.contains(trimmed, ignoreCase = true) }
+}
+
+/** Total price of sending one gift to [recipientCount] people. */
+fun totalGiftCost(gift: GiftItem, recipientCount: Int): Long =
+    gift.coinCost * recipientCount.coerceAtLeast(0).toLong()
+
+/**
+ * Favourite gifts (star toggle in the panel), persisted in the shared
+ * local prefs file "vybed_local", key "gift_favorites_v1", as a JSON
+ * array of gift ids. Shown as a Favorites row at the top of Popular.
+ */
+class GiftFavorites(context: Context) {
+    companion object {
+        private const val KEY_FAVORITES = "gift_favorites_v1"
+        private var instance: GiftFavorites? = null
+
+        /** Singleton per process — one source of truth for favourites. */
+        fun get(context: Context): GiftFavorites =
+            instance ?: GiftFavorites(context.applicationContext).also { instance = it }
+    }
+
+    private val prefs = context.applicationContext
+        .getSharedPreferences("vybed_local", Context.MODE_PRIVATE)
+
+    private val _ids = MutableStateFlow(loadIds())
+    /** Favourited gift ids. */
+    val ids: StateFlow<Set<String>> = _ids.asStateFlow()
+
+    private fun loadIds(): Set<String> {
+        val raw = prefs.getString(KEY_FAVORITES, null) ?: return emptySet()
+        return try {
+            val array = JSONArray(raw)
+            buildSet {
+                for (i in 0 until array.length()) add(array.optString(i))
+            }.filter { it.isNotEmpty() }.toSet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    private fun save(ids: Set<String>) {
+        val array = JSONArray()
+        ids.forEach { array.put(it) }
+        prefs.edit().putString(KEY_FAVORITES, array.toString()).apply()
+    }
+
+    /** Star / unstar a gift. */
+    fun toggle(giftId: String) {
+        val next = _ids.value.toMutableSet()
+        if (!next.add(giftId)) next.remove(giftId)
+        _ids.value = next
+        save(next)
+    }
+
+    fun isFavorite(giftId: String): Boolean = giftId in _ids.value
+}

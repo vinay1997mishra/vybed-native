@@ -2,12 +2,18 @@ package com.vybed.app.ui.room
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import com.vybed.app.data.state.AppState
+import com.vybed.app.ui.gifts.GiftItem
 import com.vybed.app.ui.party.RoomItem
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * Room screen ViewModel — LOCAL ONLY. Phase 3 part B: the room screen is
@@ -119,6 +125,24 @@ private val PLACEHOLDER_GUESTS: Map<String, String> = mapOf(
 /** Display name for a placeholder guest id, or null when it is not one. */
 fun placeholderGuestName(userId: String): String? = PLACEHOLDER_GUESTS[userId]
 
+/** One gift recipient in the room (seat id + display name). */
+data class Recipient(
+    val id: String,
+    val displayName: String,
+)
+
+/**
+ * A gift effect to show full-screen ([GiftEffectOverlay]): the gift,
+ * how many copies went out, who received them, and a unique id so a
+ * new send restarts the overlay animation.
+ */
+data class GiftEffect(
+    val gift: GiftItem,
+    val count: Int,
+    val recipientNames: List<String>,
+    val id: Long,
+)
+
 /** Placeholder seat-requesters (local only, SeatManageSheet). */
 val PLACEHOLDER_SEAT_REQUESTERS: List<String> = listOf("local-guest-3", "local-guest-4")
 
@@ -140,6 +164,37 @@ class RoomViewModel(
     /** Local display name for chat messages I send. */
     val myDisplayName: String =
         appState.displayName.value?.takeIf { it.isNotBlank() } ?: "You"
+
+    /** Coin balance (local demo balance — see AppState). */
+    val coins: StateFlow<Long> = appState.coins
+
+    private val _lastGiftEffect = MutableStateFlow<GiftEffect?>(null)
+    /** The gift effect the overlay is showing right now, if any. */
+    val lastGiftEffect: StateFlow<GiftEffect?> = _lastGiftEffect.asStateFlow()
+
+    /** Clears the current gift effect (the overlay auto-clears too). */
+    fun clearGiftEffect() {
+        _lastGiftEffect.value = null
+    }
+
+    /** Display name for a seated user id (owner / me / placeholder guest). */
+    fun recipientDisplayName(userId: String): String = when (userId) {
+        room.ownerUserId -> room.ownerName
+        myUserId -> myDisplayName
+        else -> placeholderGuestName(userId)
+            ?: placeholderRequesterName(userId)
+            ?: "Guest"
+    }
+
+    /**
+     * Seated recipients for the gift panel, owner first then the rest
+     * sorted. Read fresh from the current state on every access, so
+     * it always matches the seats grid.
+     */
+    val seatedRecipients: List<Recipient>
+        get() = _uiState.value.seatedUserIds
+            .sortedWith(compareBy<String>({ it != room.ownerUserId }, { it }))
+            .map { Recipient(it, recipientDisplayName(it)) }
 
     private val _uiState = MutableStateFlow(
         RoomUiState(
@@ -274,22 +329,104 @@ class RoomViewModel(
 
     // ---- Gifts ----
 
-    /** Send a gift locally: combo +1, counter +1, chat event line. */
-    fun sendGift(giftName: String, giftCost: Int) {
+    /**
+     * Sends one gift to several recipients IN PARALLEL — one coroutine
+     * per recipient, all launched at the same time. NEVER one-by-one
+     * with delays (Mr. Wrong's rule: sequential 3–4s per recipient is
+     * far too slow).
+     *
+     * Total cost = coinCost x recipient count, cut INSTANTLY via
+     * [AppState.adjustCoins] BEFORE any animation or chat line. When
+     * the balance is too low, returns false and NOTHING changes — no
+     * coins cut, no combo, no chat line, no effect. [fromBackpack]
+     * skips the coin cut (a backpack send consumes owned copies
+     * instead — the panel checks the count first).
+     *
+     * On success: combo +1 per send action (not per recipient —
+     * combo counts consecutive sends), charm counter +1 per gift,
+     * one chat system line, ONE wallet ledger entry for the total,
+     * and the gift effect (unless gift effects are blocked).
+     */
+    fun sendGiftToRecipients(
+        gift: GiftItem,
+        recipientIds: List<String>,
+        fromBackpack: Boolean = false,
+    ): Boolean {
+        if (recipientIds.isEmpty()) return false
+        val totalCost = gift.coinCost * recipientIds.size.toLong()
+        // Cut coins FIRST, synchronously — before any animation.
+        if (!fromBackpack && !appState.adjustCoins(-totalCost)) return false
+        // Parallel fan-out: every recipient is resolved in its own
+        // coroutine at the same time (no delays, no sequential waits),
+        // then the single send is applied once for all of them.
+        viewModelScope.launch {
+            val recipientNames = coroutineScope {
+                recipientIds.map { id -> async { recipientDisplayName(id) } }
+                    .awaitAll()
+            }
+            applyGiftSend(gift, recipientNames, totalCost, fromBackpack)
+        }
+        return true
+    }
+
+    /** Applies one (already paid-for) multi-recipient gift send. */
+    private fun applyGiftSend(
+        gift: GiftItem,
+        recipientNames: List<String>,
+        totalCost: Long,
+        fromBackpack: Boolean,
+    ) {
+        val count = recipientNames.size
         _uiState.update { state ->
             val combo = state.giftCombo + 1
-            val counter = if (state.counterEnabled) state.counterValue + 1 else state.counterValue
+            val counter = if (state.counterEnabled) state.counterValue + count else state.counterValue
             state.copy(
                 giftCombo = combo,
-                lastGiftName = giftName,
+                lastGiftName = gift.name,
                 counterValue = counter,
                 messages = state.messages + LocalChatMessage(
                     senderName = "",
-                    text = "You sent $giftName ($giftCost coins) — Combo x$combo (local only)",
+                    text = "You sent ${gift.name} x$count to $count " +
+                        "${if (count == 1) "person" else "people"} (local only)",
                     isSystem = true,
                 ),
             )
         }
+        appState.addTransaction(
+            label = if (fromBackpack) {
+                "Sent ${gift.name} x$count (backpack)"
+            } else {
+                "Sent ${gift.name} x$count"
+            },
+            coinsDelta = if (fromBackpack) 0L else -totalCost,
+            diamondsDelta = 0L,
+        )
+        // Blocked gift effects: the chat line still appears, but no overlay.
+        if (!_uiState.value.blockGiftEffects) {
+            _lastGiftEffect.value = GiftEffect(
+                gift = gift,
+                count = count,
+                recipientNames = recipientNames,
+                id = System.currentTimeMillis(),
+            )
+        }
+    }
+
+    /**
+     * Old single-gift entry point, kept for any other callers: sends
+     * to all seated users. Now goes through the parallel send, so it
+     * cuts coins too.
+     */
+    fun sendGift(giftName: String, giftCost: Int) {
+        val gift = GiftItem(
+            id = giftName.lowercase().replace(" ", "-"),
+            name = giftName,
+            emoji = "\uD83C\uDF81",
+            coinCost = giftCost.toLong(),
+            vipLevel = 0,
+            category = "normal",
+        )
+        sendGiftToRecipients(gift, seatedRecipients.map { it.id })
     }
 
     /** Reset the local gift combo (e.g. when the gift panel closes). */

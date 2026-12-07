@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 /**
@@ -15,7 +17,9 @@ import java.util.UUID
  * Everything here lives in the local SharedPreferences file
  * "vybed_local" on this phone only.
  *
- * Placeholder balances: coins = 0, diamonds = 120 (Dart default),
+ * Placeholder balances: coins = 8,000,000 on first run (LOCAL DEMO
+ * balance, $1 scale — so sending gifts works offline; clearly
+ * labelled local, never real money), diamonds = 120 (Dart default),
  * vipLevel = 0. [refreshWallet] is a local no-op — balances stay
  * as they are until the backend is wired back in.
  *
@@ -42,6 +46,15 @@ class AppState(context: Context) {
         private const val KEY_COUNTRY_NAME = "country_name"
         private const val KEY_GENDER = "gender"
         private const val KEY_LANGUAGE = "language"
+        private const val KEY_COINS = "coins"
+        private const val KEY_DIAMONDS = "diamonds"
+        private const val KEY_WALLET_TX = "wallet_tx_v1"
+
+        /** Local demo balance, $1 = 8,000,000 coins scale. Local only. */
+        const val LOCAL_DEMO_COINS: Long = 8_000_000L
+
+        /** Wallet ledger is capped at the newest 100 entries. */
+        const val MAX_TRANSACTIONS: Int = 100
     }
 
     private val prefs: SharedPreferences =
@@ -60,7 +73,123 @@ class AppState(context: Context) {
     private val _coins = MutableStateFlow(0L)
     val coins: StateFlow<Long> = _coins.asStateFlow()
 
-    private val _diamonds = MutableStateFlow(FRESH_DIAMONDS)
+    private val _transactions = MutableStateFlow<List<WalletTx>>(emptyList())
+    /** Wallet ledger, newest first (last 100). Local only. */
+    val transactions: StateFlow<List<WalletTx>> = _transactions.asStateFlow()
+
+    init {
+        // Load the persisted coin balance, or seed the local demo
+        // balance on first run (key absent — never re-seed after that,
+        // so spending is never undone by a restart).
+        val firstRun = !prefs.contains(KEY_COINS)
+        if (firstRun) {
+            _coins.value = LOCAL_DEMO_COINS
+            prefs.edit().putLong(KEY_COINS, LOCAL_DEMO_COINS).apply()
+        } else {
+            _coins.value = prefs.getLong(KEY_COINS, 0L).coerceAtLeast(0L)
+        }
+        _transactions.value = loadTransactions()
+        if (firstRun && _transactions.value.isEmpty()) {
+            // First run only: record where the demo balance came from.
+            addTransaction(
+                label = "Welcome bonus +8,000,000 coins (local demo)",
+                coinsDelta = LOCAL_DEMO_COINS,
+                diamondsDelta = 0L,
+            )
+        }
+    }
+
+    private fun loadTransactions(): List<WalletTx> {
+        val raw = prefs.getString(KEY_WALLET_TX, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optString("id")
+                    if (id.isEmpty()) continue
+                    add(
+                        WalletTx(
+                            id = id,
+                            timeMillis = obj.optLong("timeMillis"),
+                            label = obj.optString("label"),
+                            coinsDelta = obj.optLong("coinsDelta"),
+                            diamondsDelta = obj.optLong("diamondsDelta"),
+                        ),
+                    )
+                }
+            }.sortedByDescending { it.timeMillis }.take(MAX_TRANSACTIONS)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveTransactions(transactions: List<WalletTx>) {
+        val array = JSONArray()
+        transactions.forEach {
+            array.put(
+                JSONObject()
+                    .put("id", it.id)
+                    .put("timeMillis", it.timeMillis)
+                    .put("label", it.label)
+                    .put("coinsDelta", it.coinsDelta)
+                    .put("diamondsDelta", it.diamondsDelta),
+            )
+        }
+        prefs.edit().putString(KEY_WALLET_TX, array.toString()).apply()
+    }
+
+    /**
+     * Adjusts the coin balance by [delta] (negative = spend) and
+     * persists it. Returns false — and changes NOTHING — when the
+     * result would go below 0. Gifts cut coins through here, so an
+     * unaffordable send never changes the balance.
+     */
+    fun adjustCoins(delta: Long): Boolean {
+        val next = applyCoinDelta(_coins.value, delta) ?: return false
+        _coins.value = next
+        prefs.edit().putLong(KEY_COINS, next).apply()
+        return true
+    }
+
+    /**
+     * Adjusts the diamond balance by [delta] (negative = spend) and
+     * persists it. Returns false — and changes NOTHING — when the
+     * result would go below 0. Diamond exchange cuts through here.
+     */
+    fun adjustDiamonds(delta: Long): Boolean {
+        val next = _diamonds.value + delta
+        if (next < 0L) return false
+        _diamonds.value = next
+        prefs.edit().putLong(KEY_DIAMONDS, next).apply()
+        return true
+    }
+
+    /**
+     * Records one wallet ledger entry (newest first, last 100 kept)
+     * and persists it. Local only.
+     */
+    fun addTransaction(label: String, coinsDelta: Long, diamondsDelta: Long) {
+        val entry = WalletTx(
+            id = UUID.randomUUID().toString(),
+            timeMillis = System.currentTimeMillis(),
+            label = label,
+            coinsDelta = coinsDelta,
+            diamondsDelta = diamondsDelta,
+        )
+        val next = (listOf(entry) + _transactions.value).take(MAX_TRANSACTIONS)
+        _transactions.value = next
+        saveTransactions(next)
+    }
+
+    // Diamonds persist too (key absent = fresh-install default 120).
+    private val _diamonds = MutableStateFlow(
+        if (prefs.contains(KEY_DIAMONDS)) {
+            prefs.getLong(KEY_DIAMONDS, FRESH_DIAMONDS).coerceAtLeast(0L)
+        } else {
+            FRESH_DIAMONDS
+        },
+    )
     val diamonds: StateFlow<Long> = _diamonds.asStateFlow()
 
     private val _vipLevel = MutableStateFlow(0)
@@ -102,6 +231,19 @@ class AppState(context: Context) {
         _userId.value = localId
         _displayName.value = displayName
         _isAuthenticated.value = true
+        // Re-seed the local demo balance when the prefs were wiped
+        // (e.g. sign-out cleared them) — same first-run rule as init.
+        if (!prefs.contains(KEY_COINS)) {
+            _coins.value = LOCAL_DEMO_COINS
+            prefs.edit().putLong(KEY_COINS, LOCAL_DEMO_COINS).apply()
+            if (_transactions.value.isEmpty()) {
+                addTransaction(
+                    label = "Welcome bonus +8,000,000 coins (local demo)",
+                    coinsDelta = LOCAL_DEMO_COINS,
+                    diamondsDelta = 0L,
+                )
+            }
+        }
     }
 
     /**
@@ -147,8 +289,28 @@ class AppState(context: Context) {
         _userId.value = null
         _displayName.value = null
         _coins.value = 0L
+        _transactions.value = emptyList()
         _diamonds.value = FRESH_DIAMONDS
         _vipLevel.value = 0
         _avatarKey.value = null
     }
+}
+
+/** One wallet ledger entry (local only — coins/diamonds movement). */
+data class WalletTx(
+    val id: String,
+    val timeMillis: Long,
+    val label: String,
+    val coinsDelta: Long,
+    val diamondsDelta: Long,
+)
+
+/**
+ * Pure coin math (unit-testable): applies [delta] to [balance].
+ * Returns the new balance, or null when it would go below 0 —
+ * callers change nothing in that case.
+ */
+fun applyCoinDelta(balance: Long, delta: Long): Long? {
+    val next = balance + delta
+    return if (next < 0L) null else next
 }
