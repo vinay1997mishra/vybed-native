@@ -4,13 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -18,8 +18,10 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -31,109 +33,41 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.gifts.BackpackStore
+import com.vybed.app.ui.gifts.CustomGiftStore
+import com.vybed.app.ui.gifts.GiftCategory
+import com.vybed.app.ui.gifts.GiftFavorites
+import com.vybed.app.ui.gifts.GiftItem
+import com.vybed.app.ui.gifts.giftById
+import com.vybed.app.ui.gifts.giftItemForOwned
+import com.vybed.app.ui.gifts.giftsForCategory
+import com.vybed.app.ui.gifts.searchGifts
+import com.vybed.app.ui.gifts.totalGiftCost
 import com.vybed.app.ui.theme.VybeDColors
 
-/** One gift in the local demo catalogue (placeholder — backend later). */
-data class LocalGift(
-    val name: String,
-    val cost: Int,
-    val glyph: String,
+/** One gift as shown in the panel grid (backpack gifts carry a count). */
+private data class PanelGift(
+    val item: GiftItem,
+    val ownedCount: Int? = null,
 )
 
-/** The 10 gift categories (Dart parity). */
-enum class GiftCategory(val label: String) {
-    POPULAR("Popular"),
-    NORMAL("Normal"),
-    GIFT_BOX("Gift Box"),
-    LUCKY("Lucky"),
-    CP("CP"),
-    COUNTRY("Country"),
-    LUXURY("Luxury"),
-    BACKPACK("Backpack"),
-    EXCLUSIVE("Exclusive"),
-    CUSTOM("Custom"),
-}
-
-/** Local demo gift catalogue — clearly local, no server involved. */
-fun localGiftsFor(category: GiftCategory): List<LocalGift> = when (category) {
-    GiftCategory.POPULAR -> listOf(
-        LocalGift("Rose", 100, "\uD83C\uDF39"),
-        LocalGift("Heart", 200, "\u2764\uFE0F"),
-        LocalGift("Coffee", 300, "\u2615"),
-        LocalGift("Crown", 1000, "\uD83D\uDC51"),
-        LocalGift("Diamond Ring", 5000, "\uD83D\uDC8D"),
-        LocalGift("Rocket", 9999, "\uD83D\uDE80"),
-        LocalGift("Golden Car", 30000, "\uD83D\uDE97"),
-        LocalGift("Castle", 100000, "\uD83C\uDFF0"),
-    )
-    GiftCategory.NORMAL -> listOf(
-        LocalGift("Rose", 100, "\uD83C\uDF39"),
-        LocalGift("Candy", 150, "\uD83C\uDF6C"),
-        LocalGift("Beer", 500, "\uD83C\uDF7A"),
-        LocalGift("Cake", 1000, "\uD83C\uDF82"),
-        LocalGift("Perfume", 2000, "\uD83D\uDC84"),
-        LocalGift("Watch", 5000, "\u231A"),
-        LocalGift("Necklace", 10000, "\uD83D\uDC8E"),
-        LocalGift("Diamond Ring", 5000, "\uD83D\uDC8D"),
-    )
-    GiftCategory.GIFT_BOX -> listOf(
-        LocalGift("Small Box", 500, "\uD83C\uDF81"),
-        LocalGift("Mystery Box", 2000, "\uD83C\uDF81"),
-        LocalGift("Golden Box", 10000, "\uD83C\uDF81"),
-        LocalGift("Treasure Chest", 30000, "\uD83D\uDC8E"),
-    )
-    GiftCategory.LUCKY -> listOf(
-        LocalGift("Lucky Coin", 777, "\uD83E\uDE99"),
-        LocalGift("Four-Leaf Clover", 1000, "\uD83C\uDF40"),
-        LocalGift("Lucky Cat", 5000, "\uD83D\uDC31"),
-        LocalGift("Golden 777", 7777, "\uD83C\uDFB0"),
-        LocalGift("Fortune Bag", 20000, "\uD83D\uDCB0"),
-    )
-    GiftCategory.CP -> listOf(
-        LocalGift("Couple Ring", 5200, "\uD83D\uDC8D"),
-        LocalGift("Love Balloon", 1314, "\uD83C\uDF88"),
-        LocalGift("Twin Hearts", 9999, "\uD83D\uDC95"),
-        LocalGift("Wedding Bells", 52000, "\uD83D\uDD14"),
-    )
-    GiftCategory.COUNTRY -> listOf(
-        LocalGift("Flag", 100, "\uD83C\uDFC1"),
-        LocalGift("Landmark", 5000, "\uD83D\uDDFC"),
-        LocalGift("Festival", 10000, "\uD83C\uDF86"),
-    )
-    GiftCategory.LUXURY -> listOf(
-        LocalGift("Sports Car", 100000, "\uD83C\uDFCE\uFE0F"),
-        LocalGift("Yacht", 300000, "\uD83D\uDEE5\uFE0F"),
-        LocalGift("Private Jet", 500000, "\u2708\uFE0F"),
-        LocalGift("Island", 1000000, "\uD83C\uDFDD\uFE0F"),
-    )
-    GiftCategory.BACKPACK -> listOf(
-        LocalGift("Backpack Gift", 100, "\uD83C\uDF92"),
-        LocalGift("Stored Rose", 100, "\uD83C\uDF39"),
-        LocalGift("Stored Crown", 1000, "\uD83D\uDC51"),
-    )
-    GiftCategory.EXCLUSIVE -> listOf(
-        LocalGift("Dragon", 50000, "\uD83D\uDC09"),
-        LocalGift("Phoenix", 100000, "\uD83D\uDC26"),
-        LocalGift("Unicorn", 200000, "\uD83E\uDD84"),
-    )
-    GiftCategory.CUSTOM -> listOf(
-        LocalGift("Custom Gift", 100, "\u2728"),
-        LocalGift("Custom Deluxe", 1000, "\uD83C\uDF1F"),
-    )
-}
-
 /**
- * Gift panel — Phase 3 part B, LOCAL ONLY.
+ * Gift panel — Phase 5, Part AB. LOCAL ONLY.
  *
- * 10 category tabs, a gift grid (name + coin cost), tap a gift to
- * select it, Send sends it locally: the ViewModel bumps the combo
- * counter and adds a gift event line to the room chat. Nothing is
- * sent anywhere — the catalogue is a local demo catalogue.
+ * Real catalogue (117 Worker entries + 4 exclusive extras), 10
+ * category tabs, search by name, favourites (star toggle, persisted),
+ * recipient picker (seated users, "All in room" default), Send.
+ * Sending cuts coins INSTANTLY for the whole total (cost x
+ * recipients) via the ViewModel's parallel multi-recipient send;
+ * backpack gifts consume owned copies instead of coins. Nothing is
+ * sent anywhere — everything is local until the backend comes back.
  */
 @Composable
 fun GiftPanel(
@@ -141,10 +75,60 @@ fun GiftPanel(
     onNotice: (String) -> Unit,
     onClose: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val backpackStore = remember { BackpackStore.get(context) }
+    val customStore = remember { CustomGiftStore.get(context) }
+    val favorites = remember { GiftFavorites.get(context) }
+
     val uiState by viewModel.uiState.collectAsState()
+    val coins by viewModel.coins.collectAsState()
+    val ownedBackpack by backpackStore.owned.collectAsState()
+    val customGifts by customStore.gifts.collectAsState()
+    val favoriteIds by favorites.ids.collectAsState()
+
     var category by remember { mutableStateOf(GiftCategory.POPULAR) }
-    var selected by remember { mutableStateOf<LocalGift?>(null) }
-    val gifts = remember(category) { localGiftsFor(category) }
+    var search by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<GiftItem?>(null) }
+    // null = "All in room" (every seated user). Tapping a person
+    // switches to just that person; tapping more adds them.
+    var selectedRecipientIds by remember { mutableStateOf<Set<String>?>(null) }
+
+    val recipients = viewModel.seatedRecipients
+    val allRecipientIds = recipients.map { it.id }
+    val effectiveRecipients = remember(selectedRecipientIds, recipients) {
+        val wanted = selectedRecipientIds ?: allRecipientIds
+        recipients.filter { it.id in wanted }
+    }
+
+    val backpackItems = remember(ownedBackpack) {
+        ownedBackpack.map { giftItemForOwned(it) }
+    }
+    val customItems = remember(customGifts) {
+        customGifts.map { it.toGiftItem() }
+    }
+
+    // Gifts for the current tab (backpack gifts carry their owned count).
+    val displayGifts: List<PanelGift> = remember(category, backpackItems, customItems, ownedBackpack) {
+        if (category == GiftCategory.BACKPACK) {
+            ownedBackpack.map { PanelGift(giftItemForOwned(it), it.count) }
+        } else {
+            giftsForCategory(category, backpackItems, customItems)
+                .map { PanelGift(it) }
+        }
+    }
+    val visibleGifts = remember(displayGifts, search) {
+        if (search.isBlank()) displayGifts
+        else {
+            val filtered = searchGifts(displayGifts.map { it.item }, search).toSet()
+            displayGifts.filter { it.item in filtered }
+        }
+    }
+
+    val favoriteGifts = remember(favoriteIds) {
+        favoriteIds.mapNotNull { giftById(it) }
+    }
+
+    val totalCost = selected?.let { totalGiftCost(it, effectiveRecipients.size) } ?: 0L
 
     Column(
         modifier = Modifier
@@ -162,7 +146,14 @@ fun GiftPanel(
                 fontWeight = FontWeight.Black,
                 modifier = Modifier.weight(1f),
             )
+            Text(
+                text = "$coins coins",
+                color = VybeDColors.GoldBright,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            )
             if (uiState.giftCombo > 0) {
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Combo x${uiState.giftCombo}",
                     color = Color.Black,
@@ -177,9 +168,19 @@ fun GiftPanel(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Local demo catalogue — gifts are sent locally only.",
+            text = "Local only — gifts are sent on this device, no server yet.",
             color = VybeDColors.Muted,
             fontSize = 12.sp,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // ---- Search ----
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            label = { Text("Search gifts") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
         )
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -207,51 +208,217 @@ fun GiftPanel(
         }
         Spacer(modifier = Modifier.height(12.dp))
 
-        // ---- Gift grid ----
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
+        // ---- Favorites row (top of Popular only) ----
+        if (category == GiftCategory.POPULAR && favoriteGifts.isNotEmpty()) {
+            Text(
+                text = "\u2605 Favorites",
+                color = VybeDColors.Gold,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                items(favoriteGifts) { gift ->
+                    val isSelected = gift == selected
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isSelected) VybeDColors.Gold.copy(alpha = 0.25f)
+                                else VybeDColors.PurpleCard,
+                            )
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) VybeDColors.Gold
+                                else VybeDColors.Gold.copy(alpha = 0.25f),
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                            .clickable { selected = gift }
+                            .padding(vertical = 8.dp, horizontal = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(text = gift.emoji, fontSize = 26.sp)
+                        Text(
+                            text = gift.name,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        // ---- Recipient picker ----
+        Text(
+            text = "Send to",
+            color = VybeDColors.Gold,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(260.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            items(gifts) { gift ->
-                val isSelected = gift == selected
-                Column(
+            item {
+                val isAll = selectedRecipientIds == null
+                Text(
+                    text = "All in room (${recipients.size})",
+                    color = if (isAll) Color.Black else Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(
-                            if (isSelected) VybeDColors.Gold.copy(alpha = 0.25f)
-                            else VybeDColors.PurpleCard,
+                            if (isAll) VybeDColors.Gold else VybeDColors.PurpleCard,
                         )
-                        .border(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) VybeDColors.Gold
-                            else VybeDColors.Gold.copy(alpha = 0.25f),
-                            shape = RoundedCornerShape(12.dp),
+                        .clickable { selectedRecipientIds = null }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+            items(recipients) { recipient ->
+                val isSelected = recipient.id in (selectedRecipientIds ?: emptySet())
+                Text(
+                    text = recipient.displayName,
+                    color = if (isSelected) Color.Black else Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (isSelected) VybeDColors.Gold else VybeDColors.PurpleCard,
                         )
-                        .clickable { selected = gift }
-                        .padding(vertical = 10.dp, horizontal = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(text = gift.glyph, fontSize = 30.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = gift.name,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        text = "${gift.cost} coins",
-                        color = VybeDColors.Gold,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                        .clickable {
+                            selectedRecipientIds = when (val current = selectedRecipientIds) {
+                                null -> setOf(recipient.id)
+                                else -> if (recipient.id in current) {
+                                    current - recipient.id
+                                } else {
+                                    current + recipient.id
+                                }
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // ---- Custom-gift creator (Custom tab only) ----
+        if (category == GiftCategory.CUSTOM) {
+            CustomGiftCreator(
+                onCreate = { name, cost, emoji ->
+                    val created = customStore.create(name, cost, emoji)
+                    if (created == null) {
+                        onNotice("Enter a name and a valid cost first.")
+                    } else {
+                        onNotice("Custom gift \"${created.name}\" created (local only).")
+                    }
+                },
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        // ---- Gift grid ----
+        if (visibleGifts.isEmpty()) {
+            Text(
+                text = if (search.isNotBlank()) {
+                    "No gifts match \"$search\"."
+                } else {
+                    "No gifts in this category yet."
+                },
+                color = VybeDColors.Muted,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 32.dp),
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp),
+            ) {
+                items(visibleGifts) { panelGift ->
+                    val gift = panelGift.item
+                    val isSelected = gift == selected
+                    val isFavorite = gift.id in favoriteIds
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isSelected) VybeDColors.Gold.copy(alpha = 0.25f)
+                                else VybeDColors.PurpleCard,
+                            )
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) VybeDColors.Gold
+                                else VybeDColors.Gold.copy(alpha = 0.25f),
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                            .clickable { selected = gift },
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(text = gift.emoji, fontSize = 30.sp)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = gift.name,
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = "${gift.coinCost} coins",
+                                color = VybeDColors.Gold,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (gift.vipLevel > 0) {
+                                Text(
+                                    text = "VIP ${gift.vipLevel}",
+                                    color = VybeDColors.GoldBright,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            panelGift.ownedCount?.let { count ->
+                                Text(
+                                    text = "Owned x$count",
+                                    color = VybeDColors.OnlineGreen,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (isFavorite) "\u2605" else "\u2606",
+                            color = if (isFavorite) VybeDColors.GoldBright else VybeDColors.Muted,
+                            fontSize = 14.sp,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .clickable { favorites.toggle(gift.id) }
+                                .padding(6.dp),
+                        )
+                    }
                 }
             }
         }
@@ -263,8 +430,9 @@ fun GiftPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = selected?.let { "${it.glyph} ${it.name} — ${it.cost} coins" }
-                    ?: "Pick a gift first",
+                text = selected?.let {
+                    "${it.emoji} ${it.name} — ${it.coinCost} coins x ${effectiveRecipients.size} = $totalCost coins"
+                } ?: "Pick a gift first",
                 color = Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -280,8 +448,37 @@ fun GiftPanel(
                         onNotice("Pick a gift first.")
                         return@Button
                     }
-                    viewModel.sendGift(gift.name, gift.cost)
-                    onNotice("${gift.name} sent (local only) — Combo x${uiState.giftCombo + 1}")
+                    if (effectiveRecipients.isEmpty()) {
+                        onNotice("Pick at least one recipient.")
+                        return@Button
+                    }
+                    val ids = effectiveRecipients.map { it.id }
+                    if (category == GiftCategory.BACKPACK) {
+                        // Backpack gifts consume owned copies, not coins.
+                        val owned = backpackStore.countOf(gift.id)
+                        if (owned < ids.size) {
+                            onNotice("Not enough ${gift.name} in backpack (have $owned).")
+                            return@Button
+                        }
+                        repeat(ids.size) { backpackStore.useGift(gift.id) }
+                        viewModel.sendGiftToRecipients(gift, ids, fromBackpack = true)
+                        onNotice(
+                            "${gift.name} x${ids.size} sent from backpack (local only)",
+                        )
+                    } else {
+                        val ok = viewModel.sendGiftToRecipients(gift, ids)
+                        if (!ok) {
+                            onNotice(
+                                "Not enough coins — ${gift.name} x${ids.size} " +
+                                    "costs $totalCost coins (balance $coins).",
+                            )
+                        } else {
+                            onNotice(
+                                "${gift.name} sent to ${ids.size} " +
+                                    "${if (ids.size == 1) "person" else "people"} (local only)",
+                            )
+                        }
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = VybeDColors.Gold,
@@ -302,5 +499,75 @@ fun GiftPanel(
                 .clickable { onClose() }
                 .padding(6.dp),
         )
+    }
+}
+
+/** Name + cost + emoji fields for creating a local custom gift. */
+@Composable
+private fun CustomGiftCreator(
+    onCreate: (name: String, cost: Long, emoji: String) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var costText by remember { mutableStateOf("") }
+    var emoji by remember { mutableStateOf("\u2728") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(VybeDColors.PurpleCard)
+            .padding(12.dp),
+    ) {
+        Text(
+            text = "Create a custom gift (local only)",
+            color = VybeDColors.Gold,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Gift name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = costText,
+                onValueChange = { costText = it.filter { ch -> ch.isDigit() } },
+                label = { Text("Cost (coins)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            OutlinedTextField(
+                value = emoji,
+                onValueChange = { emoji = it },
+                label = { Text("Emoji") },
+                singleLine = true,
+                modifier = Modifier.width(96.dp),
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = {
+                onCreate(name, costText.toLongOrNull() ?: -1L, emoji)
+                if (name.isNotBlank() && (costText.toLongOrNull() ?: -1L) >= 0) {
+                    name = ""
+                    costText = ""
+                    emoji = "\u2728"
+                }
+            },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = VybeDColors.Gold,
+                contentColor = Color.Black,
+            ),
+            modifier = Modifier.align(Alignment.End),
+        ) {
+            Text("Create gift", fontWeight = FontWeight.ExtraBold)
+        }
     }
 }

@@ -135,6 +135,9 @@ fun RoomScreen(
     }
 
     fun closeSheet() {
+        // The gift panel resets the combo whenever it closes — whether
+        // via Done, swipe-down, or back (onDismissRequest lands here).
+        if (sheet == RoomSheet.GIFT) viewModel.resetGiftCombo()
         sheet = RoomSheet.NONE
         adminUserId = null
     }
@@ -468,7 +471,10 @@ fun RoomScreen(
             // ---- Full-screen overlays: ranking + games ----
             if (showRanking) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    GiftRankingScreen(onBack = { showRanking = false })
+                    GiftRankingScreen(
+                        onBack = { showRanking = false },
+                        appState = appState,
+                    )
                 }
             }
             if (showGames) {
@@ -570,6 +576,9 @@ fun RoomScreen(
                     }
                 }
             }
+
+            // ---- Gift effect overlay (full-screen, taps pass through) ----
+            GiftEffectOverlay(viewModel)
         }
     }
 }

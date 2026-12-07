@@ -17,17 +17,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,26 +40,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
+import com.vybed.app.data.state.WalletTx
+import com.vybed.app.ui.gifts.BackpackScreen
+import com.vybed.app.ui.gifts.GiftFestivalScreen
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
- * Wallet detail screen — LOCAL ONLY (LOCAL PLACEHOLDER — backend later).
+ * Wallet detail screen — LOCAL ONLY.
  *
  * Dart parity (`screens/wallet_screen.dart` + `wallet_detail_screens.dart`):
- * balance card, recharge, transaction history. This native port:
+ * balance card, recharge, transaction history.
  *
- * - Coins + diamonds: live from [AppState] flows (local placeholder
- *   balances — coins 0, diamonds 120 on a fresh install).
- * - "Recharge Gift Pack" card: tap = notice "Recharge comes with Play
- *   Billing, Phase 2" (no purchase flow yet — money work is out of
- *   scope for Phase 2).
- * - Transaction history: LOCAL PLACEHOLDER — backend later: static
- *   local rows only ("Welcome bonus +1000 coins" etc.). No transaction
- *   API exists yet; real history comes with the backend.
- * - Buy / Sell rows: tap = notice "Coming soon" (wallet Buy/Sell are
- *   Coming Soon buttons in the VybeD Wallet spec too).
+ * - Coins + diamonds: live from [AppState] flows (local only).
+ * - "Recharge Gift Pack": opens a sheet with the 4 packs
+ *   ($1/$2/$5/$10 = 8M/16M/40M/80M coins). NO purchase flow — every
+ *   pack tap only shows "Coming soon"; Play Billing comes later.
+ *   No money moves anywhere in this screen.
+ * - Buy / Sell rows: "Coming soon" (same as the VybeD Wallet spec).
+ * - "Gift Festival" row: opens [GiftFestivalScreen].
+ * - "Backpack" row: opens [BackpackScreen].
+ * - "Diamonds" row: opens [DiamondScreen].
+ * - Transaction history: REAL rows from [AppState.transactions]
+ *   (newest first). Empty state: "No transactions yet."
  */
 @Composable
 fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
@@ -64,9 +75,38 @@ fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
 
     val coins by appState.coins.collectAsState()
     val diamonds by appState.diamonds.collectAsState()
+    val transactions by appState.transactions.collectAsState()
+
+    var subScreen by remember { mutableStateOf<String?>(null) }
+    var showRecharge by remember { mutableStateOf(false) }
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
+    }
+
+    // Sub-screen open — Wallet content is replaced, back returns here.
+    when (subScreen) {
+        "festival" -> {
+            GiftFestivalScreen(appState, navGuard) { subScreen = null }
+            return
+        }
+        "backpack" -> {
+            BackpackScreen(navGuard) { subScreen = null }
+            return
+        }
+        "diamonds" -> {
+            DiamondScreen(appState, navGuard) { subScreen = null }
+            return
+        }
+    }
+
+    if (showRecharge) {
+        RechargeSheet(
+            onPackTap = {
+                notice("Coming soon — Play Billing comes later.")
+            },
+            onDismiss = { showRecharge = false },
+        )
     }
 
     Scaffold(
@@ -132,18 +172,22 @@ fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                     fontWeight = FontWeight.Black,
                 )
             }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "\$1 = 8,000,000 coins",
+                color = VybeDColors.Muted,
+                fontSize = 12.sp,
+            )
             Spacer(modifier = Modifier.height(16.dp))
 
-            // ---- Recharge Gift Pack card (Play Billing in Phase 2) ----
+            // ---- Recharge Gift Pack card (packs + Coming Soon, no billing) ----
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(VybeDColors.Gold)
                     .clickable {
-                        navGuard.tryNavigate {
-                            notice("Recharge comes with Play Billing, Phase 2.")
-                        }
+                        navGuard.tryNavigate { showRecharge = true }
                     }
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -162,7 +206,7 @@ fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                         fontSize = 15.sp,
                     )
                     Text(
-                        "Top up coins with Play Billing",
+                        "Top up coins — Coming Soon",
                         color = Color.Black.copy(alpha = 0.7f),
                         fontSize = 12.sp,
                     )
@@ -173,9 +217,9 @@ fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                     tint = Color.Black,
                 )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // ---- Buy / Sell rows (Coming soon) ----
+            // ---- Wallet rows ----
             WalletRow(
                 title = "Buy",
                 subtitle = "Buy coins",
@@ -190,9 +234,30 @@ fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                     navGuard.tryNavigate { notice("Sell — Coming soon.") }
                 },
             )
+            WalletRow(
+                title = "Gift Festival",
+                subtitle = "Browse gifts and send them to a room",
+                onClick = {
+                    navGuard.tryNavigate { subScreen = "festival" }
+                },
+            )
+            WalletRow(
+                title = "Backpack",
+                subtitle = "Gifts you own, with expiry",
+                onClick = {
+                    navGuard.tryNavigate { subScreen = "backpack" }
+                },
+            )
+            WalletRow(
+                title = "Diamonds",
+                subtitle = "Earned from gifts — exchange to coins",
+                onClick = {
+                    navGuard.tryNavigate { subScreen = "diamonds" }
+                },
+            )
             Spacer(modifier = Modifier.height(16.dp))
 
-            // ---- Transaction history (local static placeholder rows) ----
+            // ---- Transaction history (real rows from AppState) ----
             Text(
                 text = "Transaction history",
                 color = Color.White,
@@ -200,48 +265,120 @@ fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                 fontWeight = FontWeight.Bold,
             )
             Spacer(modifier = Modifier.height(8.dp))
-            // LOCAL PLACEHOLDER — backend later: static local rows only.
-            // No transaction API exists yet; real history comes with the
-            // backend (Phase 2+).
-            HISTORY_PLACEHOLDER.forEach { (label, amount) ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(VybeDColors.PurpleMid)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = label,
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = amount,
-                        color = VybeDColors.Gold,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+            if (transactions.isEmpty()) {
+                Text(
+                    text = "No transactions yet.",
+                    color = VybeDColors.Muted,
+                    fontSize = 14.sp,
+                )
+            } else {
+                transactions.forEach { tx ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(VybeDColors.PurpleMid)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tx.label,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                            )
+                            Text(
+                                text = formatTxDate(tx.timeMillis),
+                                color = VybeDColors.Muted,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        Text(
+                            text = formatTxAmount(tx),
+                            color = if (tx.coinsDelta < 0 || tx.diamondsDelta < 0) {
+                                VybeDColors.Danger
+                            } else {
+                                VybeDColors.Gold
+                            },
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
-                Spacer(modifier = Modifier.height(8.dp))
             }
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
 
-/**
- * LOCAL PLACEHOLDER — backend later: static local transaction rows.
- * These are not real transactions; they only show the list layout
- * until the transaction history API lands.
- */
-private val HISTORY_PLACEHOLDER: List<Pair<String, String>> = listOf(
-    "Welcome bonus" to "+1,000 coins",
-    "Daily check-in" to "+500 coins",
-    "Gift received" to "+50 diamonds",
+/** The 4 recharge packs (Dart parity: $1 = 8,000,000 coins). */
+private val RECHARGE_PACKS: List<Pair<String, String>> = listOf(
+    "\$1" to "8,000,000 coins",
+    "\$2" to "16,000,000 coins",
+    "\$5" to "40,000,000 coins",
+    "\$10" to "80,000,000 coins",
 )
+
+/**
+ * Recharge sheet — packs + a clear "Coming Soon" notice. There is NO
+ * purchase button and NO billing call anywhere here: tapping a pack
+ * only shows the "Coming soon" notice. Play Billing comes later.
+ */
+@Composable
+private fun RechargeSheet(onPackTap: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                "Recharge Gift Pack",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "Coming Soon — Play Billing comes later. No purchase is possible yet.",
+                    color = VybeDColors.Gold,
+                    fontSize = 13.sp,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                RECHARGE_PACKS.forEach { (price, coins) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(VybeDColors.PurpleMid)
+                            .clickable(onClick = onPackTap)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = price,
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = coins,
+                            color = VybeDColors.Gold,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = VybeDColors.Gold, fontWeight = FontWeight.Bold)
+            }
+        },
+    )
+}
 
 @Composable
 private fun WalletRow(title: String, subtitle: String, onClick: () -> Unit) {
@@ -267,3 +404,22 @@ private fun WalletRow(title: String, subtitle: String, onClick: () -> Unit) {
 
 /** Dart parity: large balances print as plain integers (no K/M shortening). */
 private fun formatBalance(value: Long): String = "%,d".format(value)
+
+/** Signed amount for one transaction: coins first, diamonds when present. */
+private fun formatTxAmount(tx: WalletTx): String {
+    val parts = mutableListOf<String>()
+    if (tx.coinsDelta != 0L) {
+        val sign = if (tx.coinsDelta > 0) "+" else "−"
+        parts += "$sign${formatBalance(kotlin.math.abs(tx.coinsDelta))} coins"
+    }
+    if (tx.diamondsDelta != 0L) {
+        val sign = if (tx.diamondsDelta > 0) "+" else "−"
+        parts += "$sign${formatBalance(kotlin.math.abs(tx.diamondsDelta))} diamonds"
+    }
+    return parts.joinToString(" · ").ifEmpty { "—" }
+}
+
+private val TX_DATE_FORMAT = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
+
+private fun formatTxDate(timeMillis: Long): String =
+    TX_DATE_FORMAT.format(Date(timeMillis))

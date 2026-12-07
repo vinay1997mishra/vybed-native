@@ -1,0 +1,248 @@
+package com.vybed.app.ui.room
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.theme.VybeDColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** Full-screen gift effect, driven by [RoomViewModel.lastGiftEffect]. */
+@Composable
+fun GiftEffectOverlay(viewModel: RoomViewModel) {
+    val effect by viewModel.lastGiftEffect.collectAsState()
+    val uiState by viewModel.uiState.collectAsState()
+    val current = effect ?: return
+    val isBig = current.gift.coinCost >= 500_000L
+    if (isBig) {
+        BigGiftEffect(
+            effect = current,
+            combo = uiState.giftCombo,
+            onDone = { viewModel.clearGiftEffect() },
+        )
+    } else {
+        SmallGiftEffect(
+            effect = current,
+            combo = uiState.giftCombo,
+            onDone = { viewModel.clearGiftEffect() },
+        )
+    }
+}
+
+/**
+ * SMALL gift (< 500,000 coins): the glyph pops in big at the centre
+ * with a gold ring + glow, pauses ~600ms, then flies up-right toward
+ * the receiver DP area and fades (~900ms total), then clears.
+ *
+ * Gifts >= 20,000 coins always get this full animation treatment
+ * (scale + glow) — never a static emoji.
+ *
+ * The overlay has NO click/pointer-input handler, so it never blocks
+ * taps — touches pass straight through to the room below.
+ */
+@Composable
+private fun SmallGiftEffect(
+    effect: GiftEffect,
+    combo: Int,
+    onDone: () -> Unit,
+) {
+    val scale = remember(effect.id) { Animatable(0.6f) }
+    val alpha = remember(effect.id) { Animatable(1f) }
+    val offset = remember(effect.id) { Animatable(Offset.Zero, Offset.VectorConverter) }
+
+    LaunchedEffect(effect.id) {
+        // Pop in with a gold glow, hold ~600ms, then fly up-right + fade.
+        scale.animateTo(1.15f, tween(durationMillis = 250))
+        scale.animateTo(1f, tween(durationMillis = 100))
+        delay(250)
+        launch { offset.animateTo(Offset(140f, -340f), tween(durationMillis = 300)) }
+        launch { alpha.animateTo(0f, tween(durationMillis = 300)) }
+        launch { scale.animateTo(0.5f, tween(durationMillis = 300)) }
+        delay(300)
+        onDone()
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .offset {
+                    IntOffset(offset.value.x.roundToInt(), offset.value.y.roundToInt())
+                }
+                .scale(scale.value)
+                .alpha(alpha.value),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(120.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                VybeDColors.GoldBright.copy(alpha = 0.55f),
+                                VybeDColors.PurpleMid.copy(alpha = 0.85f),
+                            ),
+                        ),
+                    )
+                    .border(3.dp, VybeDColors.Gold, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = effect.gift.emoji, fontSize = 64.sp)
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = effect.gift.name,
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "to ${effect.recipientNames.joinToString(", ")}",
+                color = VybeDColors.Muted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            if (combo > 1) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Combo x$combo",
+                    color = Color.Black,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VybeDColors.GoldBright)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * BIG gift (>= 500,000 coins): full-screen gold radial glow, big
+ * glyph in a gold ring, gift name, "Combo xN", recipient names —
+ * ~2s, then clears. Premium gold/purple styling, never a flat
+ * cartoon emoji. No click handler — taps pass through.
+ */
+@Composable
+private fun BigGiftEffect(
+    effect: GiftEffect,
+    combo: Int,
+    onDone: () -> Unit,
+) {
+    val scale = remember(effect.id) { Animatable(0.7f) }
+    val glow = remember(effect.id) { Animatable(0f) }
+
+    LaunchedEffect(effect.id) {
+        launch { scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
+        launch { glow.animateTo(1f, tween(durationMillis = 400)) }
+        delay(2000)
+        onDone()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        VybeDColors.Gold.copy(alpha = 0.45f * glow.value),
+                        VybeDColors.PurpleDeep.copy(alpha = 0.55f * glow.value),
+                        Color.Transparent,
+                    ),
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .scale(scale.value)
+                .padding(horizontal = 32.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(180.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                VybeDColors.GoldBright.copy(alpha = 0.6f),
+                                VybeDColors.PurpleMid.copy(alpha = 0.9f),
+                            ),
+                        ),
+                    )
+                    .border(4.dp, VybeDColors.GoldBright, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = effect.gift.emoji, fontSize = 96.sp)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = effect.gift.name,
+                color = Color.White,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "to ${effect.recipientNames.joinToString(", ")}",
+                color = VybeDColors.Cream,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Combo x$combo",
+                color = Color.Black,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(VybeDColors.GoldBright)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+    }
+}

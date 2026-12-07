@@ -2,7 +2,7 @@ package com.vybed.app.ui.message
 
 import android.content.Context
 import com.vybed.app.data.state.AppState
-import com.vybed.app.ui.room.LocalGift
+import com.vybed.app.ui.gifts.GiftItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -261,13 +261,16 @@ class MessageStore(context: Context) {
         return true
     }
 
-    fun sendGift(id: String, gift: LocalGift) {
+    fun sendGift(id: String, gift: GiftItem) {
         appendMessage(
             id = id,
             message = DmMessage(
                 id = messageNewId(), fromMe = true, time = messageNowTime(),
                 kind = DmKind.GIFT, giftName = gift.name,
-                giftGlyph = gift.glyph, giftCost = gift.cost,
+                // DmMessage.giftCost stays Int (persisted JSON compat);
+                // every catalogue gift fits (max 30,000,000).
+                giftGlyph = gift.emoji,
+                giftCost = gift.coinCost.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             ),
             lastMessage = "Sent ${gift.name} 🎁",
         )

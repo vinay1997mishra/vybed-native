@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,6 +22,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.state.AppState
+import com.vybed.app.data.state.WalletTx
 import com.vybed.app.ui.theme.VybeDColors
 
 /** One row of the local gift ranking (placeholder — backend later). */
@@ -36,7 +45,7 @@ data class GiftRankingEntry(
     val coins: Long,
 )
 
-/** Local placeholder ranking (daily). */
+/** Local placeholder ranking (daily). Sample data — NOT real totals. */
 val LocalGiftRanking: List<GiftRankingEntry> = listOf(
     GiftRankingEntry(1, "Ara", 128000),
     GiftRankingEntry(2, "Rio", 96000),
@@ -49,15 +58,51 @@ val LocalGiftRanking: List<GiftRankingEntry> = listOf(
 )
 
 /**
- * Gift ranking screen — Phase 3 part B, LOCAL ONLY.
+ * Gift ranking screen — LOCAL ONLY.
  *
- * Room gift ranking (daily): rank + name + coins. Shown as a
- * full-screen overlay from the room header trophy button.
+ * A room ranking cannot be derived from [AppState.transactions]
+ * alone: transactions only record MY sends, never other users'
+ * totals. So the other rows stay labelled sample data, and only the
+ * "You" row is real: the sum of my sent-gift coins from my local
+ * transactions (negative-coins entries). Pass [appState] to light
+ * the real "You" row up; with null it falls back to the placeholder
+ * "You" row. Daily / Weekly / Monthly tabs are local state and show
+ * the same rows (no backend splits them yet).
+ *
+ * NOTE: RoomScreen (owned by another agent) still calls this as
+ * `GiftRankingScreen(onBack = …)` — pass `appState = appState` there
+ * to enable the real "You" row.
  */
 @Composable
 fun GiftRankingScreen(
     onBack: () -> Unit,
+    appState: AppState? = null,
 ) {
+    var tab by remember { mutableStateOf("Daily") }
+
+    // Real "You" total: every coin I spent (negative-coins
+    // transactions are gift sends in this local build). The flow is
+    // always collected (against an empty flow when appState is null)
+    // so the collect call is unconditional across recompositions.
+    val emptyTxs = remember { mutableStateOf<List<WalletTx>>(emptyList()) }
+    val txs by (appState?.transactions ?: emptyTxs).collectAsState()
+    val mySentTotal: Long? = appState?.let {
+        txs.filter { tx -> tx.coinsDelta < 0L }.sumOf { tx -> -tx.coinsDelta }
+    }
+
+    val rows: List<GiftRankingEntry> = remember(mySentTotal) {
+        if (mySentTotal == null) {
+            LocalGiftRanking
+        } else {
+            LocalGiftRanking
+                .map { entry ->
+                    if (entry.name == "You") entry.copy(coins = mySentTotal) else entry
+                }
+                .sortedByDescending { it.coins }
+                .mapIndexed { index, entry -> entry.copy(rank = index + 1) }
+        }
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
     ) { padding ->
@@ -87,26 +132,52 @@ fun GiftRankingScreen(
                     fontWeight = FontWeight.Black,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = "Daily",
-                    color = VybeDColors.Gold,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+            }
+            // ---- Daily / Weekly / Monthly tabs (local state) ----
+            LazyRow(
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(listOf("Daily", "Weekly", "Monthly")) { label ->
+                    val selected = label == tab
+                    Text(
+                        text = label,
+                        color = if (selected) Color.Black else Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(
+                                if (selected) VybeDColors.Gold else VybeDColors.PurpleCard,
+                            )
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
             }
             Text(
-                text = "Local ranking — real ranking comes with the backend.",
+                text = "Local ranking — sample data (local only).",
                 color = VybeDColors.Muted,
                 fontSize = 12.sp,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
             )
+            if (mySentTotal != null) {
+                Text(
+                    text = "Your row is real: ${"%,d".format(mySentTotal)} coins sent " +
+                        "(from your local transactions). Other rows are sample data.",
+                    color = VybeDColors.Gold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                )
+            } else {
+                Spacer(modifier = Modifier.height(8.dp))
+            }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                itemsIndexed(LocalGiftRanking) { index, entry ->
+                itemsIndexed(rows) { index, entry ->
                     val medal = when (entry.rank) {
                         1 -> "\uD83E\uDD47"
                         2 -> "\uD83E\uDD48"
@@ -139,7 +210,7 @@ fun GiftRankingScreen(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = "${entry.coins} coins",
+                            text = "${"%,d".format(entry.coins)} coins",
                             color = VybeDColors.Gold,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
