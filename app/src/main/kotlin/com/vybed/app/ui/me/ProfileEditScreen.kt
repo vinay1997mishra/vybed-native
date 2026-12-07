@@ -1,5 +1,6 @@
 package com.vybed.app.ui.me
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
@@ -182,27 +184,21 @@ fun ProfileEditScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit
             }
             Spacer(modifier = Modifier.height(20.dp))
 
-            // ---- Avatar circle (initial letter, gold frame ring) ----
-            Box(
+            // ---- Avatar circle (GIF DP: image when the backend delivers
+            // an avatar URL, initial tile until then — gold frame ring) ----
+            UserAvatar(
+                imageUrl = null,
+                displayName = name,
                 modifier = Modifier
                     .size(88.dp)
-                    .clip(CircleShape)
-                    .background(VybeDColors.PurpleMid)
-                    .border(2.dp, VybeDColors.Gold, CircleShape)
                     .clickable {
                         navGuard.tryNavigate {
                             notice("Avatar photos are not available yet.")
                         }
                     },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = name.firstOrNull()?.uppercase() ?: "?",
-                    color = VybeDColors.Gold,
-                    fontSize = 36.sp,
-                    fontWeight = FontWeight.Black,
-                )
-            }
+                fontSize = 36.sp,
+                border = BorderStroke(2.dp, VybeDColors.Gold),
+            )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "Avatar photos are not available yet",

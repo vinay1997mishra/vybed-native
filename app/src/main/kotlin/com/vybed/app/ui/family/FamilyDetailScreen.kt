@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.party.placeholderRooms
@@ -478,20 +479,16 @@ fun FamilyDetailScreen(
                                 fontWeight = FontWeight.Black,
                                 modifier = Modifier.width(28.dp),
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(VybeDColors.PurpleFallback),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = member.name.firstOrNull()?.uppercase() ?: "?",
-                                    color = Color(0xFFB1A6FF),
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Black,
-                                )
-                            }
+                            // GIF DP: member avatar (animated .gif when
+                            // the backend delivers an avatar URL).
+                            UserAvatar(
+                                imageUrl = null,
+                                displayName = member.name,
+                                modifier = Modifier.size(36.dp),
+                                background = VybeDColors.PurpleFallback,
+                                textColor = Color(0xFFB1A6FF),
+                                fontSize = 16.sp,
+                            )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -697,20 +694,16 @@ fun FamilyDetailScreen(
                                 .padding(12.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(VybeDColors.PurpleFallback),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = post.author.firstOrNull()?.uppercase() ?: "?",
-                                        color = Color(0xFFB1A6FF),
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Black,
-                                    )
-                                }
+                                // GIF DP: post-author avatar (animated .gif
+                                // when the backend delivers an avatar URL).
+                                UserAvatar(
+                                    imageUrl = null,
+                                    displayName = post.author,
+                                    modifier = Modifier.size(32.dp),
+                                    background = VybeDColors.PurpleFallback,
+                                    textColor = Color(0xFFB1A6FF),
+                                    fontSize = 14.sp,
+                                )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(

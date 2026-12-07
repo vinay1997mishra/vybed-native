@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.family.placeholderFamilies
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 
@@ -240,20 +241,16 @@ fun PodiumPlace(family: FamilyRankItem, rank: Int, onClick: (() -> Unit)? = null
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
-        Box(
-            modifier = Modifier
-                .size(tileSize)
-                .clip(CircleShape)
-                .background(VybeDColors.PurpleFallback),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = family.name.firstOrNull()?.uppercase() ?: "?",
-                color = Color(0xFFB1A6FF),
-                fontSize = if (rank == 1) 26.sp else 22.sp,
-                fontWeight = FontWeight.Black,
-            )
-        }
+        // GIF DP: family icon (animated .gif when the backend delivers
+        // an image URL for the family); initial tile until then.
+        UserAvatar(
+            imageUrl = null,
+            displayName = family.name,
+            modifier = Modifier.size(tileSize),
+            background = VybeDColors.PurpleFallback,
+            textColor = Color(0xFFB1A6FF),
+            fontSize = if (rank == 1) 26.sp else 22.sp,
+        )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = family.name,
@@ -310,20 +307,15 @@ fun FamilyRankRow(rank: Int, family: FamilyRankItem, onClick: (() -> Unit)? = nu
             )
         }
         Spacer(modifier = Modifier.width(10.dp))
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(VybeDColors.PurpleFallback),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = family.name.firstOrNull()?.uppercase() ?: "?",
-                color = Color(0xFFB1A6FF),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Black,
-            )
-        }
+        UserAvatar(
+            imageUrl = null,
+            displayName = family.name,
+            modifier = Modifier.size(48.dp),
+            background = VybeDColors.PurpleFallback,
+            textColor = Color(0xFFB1A6FF),
+            fontSize = 20.sp,
+            shape = RoundedCornerShape(12.dp),
+        )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(

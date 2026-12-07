@@ -130,6 +130,12 @@ dependencies {
     // --- Images (Coil + SVG for medals/frames) ---
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
+    // --- GIF avatars (Phase 8 follow-up): animated user DPs ---
+    // coil-gif 2.7.0 matches coil-compose 2.7.0. The global ImageLoader
+    // (VybeDApplication) registers ImageDecoderDecoder on API 28+ and
+    // GifDecoder below it, so a .gif DP animates; static images are
+    // unaffected. Without this dep every DP stayed an initial tile.
+    implementation("io.coil-kt:coil-gif:2.7.0")
 
     // --- Media (BGM/KTV + video gifts): Media3/ExoPlayer ---
     implementation("androidx.media3:media3-exoplayer:1.4.1")

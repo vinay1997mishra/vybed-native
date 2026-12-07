@@ -1,5 +1,6 @@
 package com.vybed.app.ui.me
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.components.AnimatedVipFrame
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.components.vipFrameIsAnimated
 import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
@@ -219,29 +221,24 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
                         vipLevel = vipLevel,
                         size = 72.dp,
                     ) {
-                        Text(
-                            text = displayName?.firstOrNull()?.uppercase() ?: "?",
-                            color = VybeDColors.Gold,
+                        // GIF DP: avatar image (animated when it is a .gif)
+                        // inside the frame; initial tile until the backend
+                        // delivers an avatar URL (avatarKey -> file URL).
+                        UserAvatar(
+                            imageUrl = null,
+                            displayName = displayName,
+                            modifier = Modifier.size(72.dp),
                             fontSize = 30.sp,
-                            fontWeight = FontWeight.Black,
                         )
                     }
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(CircleShape)
-                            .background(VybeDColors.PurpleMid)
-                            .border(2.dp, VybeDColors.Gold, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = displayName?.firstOrNull()?.uppercase() ?: "?",
-                            color = VybeDColors.Gold,
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Black,
-                        )
-                    }
+                    UserAvatar(
+                        imageUrl = null,
+                        displayName = displayName,
+                        modifier = Modifier.size(72.dp),
+                        fontSize = 30.sp,
+                        border = BorderStroke(2.dp, VybeDColors.Gold),
+                    )
                 }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 
@@ -223,21 +224,17 @@ private fun RankingRow(rank: Int, room: RoomItem, onTap: () -> Unit) {
             )
         }
         Spacer(modifier = Modifier.width(10.dp))
-        // Initial-letter tile (same local placeholder style as RoomCard).
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(VybeDColors.PurpleFallback),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = room.name.firstOrNull()?.uppercase() ?: "?",
-                color = Color(0xFFB1A6FF),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Black,
-            )
-        }
+        // GIF DP: room picture (animated .gif when the backend delivers
+        // an avatar URL for the room); initial tile until then.
+        UserAvatar(
+            imageUrl = null,
+            displayName = room.name,
+            modifier = Modifier.size(48.dp),
+            background = VybeDColors.PurpleFallback,
+            textColor = Color(0xFFB1A6FF),
+            fontSize = 20.sp,
+            shape = RoundedCornerShape(12.dp),
+        )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(

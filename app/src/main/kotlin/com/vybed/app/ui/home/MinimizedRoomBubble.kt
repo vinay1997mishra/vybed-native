@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.party.RoomItem
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.theme.VybeDColors
 
 /**
@@ -65,11 +66,16 @@ fun MinimizedRoomBubble(
                 .background(VybeDColors.PurpleFallback),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = room.name.firstOrNull()?.uppercase() ?: "?",
-                color = Color(0xFFB1A6FF),
+            // GIF DP: room picture inside the bubble (animated .gif when
+            // the backend delivers an avatar URL for the room); the
+            // online dot below stays on the outer Box.
+            UserAvatar(
+                imageUrl = null,
+                displayName = room.name,
+                modifier = Modifier.size(44.dp),
+                background = Color.Transparent,
+                textColor = Color(0xFFB1A6FF),
                 fontSize = 20.sp,
-                fontWeight = FontWeight.Black,
             )
             Box(
                 modifier = Modifier

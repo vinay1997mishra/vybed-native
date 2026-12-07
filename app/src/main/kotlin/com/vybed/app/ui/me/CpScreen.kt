@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
@@ -256,20 +257,14 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
             } else {
                 // ---- Partner state ----
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(VybeDColors.PurpleMid),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            currentPartner.firstOrNull()?.uppercase() ?: "?",
-                            color = VybeDColors.Gold,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Black,
-                        )
-                    }
+                // GIF DP: CP partner avatar (animated .gif when the
+                // backend delivers an avatar URL).
+                UserAvatar(
+                    imageUrl = null,
+                    displayName = currentPartner,
+                    modifier = Modifier.size(64.dp),
+                    fontSize = 26.sp,
+                )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(currentPartner, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
