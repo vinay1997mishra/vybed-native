@@ -71,6 +71,16 @@ class AppState(context: Context) {
     private val _displayName = MutableStateFlow<String?>(null)
     val displayName: StateFlow<String?> = _displayName.asStateFlow()
 
+    private val _authProvider = MutableStateFlow(
+        prefs.getString(KEY_PROVIDER, null)?.takeIf { it.isNotBlank() } ?: "email",
+    )
+    /**
+     * Sign-in provider label — "google" or "email" (local only, nothing
+     * is sent anywhere). Phase 8 follow-up (bind account): the Bind
+     * Account screen reads this; [bindGoogle] flips it to "google".
+     */
+    val authProvider: StateFlow<String> = _authProvider.asStateFlow()
+
     private val _coins = MutableStateFlow(0L)
     val coins: StateFlow<Long> = _coins.asStateFlow()
 
@@ -245,6 +255,8 @@ class AppState(context: Context) {
         _userId.value = savedUserId
         _displayName.value = prefs.getString(KEY_DISPLAY_NAME, null)?.trim()
             ?.takeIf { it.isNotEmpty() }
+        _authProvider.value =
+            prefs.getString(KEY_PROVIDER, null)?.takeIf { it.isNotBlank() } ?: "email"
         _isAuthenticated.value = true
         return true
     }
@@ -265,6 +277,7 @@ class AppState(context: Context) {
             .apply()
         _userId.value = localId
         _displayName.value = displayName
+        _authProvider.value = provider
         _isAuthenticated.value = true
         // Re-seed the local demo balance when the prefs were wiped
         // (e.g. sign-out cleared them) — same first-run rule as init.
@@ -307,6 +320,21 @@ class AppState(context: Context) {
         if (!language.isNullOrBlank()) _language.value = language
     }
 
+    /**
+     * Bind account (Phase 8 follow-up): link the local Google account to
+     * this VybeD ID. Local only — flips the provider label to "google"
+     * and persists it. The server-side link (`bindGoogleAccount` in
+     * Flutter) syncs after the backend connects; until then the local
+     * link is what the Bind Account screen shows. No-op when already
+     * linked.
+     */
+    fun bindGoogle(): Boolean {
+        if (_authProvider.value == "google") return false
+        prefs.edit().putString(KEY_PROVIDER, "google").apply()
+        _authProvider.value = "google"
+        return true
+    }
+
     /** Signs out: clears the local flag + saved profile, resets all flows. */
     fun signOut() {
         prefs.edit().clear().apply()
@@ -325,6 +353,7 @@ class AppState(context: Context) {
         _isAuthenticated.value = false
         _userId.value = null
         _displayName.value = null
+        _authProvider.value = "email"
         _coins.value = 0L
         _transactions.value = emptyList()
         _diamonds.value = FRESH_DIAMONDS

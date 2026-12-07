@@ -69,7 +69,7 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     val currentLanguage by appState.language.collectAsState()
 
     // Phase 8: local sub-screens (MeScreen pattern) — "language" /
-    // "terms" / null (Settings itself). Back sets it to null.
+    // "terms" / "bind" / "blocklist" / null (Settings itself). Back sets it to null.
     var openScreen by remember { mutableStateOf<String?>(null) }
     when (openScreen) {
         "language" -> {
@@ -78,6 +78,14 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
         }
         "terms" -> {
             TermsPrivacyScreen(navGuard) { openScreen = null }
+            return
+        }
+        "bind" -> {
+            BindAccountScreen(appState, navGuard) { openScreen = null }
+            return
+        }
+        "blocklist" -> {
+            BlocklistScreen(navGuard) { openScreen = null }
             return
         }
     }
@@ -141,6 +149,24 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                 value = currentLanguage,
                 onClick = {
                     navGuard.tryNavigate { openScreen = "language" }
+                },
+            )
+
+            // ---- Bind Account row (Phase 8 follow-up: Google link, local) ----
+            SettingsRow(
+                title = "Bind account",
+                value = "Link Google to your VybeD ID",
+                onClick = {
+                    navGuard.tryNavigate { openScreen = "bind" }
+                },
+            )
+
+            // ---- Blocklist row (Phase 8 follow-up: local list + unblock) ----
+            SettingsRow(
+                title = "Blocklist",
+                value = "Blocked users",
+                onClick = {
+                    navGuard.tryNavigate { openScreen = "blocklist" }
                 },
             )
 
