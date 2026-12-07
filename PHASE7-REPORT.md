@@ -122,7 +122,8 @@ Check: store counts exact vs Worker (70 = 25+14+7+3+3+10+8); buy free + WalletTx
   - Merge: **PR #10 merged 2026-12-07**, merge commit `2d261a3c`
   - Main CI after merge: Run 47872294375 (head `2d261a3c`) — **SUCCESS** (push) — Build debug APK ✅, unit tests ✅, Upload debug APK ✅ — debug-apk ready
   - Remote branch `phase7-store` deleted (204). Local branch deleted; local main synced (`3a01577`, tree = merge tree).
-- This report: branch `phase7-report`, PR #11 (docs only) — fill below.
+- This report: branch `phase7-report`, PR #11 (docs only) — **MERGED**, merge commit `6f2f06d0`; main CI Run 47874719529 (head `6f2f06d0`) — **SUCCESS** (push) — debug-apk **145 MB** ready. Remote + local `phase7-report` branch deleted; local main `6f2f06d0` par synced.
+- §6 ka ye update abhi uncommitted hai — agle phase ki PR me jayega (Phase 3/4/5/6 pattern).
 
 ## 7. Full Phase 7 check (task list ke against)
 

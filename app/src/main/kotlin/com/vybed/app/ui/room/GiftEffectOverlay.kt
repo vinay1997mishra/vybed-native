@@ -19,8 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,24 +38,30 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Full-screen gift effect, driven by [RoomViewModel.lastGiftEffect]. */
+/**
+ * Full-screen gift effect, driven by [RoomViewModel.lastGiftEffect].
+ *
+ * Takes the effect + combo as plain params instead of collecting the
+ * whole [RoomViewModel.uiState]: the overlay used to re-subscribe to
+ * every room state change (mic toggle, chat line, BGM tick) even while
+ * no effect was showing. Now it only recomposes when the effect or the
+ * combo actually changes.
+ */
 @Composable
-fun GiftEffectOverlay(viewModel: RoomViewModel) {
-    val effect by viewModel.lastGiftEffect.collectAsState()
-    val uiState by viewModel.uiState.collectAsState()
+fun GiftEffectOverlay(effect: GiftEffect?, combo: Int, onClear: () -> Unit) {
     val current = effect ?: return
     val isBig = current.gift.coinCost >= 500_000L
     if (isBig) {
         BigGiftEffect(
             effect = current,
-            combo = uiState.giftCombo,
-            onDone = { viewModel.clearGiftEffect() },
+            combo = combo,
+            onDone = onClear,
         )
     } else {
         SmallGiftEffect(
             effect = current,
-            combo = uiState.giftCombo,
-            onDone = { viewModel.clearGiftEffect() },
+            combo = combo,
+            onDone = onClear,
         )
     }
 }
