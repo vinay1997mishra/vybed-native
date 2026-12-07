@@ -1,7 +1,9 @@
 package com.vybed.app.ui.message
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,150 +17,86 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.navigation.NavGuard
+import com.vybed.app.ui.room.GiftCategory
+import com.vybed.app.ui.room.LocalGift
+import com.vybed.app.ui.room.localGiftsFor
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
 
 /**
- * Message tab — DM inbox (Dart `MessagesScreen` in `messages_screen.dart`).
+ * Message tab — DM inbox + chat (Dart `messages_screen.dart` and
+ * `conversation_screen.dart`).
  *
- * Phase 2 part C state: inbox + chat screen UI, local-only.
+ * Phase 4, Page 3 of 4 — LOCAL ONLY, no backend, no network.
+ * Conversations (unread + muted), per-chat messages (text, gifts,
+ * red envelopes) and the official feed are persisted in
+ * "vybed_local" through [MessageStore], so everything survives a
+ * restart. Opening a chat marks it read. Every tap does something
+ * real: new-message picker, gift picker, red-envelope create/claim,
+ * official feed, mute and delete.
  *
- * LOCAL PLACEHOLDER — backend later: the conversations below are local
- * placeholder data (names, last messages, times, unread counts) so the
- * inbox UI can be built and tapped through. The real inbox comes from
- * the server (`GET /api/messages/inbox`) when the backend arrives, and
- * sending a message will go through the server then — right now a sent
- * message is only added to the in-memory list of the open chat and is
- * lost on restart. No demo/fake claim is made anywhere: every
- * placeholder is labelled as such.
- *
- * TODO Phase 2 (backend): inbox API, real send/receive, unread sync,
- * mute/delete actions, pic/gift DM — Dart `MessagesScreen`.
+ * NOTE (backend later): red envelopes are VIP6-gated in the Flutter
+ * app — that gating is backend data and is NOT enforced here; see
+ * [MessageStore].
  */
 
-/** LOCAL PLACEHOLDER — backend later: one inbox conversation. */
-private data class LocalConversation(
-    val id: String,
-    val name: String,
-    val lastMessage: String,
-    val time: String,
-    val unread: Int,
-)
-
-/** LOCAL PLACEHOLDER — backend later: one chat bubble. */
-private data class LocalChatMessage(
-    val text: String,
-    val fromMe: Boolean,
-    val time: String,
-)
-
-/** LOCAL PLACEHOLDER — backend later: placeholder inbox, 6 conversations. */
-private fun placeholderConversations(): List<LocalConversation> = listOf(
-    LocalConversation(
-        id = "dm_aarav",
-        name = "Aarav",
-        lastMessage = "Room me aa jao, singing chal rahi hai!",
-        time = "18:42",
-        unread = 2,
-    ),
-    LocalConversation(
-        id = "dm_meera",
-        name = "Meera",
-        lastMessage = "Kal wali shayari bahut acchi thi",
-        time = "17:15",
-        unread = 1,
-    ),
-    LocalConversation(
-        id = "dm_rohan",
-        name = "Rohan",
-        lastMessage = "Game khelte hain aaj raat?",
-        time = "15:03",
-        unread = 0,
-    ),
-    LocalConversation(
-        id = "dm_anita",
-        name = "Anita",
-        lastMessage = "Thanks for the gift!",
-        time = "Yesterday",
-        unread = 0,
-    ),
-    LocalConversation(
-        id = "dm_kabir",
-        name = "Kabir",
-        lastMessage = "Late night baatein, 11 baje",
-        time = "Yesterday",
-        unread = 3,
-    ),
-    LocalConversation(
-        id = "dm_sana",
-        name = "Sana",
-        lastMessage = "Voice room ka link bhej do",
-        time = "Mon",
-        unread = 0,
-    ),
-)
-
-/** LOCAL PLACEHOLDER — backend later: static starter messages per chat. */
-private fun placeholderMessages(conversationId: String): List<LocalChatMessage> = when (conversationId) {
-    "dm_aarav" -> listOf(
-        LocalChatMessage("Hi! Room kab khologe?", fromMe = false, time = "18:30"),
-        LocalChatMessage("Abhi 10 minute me kholta hoon", fromMe = true, time = "18:32"),
-        LocalChatMessage("Room me aa jao, singing chal rahi hai!", fromMe = false, time = "18:42"),
-    )
-    "dm_meera" -> listOf(
-        LocalChatMessage("Kal wali shayari bahut acchi thi", fromMe = false, time = "17:15"),
-    )
-    "dm_rohan" -> listOf(
-        LocalChatMessage("Game khelte hain aaj raat?", fromMe = false, time = "15:03"),
-    )
-    "dm_anita" -> listOf(
-        LocalChatMessage("Thanks for the gift!", fromMe = false, time = "Yesterday"),
-    )
-    "dm_kabir" -> listOf(
-        LocalChatMessage("Late night baatein, 11 baje", fromMe = false, time = "Yesterday"),
-    )
-    else -> listOf(
-        LocalChatMessage("Voice room ka link bhej do", fromMe = false, time = "Mon"),
-    )
-}
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MessageScreen(navGuard: NavGuard) {
+    val context = LocalContext.current
+    val store = remember { MessageStore(context) }
+    val state by store.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -166,18 +104,16 @@ fun MessageScreen(navGuard: NavGuard) {
         scope.launch { snackbarHostState.showSnackbar(text) }
     }
 
-    // LOCAL PLACEHOLDER — backend later: inbox state lives in memory.
-    val conversations = remember {
-        mutableStateListOf<LocalConversation>().apply {
-            addAll(placeholderConversations())
-        }
-    }
-    // Per-chat message lists, in memory only.
-    val chatMessages = remember { mutableStateMapOf<String, SnapshotStateList<LocalChatMessage>>() }
-    // Local switch between inbox and chat — no navigation, just state.
+    // Local view switch — inbox / chat / picker / official feed.
     var openChatId by remember { mutableStateOf<String?>(null) }
+    var showPicker by remember { mutableStateOf(false) }
+    var showOfficial by remember { mutableStateOf(false) }
+    var openOfficialId by remember { mutableStateOf<String?>(null) }
+    // Long-press action sheet target + delete confirmation target.
+    var actionTarget by remember { mutableStateOf<DmConversation?>(null) }
+    var confirmDelete by remember { mutableStateOf<DmConversation?>(null) }
 
-    val openChat = openChatId?.let { id -> conversations.firstOrNull { it.id == id } }
+    val openChat = openChatId?.let { id -> state.conversations.firstOrNull { it.id == id } }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -188,18 +124,35 @@ fun MessageScreen(navGuard: NavGuard) {
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            if (openChat != null) {
-                ChatScreen(
+            when {
+                openChat != null -> ChatScreen(
+                    store = store,
                     conversation = openChat,
-                    messages = chatMessages.getOrPut(openChat.id) {
-                        mutableStateListOf<LocalChatMessage>().apply {
-                            addAll(placeholderMessages(openChat.id))
+                    messages = state.messages[openChat.id].orEmpty(),
+                    onBack = { openChatId = null },
+                    onNotice = ::notice,
+                )
+                showPicker -> UserPickerScreen(
+                    users = pickerUsers(state.conversations),
+                    onBack = { showPicker = false },
+                    onPick = { user ->
+                        navGuard.tryNavigate {
+                            store.ensureConversation(user.id, user.name)
+                            showPicker = false
+                            openChatId = user.id
                         }
                     },
-                    onBack = { openChatId = null },
                 )
-            } else {
-                Column(modifier = Modifier.fillMaxSize()) {
+                showOfficial -> OfficialFeedScreen(
+                    messages = state.official,
+                    openMessageId = openOfficialId,
+                    onBack = {
+                        if (openOfficialId != null) openOfficialId = null
+                        else showOfficial = false
+                    },
+                    onOpen = { openOfficialId = it.id },
+                )
+                else -> Column(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -214,11 +167,7 @@ fun MessageScreen(navGuard: NavGuard) {
                         )
                         IconButton(
                             onClick = {
-                                navGuard.tryNavigate {
-                                    // TODO Phase 2 (backend): new-message /
-                                    // user-picker flow — no user list yet.
-                                    notice("New message comes in Phase 2")
-                                }
+                                navGuard.tryNavigate { showPicker = true }
                             },
                             modifier = Modifier.align(Alignment.CenterEnd),
                         ) {
@@ -230,7 +179,9 @@ fun MessageScreen(navGuard: NavGuard) {
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    if (conversations.isEmpty()) {
+                    // Official / system feed row (Dart `_SystemFeedScreen`).
+                    OfficialRow(onTap = { navGuard.tryNavigate { showOfficial = true } })
+                    if (state.conversations.isEmpty()) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
@@ -254,7 +205,7 @@ fun MessageScreen(navGuard: NavGuard) {
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Your direct messages will appear here.",
+                                    text = "Tap + to start a new conversation.",
                                     color = VybeDColors.Muted,
                                     fontSize = 13.sp,
                                     textAlign = TextAlign.Center,
@@ -263,42 +214,178 @@ fun MessageScreen(navGuard: NavGuard) {
                         }
                     } else {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
-                            items(conversations, key = { it.id }) { conversation ->
+                            items(state.conversations, key = { it.id }) { conversation ->
                                 ConversationRow(
                                     conversation = conversation,
                                     onTap = {
                                         navGuard.tryNavigate {
-                                            // Opening a chat marks it read
-                                            // locally; unread sync is backend.
-                                            val index = conversations.indexOfFirst {
-                                                it.id == conversation.id
-                                            }
-                                            if (index >= 0 && conversations[index].unread > 0) {
-                                                conversations[index] = conversations[index]
-                                                    .copy(unread = 0)
-                                            }
+                                            store.markRead(conversation.id)
                                             openChatId = conversation.id
                                         }
                                     },
+                                    onLongPress = { actionTarget = conversation },
                                 )
                             }
                         }
                     }
                 }
             }
+
+            // ---- Long-press actions: mute / delete (Dart parity) ----
+            actionTarget?.let { target ->
+                ModalBottomSheet(
+                    onDismissRequest = { actionTarget = null },
+                    sheetState = rememberModalBottomSheetState(),
+                    containerColor = VybeDColors.PurpleMid,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = target.name,
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    store.toggleMute(target.id)
+                                    notice(
+                                        if (target.muted) "${target.name} unmuted"
+                                        else "${target.name} muted",
+                                    )
+                                    actionTarget = null
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VolumeOff,
+                                contentDescription = null,
+                                tint = VybeDColors.Gold,
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = if (target.muted) "Unmute" else "Mute",
+                                color = Color.White,
+                                fontSize = 15.sp,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    actionTarget = null
+                                    confirmDelete = target
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = null,
+                                tint = VybeDColors.Danger,
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "Delete conversation",
+                                color = VybeDColors.Danger,
+                                fontSize = 15.sp,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(20.dp))
+                    }
+                }
+            }
+
+            // ---- Delete confirmation ----
+            confirmDelete?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { confirmDelete = null },
+                    title = { Text("Delete conversation?") },
+                    text = {
+                        Text(
+                            "This deletes the chat with ${target.name} and all " +
+                                "its messages on this device.",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                store.deleteConversation(target.id)
+                                if (openChatId == target.id) openChatId = null
+                                confirmDelete = null
+                                notice("Conversation deleted")
+                            },
+                        ) { Text("Delete", color = VybeDColors.Danger) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmDelete = null }) { Text("Cancel") }
+                    },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ConversationRow(
-    conversation: LocalConversation,
-    onTap: () -> Unit,
-) {
+private fun OfficialRow(onTap: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onTap)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(VybeDColors.Gold),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Verified,
+                contentDescription = null,
+                tint = Color.Black,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "VybeD Official",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "Official notices and app information",
+                color = VybeDColors.Muted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun ConversationRow(
+    conversation: DmConversation,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onTap, onLongClick = onLongPress)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -330,6 +417,15 @@ private fun ConversationRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                if (conversation.muted) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Default.VolumeOff,
+                        contentDescription = "Muted",
+                        tint = VybeDColors.Muted,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = conversation.time,
@@ -340,14 +436,15 @@ private fun ConversationRow(
             Spacer(modifier = Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = conversation.lastMessage,
+                    text = conversation.lastMessage.ifEmpty { "No messages yet" },
                     color = VybeDColors.Muted,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (conversation.unread > 0) {
+                // Muted conversations show no unread badge.
+                if (conversation.unread > 0 && !conversation.muted) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
@@ -369,30 +466,218 @@ private fun ConversationRow(
     }
 }
 
-/**
- * Chat screen UI — same file, switched from the inbox by local state
- * ([MessageScreen.openChatId]). LOCAL PLACEHOLDER — backend later:
- * messages are static local data; sending only appends to the
- * in-memory list, nothing is sent to a server.
- */
+/** New-message user picker — search filters the local user list. */
 @Composable
-private fun ChatScreen(
-    conversation: LocalConversation,
-    messages: SnapshotStateList<LocalChatMessage>,
+private fun UserPickerScreen(
+    users: List<DmConversation>,
     onBack: () -> Unit,
+    onPick: (DmConversation) -> Unit,
 ) {
-    var draft by remember { mutableStateOf("") }
-
-    fun send() {
-        val text = draft.trim()
-        if (text.isEmpty()) return
-        // LOCAL PLACEHOLDER — backend later: local-only append.
-        messages.add(LocalChatMessage(text = text, fromMe = true, time = "Now"))
-        draft = ""
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(query, users) {
+        if (query.isBlank()) users
+        else users.filter { it.name.contains(query.trim(), ignoreCase = true) }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Header: back + name.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back to messages",
+                    tint = Color.White,
+                )
+            }
+            Text(
+                text = "New message",
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Search users") },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = VybeDColors.Muted,
+                )
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        if (filtered.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "No users match \"$query\"",
+                    color = VybeDColors.Muted,
+                    fontSize = 14.sp,
+                )
+            }
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(filtered, key = { it.id }) { user ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(user) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(VybeDColors.PurpleMid),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = user.name.firstOrNull()?.uppercase() ?: "?",
+                                color = VybeDColors.Gold,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Black,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = user.name,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Official / system feed — list + detail view (Dart `_SystemFeedScreen`). */
+@Composable
+private fun OfficialFeedScreen(
+    messages: List<OfficialMessage>,
+    openMessageId: String?,
+    onBack: () -> Unit,
+    onOpen: (OfficialMessage) -> Unit,
+) {
+    val open = openMessageId?.let { id -> messages.firstOrNull { it.id == id } }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Color.White,
+                )
+            }
+            Text(
+                text = "VybeD Official",
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        if (open != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = open.title,
+                    color = VybeDColors.Gold,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Black,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(text = open.time, color = VybeDColors.Muted, fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(text = open.body, color = Color.White, fontSize = 15.sp)
+            }
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(messages, key = { it.id }) { message ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpen(message) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        Text(
+                            text = message.title,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = message.body,
+                            color = VybeDColors.Muted,
+                            fontSize = 13.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = message.time,
+                            color = VybeDColors.Muted,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Chat screen UI — same file, switched from the inbox by local state.
+ * Text, gifts and red envelopes are all local-only and persisted
+ * through [MessageStore].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatScreen(
+    store: MessageStore,
+    conversation: DmConversation,
+    messages: List<DmMessage>,
+    onBack: () -> Unit,
+    onNotice: (String) -> Unit,
+) {
+    var draft by remember { mutableStateOf("") }
+    var showGiftSheet by remember { mutableStateOf(false) }
+    var showEnvelopeSheet by remember { mutableStateOf(false) }
+    // Claim sheet tracks the envelope by id and looks it up from the
+    // live message list, so it refreshes to "already claimed" after
+    // a claim instead of holding a stale snapshot.
+    var claimTargetId by remember { mutableStateOf<String?>(null) }
+    val claimTarget = claimTargetId?.let { id -> messages.firstOrNull { it.id == id } }
+
+    fun sendText() {
+        if (store.sendText(conversation.id, draft)) draft = ""
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Header: back + name (+ muted mark).
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -428,7 +713,17 @@ private fun ChatScreen(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (conversation.muted) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.Default.VolumeOff,
+                    contentDescription = "Muted",
+                    tint = VybeDColors.Muted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
         // Message list.
         LazyColumn(
@@ -438,7 +733,7 @@ private fun ChatScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            itemsIndexed(messages, key = { index, _ -> index }) { _, message ->
+            items(messages, key = { it.id }) { message ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = if (message.fromMe) {
@@ -447,48 +742,37 @@ private fun ChatScreen(
                         Arrangement.Start
                     },
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 280.dp)
-                            .clip(
-                                RoundedCornerShape(
-                                    topStart = 14.dp,
-                                    topEnd = 14.dp,
-                                    bottomStart = if (message.fromMe) 14.dp else 4.dp,
-                                    bottomEnd = if (message.fromMe) 4.dp else 14.dp,
-                                ),
-                            )
-                            .background(
-                                if (message.fromMe) VybeDColors.Gold else VybeDColors.PurpleMid,
-                            )
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = message.text,
-                            color = if (message.fromMe) VybeDColors.DarkText else Color.White,
-                            fontSize = 14.sp,
-                        )
-                        Text(
-                            text = message.time,
-                            color = if (message.fromMe) {
-                                VybeDColors.DarkText.copy(alpha = 0.7f)
-                            } else {
-                                VybeDColors.Muted
-                            },
-                            fontSize = 10.sp,
-                            modifier = Modifier.align(Alignment.End),
+                    when (message.kind) {
+                        DmKind.TEXT -> TextBubble(message = message)
+                        DmKind.GIFT -> GiftBubble(message = message)
+                        DmKind.ENVELOPE -> EnvelopeBubble(
+                            message = message,
+                            onTap = { claimTargetId = message.id },
                         )
                     }
                 }
             }
         }
-        // Typing box + send.
+        // Typing box + gift / envelope / send.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconButton(onClick = { showGiftSheet = true }) {
+                Icon(
+                    imageVector = Icons.Default.CardGiftcard,
+                    contentDescription = "Send a gift",
+                    tint = VybeDColors.Gold,
+                )
+            }
+            IconButton(onClick = { showEnvelopeSheet = true }) {
+                Text(
+                    text = "\uD83E\uDDE7",
+                    fontSize = 22.sp,
+                )
+            }
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },
@@ -496,9 +780,9 @@ private fun ChatScreen(
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             IconButton(
-                onClick = { send() },
+                onClick = { sendText() },
                 enabled = draft.isNotBlank(),
             ) {
                 Icon(
@@ -508,5 +792,463 @@ private fun ChatScreen(
                 )
             }
         }
+    }
+
+    // ---- Gift picker sheet (reuses the room gift catalogue) ----
+    if (showGiftSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showGiftSheet = false },
+            sheetState = rememberModalBottomSheetState(),
+            containerColor = VybeDColors.PurpleMid,
+        ) {
+            DmGiftPicker(
+                onSend = { gift ->
+                    store.sendGift(conversation.id, gift)
+                    showGiftSheet = false
+                    onNotice("${gift.name} sent (local only)")
+                },
+                onClose = { showGiftSheet = false },
+            )
+        }
+    }
+
+    // ---- Red envelope create sheet ----
+    if (showEnvelopeSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showEnvelopeSheet = false },
+            sheetState = rememberModalBottomSheetState(),
+            containerColor = VybeDColors.PurpleMid,
+        ) {
+            EnvelopeCreateSheet(
+                onSend = { total, slots ->
+                    if (store.sendEnvelope(conversation.id, total, slots)) {
+                        showEnvelopeSheet = false
+                        onNotice("Red envelope sent (local only)")
+                    }
+                },
+                onClose = { showEnvelopeSheet = false },
+            )
+        }
+    }
+
+    // ---- Red envelope claim sheet ----
+    claimTarget?.let { envelope ->
+        ModalBottomSheet(
+            onDismissRequest = { claimTargetId = null },
+            sheetState = rememberModalBottomSheetState(),
+            containerColor = VybeDColors.PurpleMid,
+        ) {
+            EnvelopeClaimSheet(
+                message = envelope,
+                onClaim = {
+                    val amount = store.claimEnvelope(conversation.id, envelope.id)
+                    if (amount != null) {
+                        onNotice("You received $amount coins (local only)")
+                    }
+                },
+                onClose = { claimTargetId = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TextBubble(message: DmMessage) {
+    Column(
+        modifier = Modifier
+            .widthIn(max = 280.dp)
+            .clip(
+                RoundedCornerShape(
+                    topStart = 14.dp,
+                    topEnd = 14.dp,
+                    bottomStart = if (message.fromMe) 14.dp else 4.dp,
+                    bottomEnd = if (message.fromMe) 4.dp else 14.dp,
+                ),
+            )
+            .background(
+                if (message.fromMe) VybeDColors.Gold else VybeDColors.PurpleMid,
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = message.text,
+            color = if (message.fromMe) VybeDColors.DarkText else Color.White,
+            fontSize = 14.sp,
+        )
+        Text(
+            text = message.time,
+            color = if (message.fromMe) {
+                VybeDColors.DarkText.copy(alpha = 0.7f)
+            } else {
+                VybeDColors.Muted
+            },
+            fontSize = 10.sp,
+            modifier = Modifier.align(Alignment.End),
+        )
+    }
+}
+
+@Composable
+private fun GiftBubble(message: DmMessage) {
+    Column(
+        modifier = Modifier
+            .widthIn(max = 280.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(VybeDColors.PurpleCard)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(text = message.giftGlyph, fontSize = 40.sp)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = message.giftName,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = "${message.giftCost} coins",
+            color = VybeDColors.Gold,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = "Gift sent (local only) • ${message.time}",
+            color = VybeDColors.Muted,
+            fontSize = 10.sp,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun EnvelopeBubble(message: DmMessage, onTap: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .widthIn(max = 280.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFFB71C1C))
+            .clickable(onClick = onTap)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(text = "\uD83E\uDDE7", fontSize = 36.sp)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Red envelope",
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = "${message.envelopeTotal} coins • ${message.envelopeSlots} slots",
+            color = Color.White.copy(alpha = 0.85f),
+            fontSize = 12.sp,
+        )
+        Text(
+            text = if (message.envelopeClaimed) {
+                "Claimed: ${message.envelopeClaimedAmount} coins • ${message.time}"
+            } else {
+                "Tap to claim • ${message.time}"
+            },
+            color = Color.White.copy(alpha = 0.7f),
+            fontSize = 10.sp,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/** DM gift picker — same categories + prices as the room gift panel. */
+@Composable
+private fun DmGiftPicker(
+    onSend: (LocalGift) -> Unit,
+    onClose: () -> Unit,
+) {
+    var category by remember { mutableStateOf(GiftCategory.POPULAR) }
+    var selected by remember { mutableStateOf<LocalGift?>(null) }
+    val gifts = remember(category) { localGiftsFor(category) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
+    ) {
+        Text(
+            text = "Send a gift",
+            color = VybeDColors.Gold,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Black,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Local only — gifts are not sent to a server yet.",
+            color = VybeDColors.Muted,
+            fontSize = 12.sp,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            items(GiftCategory.entries) { cat ->
+                val isSelected = cat == category
+                Text(
+                    text = cat.label,
+                    color = if (isSelected) Color.Black else Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (isSelected) VybeDColors.Gold else VybeDColors.PurpleCard,
+                        )
+                        .clickable { category = cat; selected = null }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(260.dp),
+        ) {
+            items(gifts) { gift ->
+                val isSelected = gift == selected
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (isSelected) VybeDColors.Gold.copy(alpha = 0.25f)
+                            else VybeDColors.PurpleCard,
+                        )
+                        .clickable { selected = gift }
+                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(text = gift.glyph, fontSize = 30.sp)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = gift.name,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = "${gift.cost} coins",
+                        color = VybeDColors.Gold,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = selected?.let { "${it.glyph} ${it.name} — ${it.cost} coins" }
+                    ?: "Pick a gift first",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = { selected?.let { onSend(it) } },
+                enabled = selected != null,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VybeDColors.Gold,
+                    contentColor = Color.Black,
+                ),
+            ) {
+                Text("Send", fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Done",
+            color = VybeDColors.Muted,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .align(Alignment.End)
+                .clickable { onClose() }
+                .padding(6.dp),
+        )
+    }
+}
+
+/** Red-envelope create sheet — total coins + slots, per-slot preview. */
+@Composable
+private fun EnvelopeCreateSheet(
+    onSend: (total: Long, slots: Int) -> Unit,
+    onClose: () -> Unit,
+) {
+    var totalText by remember { mutableStateOf("") }
+    var slotsText by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val total = totalText.toLongOrNull()
+    val slots = slotsText.toIntOrNull()
+    val valid = total != null && total > 0L && slots != null && slots in 1..20 && total >= slots
+    val perSlot = if (valid) total!! / slots!! else null
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
+    ) {
+        Text(
+            text = "Send a red envelope",
+            color = VybeDColors.Gold,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Black,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Local only — the envelope is claimed on this device. " +
+                "VIP6 gating comes with the backend.",
+            color = VybeDColors.Muted,
+            fontSize = 12.sp,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedTextField(
+            value = totalText,
+            onValueChange = { totalText = it.filter { ch -> ch.isDigit() }; error = null },
+            label = { Text("Total coins") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+            value = slotsText,
+            onValueChange = { slotsText = it.filter { ch -> ch.isDigit() }; error = null },
+            label = { Text("Number of slots (1–20)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = when {
+                perSlot != null -> "Each slot gets about $perSlot coins"
+                totalText.isEmpty() || slotsText.isEmpty() -> "Enter a total and slots"
+                else -> "Enter a valid amount (total > 0, slots 1–20, at least 1 coin per slot)"
+            },
+            color = if (perSlot != null) VybeDColors.Gold else VybeDColors.Muted,
+            fontSize = 13.sp,
+        )
+        error?.let {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(text = it, color = VybeDColors.Danger, fontSize = 13.sp)
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            TextButton(onClick = onClose) { Text("Cancel") }
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = {
+                    if (valid) onSend(total!!, slots!!)
+                    else error = "Enter a valid amount and slots first."
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFB71C1C),
+                    contentColor = Color.White,
+                ),
+            ) {
+                Text("Send envelope", fontWeight = FontWeight.ExtraBold)
+            }
+        }
+    }
+}
+
+/** Red-envelope claim sheet — claim once, then shows "already claimed". */
+@Composable
+private fun EnvelopeClaimSheet(
+    message: DmMessage,
+    onClaim: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val perSlot = if (message.envelopeSlots > 0) {
+        (message.envelopeTotal / message.envelopeSlots).coerceAtLeast(1L)
+    } else {
+        0L
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(text = "\uD83E\uDDE7", fontSize = 48.sp)
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Red envelope",
+            color = Color.White,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Black,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "${message.envelopeTotal} coins • ${message.envelopeSlots} slots",
+            color = VybeDColors.Muted,
+            fontSize = 14.sp,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        if (message.envelopeClaimed) {
+            Text(
+                text = "Already claimed",
+                color = VybeDColors.Gold,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "You received ${message.envelopeClaimedAmount} coins (local only).",
+                color = Color.White,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        } else {
+            Text(
+                text = "Each slot gets about $perSlot coins",
+                color = Color.White,
+                fontSize = 14.sp,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = onClaim,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFB71C1C),
+                    contentColor = Color.White,
+                ),
+            ) {
+                Text("Claim", fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = "Done",
+            color = VybeDColors.Muted,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clickable { onClose() }.padding(6.dp),
+        )
     }
 }

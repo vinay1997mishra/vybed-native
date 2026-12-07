@@ -1,7 +1,9 @@
 package com.vybed.app.ui.family
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,46 +15,98 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.NavGuard
+import com.vybed.app.ui.party.FamilyRankRow
+import com.vybed.app.ui.party.PodiumPlace
+import com.vybed.app.ui.party.TopFamiliesScreen
+import com.vybed.app.ui.party.placeholderFamilyRanks
+import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
 
 /**
  * Family tab — bottom-nav tab 3 (Party -> Discover -> Family -> Message
- * -> Me). Local-only placeholder screen; NO backend, NO network calls.
+ * -> Me). Phase 4, Page 2 of 4: Family A to Z, LOCAL ONLY (no backend,
+ * no network). All state lives in SharedPreferences "vybed_local"
+ * via [FamilyStore].
  *
- * Real family work (create/join family, family rooms, levels, wheel)
- * rides the family API in Phase 7 — every tap here says so with a notice
- * instead of pretending to work.
+ * Home: your-family card (real local state), Create / Join, Top
+ * families (reused Phase 3 podium + ranks, tappable). Sub-screens
+ * (create, join, detail HOME/TRENDS, members, join requests, monthly
+ * ranking, wallet) are local routes inside this tab; back returns
+ * home. Every tap does something real — no placeholder notices.
  */
+private sealed class FamilyRoute {
+    data object Home : FamilyRoute()
+    data object Create : FamilyRoute()
+    data object Join : FamilyRoute()
+    data class Detail(val familyId: String) : FamilyRoute()
+    data object Members : FamilyRoute()
+    data object Requests : FamilyRoute()
+    data object Monthly : FamilyRoute()
+    data object Wallet : FamilyRoute()
+    data object TopFamilies : FamilyRoute()
+}
+
 @Composable
-fun FamilyScreen(navGuard: NavGuard) {
+fun FamilyScreen(
+    appState: AppState,
+    navGuard: NavGuard,
+    onOpenRoom: (RoomItem) -> Unit,
+) {
+    val context = LocalContext.current
+    val store = remember { FamilyStore(context) }
+    val family by store.family.collectAsState()
+    val displayName by appState.displayName.collectAsState()
+    val yourName = displayName?.takeIf { it.isNotBlank() } ?: "You"
+
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
     }
+
+    var route by remember { mutableStateOf<FamilyRoute>(FamilyRoute.Home) }
+    var confirmLeave by remember { mutableStateOf(false) }
+
+    fun goHome() {
+        navGuard.tryNavigate { route = FamilyRoute.Home }
+    }
+
+    BackHandler(enabled = route != FamilyRoute.Home) { goHome() }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -61,25 +115,228 @@ fun FamilyScreen(navGuard: NavGuard) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(padding),
         ) {
-            Text(
-                text = "Family",
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Black,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Families bring people together — create one or join one.",
-                color = VybeDColors.Muted,
-                fontSize = 13.sp,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
+            when (val current = route) {
+                is FamilyRoute.Detail -> {
+                    val detailFamily = if (current.familyId == "mine") {
+                        family
+                    } else {
+                        placeholderFamilies().firstOrNull { it.id == current.familyId }
+                    }
+                    if (detailFamily == null) {
+                        // Family vanished (e.g. left) — fall back home.
+                        LaunchedEffect(Unit) { route = FamilyRoute.Home }
+                        Box(modifier = Modifier.fillMaxSize())
+                    } else {
+                        val isMember = current.familyId == "mine" &&
+                            family?.id == detailFamily.id
+                        FamilyDetailScreen(
+                            family = detailFamily,
+                            isMember = isMember,
+                            store = store,
+                            navGuard = navGuard,
+                            notice = ::notice,
+                            onBack = { route = FamilyRoute.Home },
+                            onJoin = { joined ->
+                                store.joinFamily(joined, yourName)
+                                notice("Welcome to ${joined.name}!")
+                                route = FamilyRoute.Detail("mine")
+                            },
+                            onOpenRoom = onOpenRoom,
+                            onOpenMembers = { route = FamilyRoute.Members },
+                            onOpenWallet = { route = FamilyRoute.Wallet },
+                            onOpenRequests = { route = FamilyRoute.Requests },
+                        )
+                    }
+                }
+                FamilyRoute.Create -> CreateFamilyScreen(
+                    store = store,
+                    yourName = yourName,
+                    navGuard = navGuard,
+                    notice = ::notice,
+                    onBack = { route = FamilyRoute.Home },
+                    onCreated = { route = FamilyRoute.Detail("mine") },
+                )
+                FamilyRoute.Join -> JoinFamilyScreen(
+                    store = store,
+                    yourName = yourName,
+                    currentFamily = family,
+                    navGuard = navGuard,
+                    notice = ::notice,
+                    onBack = { route = FamilyRoute.Home },
+                    onJoined = { route = FamilyRoute.Detail("mine") },
+                )
+                FamilyRoute.Members -> {
+                    val currentFamily = family
+                    if (currentFamily == null) {
+                        LaunchedEffect(Unit) { route = FamilyRoute.Home }
+                        Box(modifier = Modifier.fillMaxSize())
+                    } else {
+                        FamilyMembersScreen(
+                            family = currentFamily,
+                            store = store,
+                            navGuard = navGuard,
+                            notice = ::notice,
+                            onBack = { route = FamilyRoute.Detail("mine") },
+                        )
+                    }
+                }
+                FamilyRoute.Requests -> {
+                    val currentFamily = family
+                    if (currentFamily == null) {
+                        LaunchedEffect(Unit) { route = FamilyRoute.Home }
+                        Box(modifier = Modifier.fillMaxSize())
+                    } else {
+                        FamilyJoinRequestsScreen(
+                            family = currentFamily,
+                            store = store,
+                            navGuard = navGuard,
+                            notice = ::notice,
+                            onBack = { route = FamilyRoute.Detail("mine") },
+                        )
+                    }
+                }
+                FamilyRoute.Monthly -> FamilyMonthlyRankingScreen(
+                    navGuard = navGuard,
+                    notice = ::notice,
+                    onBack = { route = FamilyRoute.Home },
+                    onFamilyClick = { clicked ->
+                        route = FamilyRoute.Detail(clicked.id)
+                    },
+                )
+                FamilyRoute.Wallet -> {
+                    val currentFamily = family
+                    if (currentFamily == null) {
+                        LaunchedEffect(Unit) { route = FamilyRoute.Home }
+                        Box(modifier = Modifier.fillMaxSize())
+                    } else {
+                        FamilyWalletScreen(
+                            family = currentFamily,
+                            store = store,
+                            navGuard = navGuard,
+                            notice = ::notice,
+                            onBack = { route = FamilyRoute.Detail("mine") },
+                        )
+                    }
+                }
+                FamilyRoute.TopFamilies -> TopFamiliesScreen(
+                    navGuard = navGuard,
+                    onBack = { route = FamilyRoute.Home },
+                    onFamilyClick = { rank ->
+                        val clicked = placeholderFamilies()
+                            .firstOrNull { it.name == rank.name }
+                        if (clicked != null) {
+                            route = FamilyRoute.Detail(clicked.id)
+                        }
+                    },
+                )
+                FamilyRoute.Home -> FamilyHomeContent(
+                    family = family,
+                    navGuard = navGuard,
+                    onCreate = { navGuard.tryNavigate { route = FamilyRoute.Create } },
+                    onJoin = { navGuard.tryNavigate { route = FamilyRoute.Join } },
+                    onOpenMyFamily = { navGuard.tryNavigate { route = FamilyRoute.Detail("mine") } },
+                    onOpenFamily = { id -> navGuard.tryNavigate { route = FamilyRoute.Detail(id) } },
+                    onMonthly = { navGuard.tryNavigate { route = FamilyRoute.Monthly } },
+                    onTopFamilies = { navGuard.tryNavigate { route = FamilyRoute.TopFamilies } },
+                    onLeave = { confirmLeave = true },
+                )
+            }
+        }
+    }
 
-            // ---- Your family card (local placeholder — no family yet) ----
+    if (confirmLeave) {
+        val currentFamily = family
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = {
+                Text(
+                    if (currentFamily?.myRole == FamilyRole.OWNER) "Disband family?" else "Leave family?",
+                    color = Color.White,
+                )
+            },
+            text = {
+                Text(
+                    if (currentFamily?.myRole == FamilyRole.OWNER) {
+                        "\"${currentFamily?.name}\" will be deleted for everyone (local only)."
+                    } else {
+                        "You will leave \"${currentFamily?.name}\"."
+                    },
+                    color = VybeDColors.Muted,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val name = currentFamily?.name
+                        store.leaveFamily()
+                        confirmLeave = false
+                        route = FamilyRoute.Home
+                        notice(
+                            if (currentFamily?.myRole == FamilyRole.OWNER) {
+                                "Family \"$name\" disbanded."
+                            } else {
+                                "You left \"$name\"."
+                            },
+                        )
+                    },
+                ) {
+                    Text(
+                        if (currentFamily?.myRole == FamilyRole.OWNER) "Disband" else "Leave",
+                        color = VybeDColors.Danger,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLeave = false }) {
+                    Text("Cancel", color = VybeDColors.Muted)
+                }
+            },
+            containerColor = VybeDColors.PurpleMid,
+        )
+    }
+}
+
+@Composable
+private fun FamilyHomeContent(
+    family: Family?,
+    navGuard: NavGuard,
+    onCreate: () -> Unit,
+    onJoin: () -> Unit,
+    onOpenMyFamily: () -> Unit,
+    onOpenFamily: (String) -> Unit,
+    onMonthly: () -> Unit,
+    onTopFamilies: () -> Unit,
+    onLeave: () -> Unit,
+) {
+    val topFamilies = placeholderFamilies()
+    val ranks = placeholderFamilyRanks()
+    val topThree = topFamilies.take(3)
+    val rest = topFamilies.drop(3)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = "Family",
+            color = Color.White,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Black,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Families bring people together — create one or join one.",
+            color = VybeDColors.Muted,
+            fontSize = 13.sp,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // ---- Your family card (real local state) ----
+        if (family == null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -118,18 +375,12 @@ fun FamilyScreen(navGuard: NavGuard) {
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
-
-            // ---- Create a family button (local placeholder) ----
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(VybeDColors.Gold)
-                    .clickable {
-                        navGuard.tryNavigate {
-                            notice("Family comes in Phase 7.")
-                        }
-                    }
+                    .clickable { onCreate() }
                     .padding(16.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -140,23 +391,216 @@ fun FamilyScreen(navGuard: NavGuard) {
                     fontSize = 15.sp,
                 )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(VybeDColors.PurpleMid)
+                    .clickable { onJoin() }
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "Join a family",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(VybeDColors.PurpleMid)
+                    .clickable { onOpenMyFamily() }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(VybeDColors.Gold.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = family.name.firstOrNull()?.uppercase() ?: "?",
+                        color = VybeDColors.Gold,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = family.name,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Lv.${family.level}  •  ${family.memberCount} members  •  ${family.myRole.label}",
+                        color = VybeDColors.Muted,
+                        fontSize = 12.sp,
+                    )
+                    if (family.motto.isNotBlank()) {
+                        Text(
+                            text = family.motto,
+                            color = VybeDColors.Muted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = "Open",
+                    tint = VybeDColors.Muted,
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VybeDColors.PurpleMid)
+                        .clickable { onOpenMyFamily() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "Wallet: ${family.walletBalance} coins",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VybeDColors.Danger.copy(alpha = 0.18f))
+                        .clickable { onLeave() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (family.myRole == FamilyRole.OWNER) "Disband family" else "Leave family",
+                        color = VybeDColors.Danger,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(20.dp))
 
-            // ---- Placeholder family list (local only — no real families) ----
+        // ---- Monthly ranking shortcut ----
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(VybeDColors.PurpleCard)
+                .clickable { onMonthly() }
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Default.EmojiEvents,
+                contentDescription = null,
+                tint = VybeDColors.Gold,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                "Monthly ranking",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = "Open",
+                tint = VybeDColors.Muted,
+            )
+        }
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // ---- Top families (reused Phase 3 podium + ranks) ----
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = "Top families",
                 color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "See all",
+                color = VybeDColors.Gold,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { onTopFamilies() },
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(VybeDColors.PurpleCard)
+                .padding(vertical = 18.dp, horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            if (topThree.size > 1) {
+                PodiumPlace(
+                    family = ranks.first { it.name == topThree[1].name },
+                    rank = 2,
+                    onClick = { onOpenFamily(topThree[1].id) },
+                )
+            }
+            if (topThree.isNotEmpty()) {
+                PodiumPlace(
+                    family = ranks.first { it.name == topThree[0].name },
+                    rank = 1,
+                    onClick = { onOpenFamily(topThree[0].id) },
+                )
+            }
+            if (topThree.size > 2) {
+                PodiumPlace(
+                    family = ranks.first { it.name == topThree[2].name },
+                    rank = 3,
+                    onClick = { onOpenFamily(topThree[2].id) },
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        rest.forEachIndexed { index, item ->
+            FamilyRankRow(
+                rank = index + 4,
+                family = ranks.first { it.name == item.name },
+                onClick = { onOpenFamily(item.id) },
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "No families to show yet. Family rankings come in Phase 7.",
-                color = VybeDColors.Muted,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Start,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
         }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            "Local placeholder data — real rankings come with the backend.",
+            color = VybeDColors.Muted,
+            fontSize = 11.sp,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }

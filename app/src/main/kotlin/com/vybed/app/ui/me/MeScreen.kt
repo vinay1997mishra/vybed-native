@@ -63,26 +63,26 @@ import kotlinx.coroutines.launch
  * (c) Wallet banner: treasure-chest icon, "Recharge Gift Pack" + "Wallet"
  *     text, coins/diamonds live from [AppState], refresh button.
  * (d) VIP card: "VIP Not obtained" while vipLevel is 0 (else "VIP N");
- *     User level card: "LV.2" (local placeholder level).
+ *     opens the local VipScreen; User level card: "LV.2" (local
+ *     placeholder level) opens the local IdLevelScreen.
  * (e) Menu list, in this exact order: "Invite new users to earn coins",
  *     "Medal of Honor", "Customization Center", "Shop", "Family",
- *     "CP Nest", "Reward Records", "Feedback", "Settings" — most taps
- *     show a notice (details in Phase 2 / Family in Phase 7), except:
- *     "Customization Center" opens the local ProfileEditScreen and
- *     "Settings" opens the local SettingsScreen (Phase 2 part B).
- *     "Shop" opens the H5 store placeholder and "Family" opens the H5
- *     family-home placeholder (Phase 2 part D — local only, real pages
- *     come with the backend).
- *     The wallet banner opens the local WalletScreen (Phase 2 part B).
+ *     "CP Nest", "Reward Records", "Feedback", "Settings" — every row
+ *     opens a real local screen: InviteScreen, MedalScreen,
+ *     ProfileEditScreen, H5 store, the native Family bottom tab
+ *     (via [onSelectTab], tab index 2), CpScreen, RewardRecordsScreen,
+ *     FeedbackScreen, SettingsScreen. "Family" does NOT open the H5
+ *     family-home any more — the native Family tab is the destination.
+ *     The wallet banner opens the local WalletScreen.
  * - Sign out stays at the bottom: calls `AppState.signOut()` (contract).
  *
  * TODO: flag is a local placeholder — [AppState] stores the country only
  * in prefs and exposes no country/flag flow yet; wire the real flag once
  * it does. Follow/Fans/Charm counts and the LV.2 level are local
- * placeholders until the profile/stats API lands (Phase 2).
+ * placeholders until the profile/stats API lands.
  */
 @Composable
-fun MeScreen(appState: AppState, navGuard: NavGuard) {
+fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit = {}) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -92,13 +92,12 @@ fun MeScreen(appState: AppState, navGuard: NavGuard) {
     val diamonds by appState.diamonds.collectAsState()
     val vipLevel by appState.vipLevel.collectAsState()
 
-    // Phase 2 part B: local sub-screen routing — "settings" / "profile" /
-    // "wallet" / "h5-store" / "h5-family" / null (Me itself). Back sets it to null.
+    // Phase 4: local sub-screen routing — "settings" / "profile" /
+    // "wallet" / "h5-store" / "vip" / "id-level" / "invite" / "medal" /
+    // "cp" / "rewards" / "feedback" / null (Me itself). Back sets it to null.
+    // "Family" is NOT a sub-screen: it switches to the native Family
+    // bottom tab via onSelectTab(2).
     var openScreen by remember { mutableStateOf<String?>(null) }
-
-    fun notice(text: String) {
-        scope.launch { snackbarHostState.showSnackbar(text) }
-    }
 
     // Sub-screen open — Me content is replaced, back returns to Me.
     when (openScreen) {
@@ -114,20 +113,40 @@ fun MeScreen(appState: AppState, navGuard: NavGuard) {
             WalletScreen(appState, navGuard) { openScreen = null }
             return
         }
-        // Phase 2 part D: H5 placeholders (local only) — Shop = store,
-        // Family = family-home. Real R2 URLs come with the backend.
+        "vip" -> {
+            VipScreen(appState, navGuard) { openScreen = null }
+            return
+        }
+        "id-level" -> {
+            IdLevelScreen(navGuard) { openScreen = null }
+            return
+        }
+        "invite" -> {
+            InviteScreen(appState, navGuard) { openScreen = null }
+            return
+        }
+        "medal" -> {
+            MedalScreen(appState, navGuard) { openScreen = null }
+            return
+        }
+        "cp" -> {
+            CpScreen(navGuard) { openScreen = null }
+            return
+        }
+        "rewards" -> {
+            RewardRecordsScreen(navGuard) { openScreen = null }
+            return
+        }
+        "feedback" -> {
+            FeedbackScreen(navGuard) { openScreen = null }
+            return
+        }
+        // H5 placeholder (local only) — Shop = store. Real R2 URLs come
+        // with the backend.
         "h5-store" -> {
             H5Screen(
                 title = H5Pages.titleFor("store"),
                 url = H5Pages.urlFor("store"),
-                navGuard = navGuard,
-            ) { openScreen = null }
-            return
-        }
-        "h5-family" -> {
-            H5Screen(
-                title = H5Pages.titleFor("family-home"),
-                url = H5Pages.urlFor("family-home"),
                 navGuard = navGuard,
             ) { openScreen = null }
             return
@@ -276,9 +295,7 @@ fun MeScreen(appState: AppState, navGuard: NavGuard) {
                         .clip(RoundedCornerShape(14.dp))
                         .background(VybeDColors.PurpleMid)
                         .clickable {
-                            navGuard.tryNavigate {
-                                notice("VIP home comes in Phase 7.")
-                            }
+                            navGuard.tryNavigate { openScreen = "vip" }
                         }
                         .padding(16.dp),
                 ) {
@@ -305,9 +322,7 @@ fun MeScreen(appState: AppState, navGuard: NavGuard) {
                         .clip(RoundedCornerShape(14.dp))
                         .background(VybeDColors.PurpleMid)
                         .clickable {
-                            navGuard.tryNavigate {
-                                notice("ID level comes in Phase 2.")
-                            }
+                            navGuard.tryNavigate { openScreen = "id-level" }
                         }
                         .padding(16.dp),
                 ) {
@@ -335,18 +350,14 @@ fun MeScreen(appState: AppState, navGuard: NavGuard) {
                 title = "Invite new users to earn coins",
                 subtitle = "Invite friends and earn",
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("Invite & Share comes in Phase 2.")
-                    }
+                    navGuard.tryNavigate { openScreen = "invite" }
                 },
             )
             SectionRow(
                 title = "Medal of Honor",
                 subtitle = "Your medals and honors",
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("Medal of Honor comes in Phase 2.")
-                    }
+                    navGuard.tryNavigate { openScreen = "medal" }
                 },
             )
             SectionRow(
@@ -367,34 +378,28 @@ fun MeScreen(appState: AppState, navGuard: NavGuard) {
                 title = "Family",
                 subtitle = "Your family",
                 onClick = {
-                    navGuard.tryNavigate { openScreen = "h5-family" }
+                    navGuard.tryNavigate { onSelectTab(2) }
                 },
             )
             SectionRow(
                 title = "CP Nest",
                 subtitle = "Your CP partner",
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("CP Nest comes in Phase 2.")
-                    }
+                    navGuard.tryNavigate { openScreen = "cp" }
                 },
             )
             SectionRow(
                 title = "Reward Records",
                 subtitle = "Your rewards history",
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("Reward Records come in Phase 2.")
-                    }
+                    navGuard.tryNavigate { openScreen = "rewards" }
                 },
             )
             SectionRow(
                 title = "Feedback",
                 subtitle = "Tell us what you think",
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("Feedback comes in Phase 2.")
-                    }
+                    navGuard.tryNavigate { openScreen = "feedback" }
                 },
             )
             SectionRow(

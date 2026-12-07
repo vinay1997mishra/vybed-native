@@ -93,7 +93,10 @@ Party page A TO Z complete — Mine tab (My room, Recents, My followings), Room 
 ## 6. PR #4 — CI / merge status
 
 - Branch: `phase3` (main `d645f2e` se)
-- PR: (link + number — PR banne par yahan likha jayega)
-- CI runs: (run IDs + results — yahan update hoga)
-- Merge: (merge commit — CI green hote hi turant)
-- Main CI after merge: (run ID + result)
+- PR: [#4](https://github.com/vinay1997mishra/vybed-native/pull/4) — "update", 23 files, +5655 / −281
+- CI runs:
+  - Run 47839994166 (head `17c73bcf`) — **FAILURE**: `compileDebugKotlin` — 4 errors: RoomScreen.kt me `rememberModalBottomSheetState`/`ModalBottomSheet` par `@OptIn(ExperimentalMaterial3Api::class)` missing (3 errors), RoomSettingsSheet.kt me `remember` import missing (1 error). Fix: 2-file, 3-line change, commit `120a7a5`, push `f6aee0c3` (tree MATCH).
+  - Run 47841111802 (head `f6aee0c3`) — **SUCCESS** (pull_request)
+- Merge: **PR #4 merged 2026-12-07 ~20:00 IST**, merge commit `b0eb48efbde12132de49ed1c2af2a8c23585cf8b`
+- Main CI after merge: Run 47842003388 (head `b0eb48ef`) — **SUCCESS** (push) — APK ready
+- Remote branch `phase3` deleted (204). Local `phase3` branch bhi delete kar di gayi; local main `b0eb48ef` par synced.

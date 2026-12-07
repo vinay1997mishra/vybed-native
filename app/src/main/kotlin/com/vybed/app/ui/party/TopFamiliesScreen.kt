@@ -2,6 +2,7 @@ package com.vybed.app.ui.party
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.family.placeholderFamilies
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 
@@ -48,9 +50,9 @@ import com.vybed.app.ui.theme.VybeDColors
  * as such; the real list comes with the backend (Phase 7).
  *
  * Top 1/2/3 stand on a podium at the top (gold / silver / bronze),
- * the rest of the list follows below. Back (header or system) returns
- * to Party. Rows are display-only — there is no family detail page yet
- * in this phase, so nothing here pretends to open one.
+ * the rest of the list follows below. Tapping a family opens its detail
+ * (Phase 4 Family) via [onFamilyClick]; pass null to keep rows
+ * display-only.
  */
 data class FamilyRankItem(
     val name: String,
@@ -59,16 +61,8 @@ data class FamilyRankItem(
 )
 
 /** Local placeholder families, ordered by level (highest first). */
-private fun placeholderFamilies(): List<FamilyRankItem> = listOf(
-    FamilyRankItem(name = "Royal Darbar", level = 42, members = 128),
-    FamilyRankItem(name = "Golden Voice", level = 38, members = 96),
-    FamilyRankItem(name = "Midnight Stars", level = 35, members = 84),
-    FamilyRankItem(name = "Dil Se Family", level = 31, members = 72),
-    FamilyRankItem(name = "Singing Souls", level = 27, members = 61),
-    FamilyRankItem(name = "Chai Talks", level = 22, members = 48),
-    FamilyRankItem(name = "Comedy Club", level = 18, members = 35),
-    FamilyRankItem(name = "Melody Makers", level = 12, members = 24),
-)
+fun placeholderFamilyRanks(): List<FamilyRankItem> =
+    placeholderFamilies().map { FamilyRankItem(it.name, it.level, it.memberCount) }
 
 private val PodiumGold = Color(0xFFFFD54A)
 private val PodiumSilver = Color(0xFFC0C0C0)
@@ -85,8 +79,9 @@ private fun podiumColor(rank: Int): Color = when (rank) {
 fun TopFamiliesScreen(
     navGuard: NavGuard,
     onBack: () -> Unit,
+    onFamilyClick: ((FamilyRankItem) -> Unit)? = null,
 ) {
-    val families = placeholderFamilies()
+    val families = placeholderFamilyRanks()
     val topThree = families.take(3)
     val rest = families.drop(3)
 
@@ -145,13 +140,31 @@ fun TopFamiliesScreen(
                     ) {
                         // Podium order: #2 left, #1 centre (tallest), #3 right.
                         if (topThree.size > 1) {
-                            PodiumPlace(family = topThree[1], rank = 2)
+                            PodiumPlace(
+                                family = topThree[1],
+                                rank = 2,
+                                onClick = onFamilyClick?.let { click ->
+                                    { click(topThree[1]) }
+                                },
+                            )
                         }
                         if (topThree.isNotEmpty()) {
-                            PodiumPlace(family = topThree[0], rank = 1)
+                            PodiumPlace(
+                                family = topThree[0],
+                                rank = 1,
+                                onClick = onFamilyClick?.let { click ->
+                                    { click(topThree[0]) }
+                                },
+                            )
                         }
                         if (topThree.size > 2) {
-                            PodiumPlace(family = topThree[2], rank = 3)
+                            PodiumPlace(
+                                family = topThree[2],
+                                rank = 3,
+                                onClick = onFamilyClick?.let { click ->
+                                    { click(topThree[2]) }
+                                },
+                            )
                         }
                     }
                 }
@@ -185,7 +198,11 @@ fun TopFamiliesScreen(
 
                 // ---- The rest of the list: ranks 4+ ----
                 itemsIndexed(rest, key = { _, family -> family.name }) { index, family ->
-                    FamilyRankRow(rank = index + 4, family = family)
+                    FamilyRankRow(
+                        rank = index + 4,
+                        family = family,
+                        onClick = onFamilyClick?.let { click -> { click(family) } },
+                    )
                 }
             }
         }
@@ -193,11 +210,19 @@ fun TopFamiliesScreen(
 }
 
 @Composable
-private fun PodiumPlace(family: FamilyRankItem, rank: Int) {
+fun PodiumPlace(family: FamilyRankItem, rank: Int, onClick: (() -> Unit)? = null) {
     val color = podiumColor(rank)
     val tileSize = if (rank == 1) 64.dp else 52.dp
     Column(
-        modifier = Modifier.width(96.dp),
+        modifier = Modifier
+            .width(96.dp)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable { onClick() }
+                } else {
+                    Modifier
+                },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -254,12 +279,19 @@ private fun PodiumPlace(family: FamilyRankItem, rank: Int) {
 }
 
 @Composable
-private fun FamilyRankRow(rank: Int, family: FamilyRankItem) {
+fun FamilyRankRow(rank: Int, family: FamilyRankItem, onClick: (() -> Unit)? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(VybeDColors.PurpleCard)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable { onClick() }
+                } else {
+                    Modifier
+                },
+            )
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
