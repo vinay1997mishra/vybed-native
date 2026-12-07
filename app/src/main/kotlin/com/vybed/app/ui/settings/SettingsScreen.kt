@@ -25,6 +25,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,10 +54,10 @@ import kotlinx.coroutines.launch
  *   anywhere (no FCM / no server yet).
  * - Privacy / FLAG_SECURE toggle — local state only; it does NOT set
  *   FLAG_SECURE on any window yet (Phase 2).
- * - Language row — shows the current language from the local profile.
- *   AppState stores the language in prefs but exposes no language flow
- *   yet, so this shows the local placeholder "English" until the
- *   contract exposes it; tap = notice, the picker comes in Phase 2.
+ * - Language row — opens [LanguageSettingsScreen] (Phase 8): the
+ *   Flutter 8-language list, saved locally via [AppState.language].
+ * - Terms & Privacy row — opens [TermsPrivacyScreen] (Phase 8, local
+ *   summary; the full text ships with the server-backed app).
  * - Clear cache row — local only, tap = notice "Cache cleared (local)".
  * - About row — app name "VybeD", version local "1.0.0".
  * - Sign out button — real: calls [AppState.signOut()] (contract).
@@ -65,6 +66,21 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val currentLanguage by appState.language.collectAsState()
+
+    // Phase 8: local sub-screens (MeScreen pattern) — "language" /
+    // "terms" / null (Settings itself). Back sets it to null.
+    var openScreen by remember { mutableStateOf<String?>(null) }
+    when (openScreen) {
+        "language" -> {
+            LanguageSettingsScreen(appState, navGuard) { openScreen = null }
+            return
+        }
+        "terms" -> {
+            TermsPrivacyScreen(navGuard) { openScreen = null }
+            return
+        }
+    }
 
     // Local-only toggle state — never leaves the phone.
     var notificationsEnabled by remember { mutableStateOf(true) }
@@ -119,16 +135,21 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                 onCheckedChange = { privacySecureEnabled = it },
             )
 
-            // ---- Language row (local placeholder — no language flow yet) ----
+            // ---- Language row (Phase 8: real picker, real value) ----
             SettingsRow(
                 title = "Language",
-                // LOCAL PLACEHOLDER — backend later: AppState stores the
-                // language in local prefs but exposes no flow for it yet.
-                value = LANGUAGE_PLACEHOLDER,
+                value = currentLanguage,
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("Language settings come in Phase 2.")
-                    }
+                    navGuard.tryNavigate { openScreen = "language" }
+                },
+            )
+
+            // ---- Terms & Privacy row (Phase 8: local summary screen) ----
+            SettingsRow(
+                title = "Terms & Privacy",
+                value = "Local summary",
+                onClick = {
+                    navGuard.tryNavigate { openScreen = "terms" }
                 },
             )
 
@@ -180,9 +201,6 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
         }
     }
 }
-
-/** Local placeholder language — AppState exposes no language flow yet. */
-private const val LANGUAGE_PLACEHOLDER: String = "English"
 
 /** Local app version — no build-version API wired yet. */
 private const val APP_VERSION_LOCAL: String = "1.0.0"
