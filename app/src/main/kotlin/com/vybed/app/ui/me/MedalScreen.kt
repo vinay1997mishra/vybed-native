@@ -36,11 +36,14 @@ import com.vybed.app.ui.theme.VybeDColors
  * Medal of Honor — LOCAL ONLY (Phase 4, page 4 of 4).
  *
  * Dart parity (`medal_gallery_screen.dart`): VIP medals 1-18 + rocket
- * medals 1-12, with the Flutter tier names.
+ * medals 1-18, with the Flutter tier names.
  * - VIP medal N is owned when AppState.vipLevel >= N; otherwise locked.
  * - Rocket medal N is owned when the local ID level >= N; otherwise locked.
  * - Tap any medal for its detail (name, tier, owned/locked, how to earn).
  * No backend.
+ *
+ * Phase 7 fix: rocket medals were 1-12 — Flutter has rocket medals
+ * 1-18 (`rocket-medal-lvNN.png`, lv01-lv18), so this now lists 1-18.
  */
 @Composable
 fun MedalScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
@@ -93,7 +96,7 @@ fun MedalScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             Spacer(modifier = Modifier.height(8.dp))
             MeLocalNote("Owned when your ID level reaches the medal level (local ID level LV.2).")
             Spacer(modifier = Modifier.height(8.dp))
-            for (level in 1..12) {
+            for (level in 1..VipData.MAX_LEVEL) {
                 val owned = MeLocalStore.DEFAULT_ID_LEVEL >= level
                 MedalRow(
                     title = "Rocket $level — ${VipData.rocketTier(level)}",
