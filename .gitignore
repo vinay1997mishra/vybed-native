@@ -21,3 +21,5 @@ flutter-original/
 .idea/
 *.iml
 .DS_Store
+parked-backend/
+PHASE1-REPORT.md

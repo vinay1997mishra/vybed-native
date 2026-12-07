@@ -1,0 +1,435 @@
+package com.vybed.app.ui.me
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vybed.app.data.state.AppState
+import com.vybed.app.ui.navigation.NavGuard
+import com.vybed.app.ui.theme.VybeDColors
+import kotlinx.coroutines.launch
+
+/**
+ * Me tab — profile page, bottom-nav tab 5 (Party -> Discover -> Family
+ * -> Message -> Me). Spec per Mr. Wrong, 2026-12-07 18:37 IST:
+ *
+ * (a) Profile at the top: avatar (initial inside a gold-ringed circle),
+ *     display name + flag, UID.
+ * (b) Stats row: Follow, Fans, Charm — LOCAL placeholder counts (no
+ *     stats API in the Phase 1 data contract yet).
+ * (c) Wallet banner: treasure-chest icon, "Recharge Gift Pack" + "Wallet"
+ *     text, coins/diamonds live from [AppState], refresh button.
+ * (d) VIP card: "VIP Not obtained" while vipLevel is 0 (else "VIP N");
+ *     User level card: "LV.2" (local placeholder level).
+ * (e) Menu list, in this exact order: "Invite new users to earn coins",
+ *     "Medal of Honor", "Customization Center", "Shop", "Family",
+ *     "CP Nest", "Reward Records", "Feedback" — each tap shows a notice
+ *     (details in Phase 2 / Family in Phase 7).
+ * - Sign out stays at the bottom: calls `AppState.signOut()` (contract).
+ *
+ * TODO: flag is a local placeholder — [AppState] stores the country only
+ * in prefs and exposes no country/flag flow yet; wire the real flag once
+ * it does. Follow/Fans/Charm counts and the LV.2 level are local
+ * placeholders until the profile/stats API lands (Phase 2).
+ */
+@Composable
+fun MeScreen(appState: AppState, navGuard: NavGuard) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    val displayName by appState.displayName.collectAsState()
+    val userId by appState.userId.collectAsState()
+    val coins by appState.coins.collectAsState()
+    val diamonds by appState.diamonds.collectAsState()
+    val vipLevel by appState.vipLevel.collectAsState()
+
+    fun notice(text: String) {
+        scope.launch { snackbarHostState.showSnackbar(text) }
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { appState.refreshWallet() }
+    }
+
+    Scaffold(
+        containerColor = Color.Transparent,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Text(
+                text = "Me",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Black,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // ---- (a) Profile header: avatar in a gold frame, name + flag, UID ----
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(VybeDColors.PurpleMid)
+                        .border(2.dp, VybeDColors.Gold, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = displayName?.firstOrNull()?.uppercase() ?: "?",
+                        color = VybeDColors.Gold,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = displayName ?: "",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        // Local placeholder flag (TODO: real flag from AppState country).
+                        Text(
+                            text = "🇮🇳",
+                            fontSize = 16.sp,
+                        )
+                    }
+                    Text(
+                        text = "ID ${userId ?: ""}",
+                        color = VybeDColors.Muted,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // ---- (b) Stats row: Follow / Fans / Charm (local placeholders) ----
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(VybeDColors.PurpleMid)
+                    .padding(vertical = 12.dp),
+            ) {
+                StatCell(label = "Follow", count = FOLLOW_PLACEHOLDER, modifier = Modifier.weight(1f))
+                StatCell(label = "Fans", count = FANS_PLACEHOLDER, modifier = Modifier.weight(1f))
+                StatCell(label = "Charm", count = CHARM_PLACEHOLDER, modifier = Modifier.weight(1f))
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // ---- (c) Wallet banner: treasure chest, Recharge Gift Pack + Wallet ----
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(VybeDColors.PurpleMid)
+                    .clickable {
+                        navGuard.tryNavigate {
+                            notice("Wallet detail comes in Phase 2.")
+                        }
+                    }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CardGiftcard,
+                    contentDescription = "Treasure chest",
+                    tint = VybeDColors.Gold,
+                    modifier = Modifier.size(36.dp),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Recharge Gift Pack",
+                        color = VybeDColors.Gold,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    )
+                    Text(
+                        "Wallet",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "🪙 ${formatBalance(coins)} coins",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                    )
+                    Text(
+                        "💎 ${formatBalance(diamonds)} diamonds",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                    )
+                }
+                IconButton(onClick = {
+                    scope.launch { runCatching { appState.refreshWallet() } }
+                }) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Refresh wallet",
+                        tint = VybeDColors.Gold,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // ---- (d) VIP card + User level card ----
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VybeDColors.PurpleMid)
+                        .clickable {
+                            navGuard.tryNavigate {
+                                notice("VIP home comes in Phase 7.")
+                            }
+                        }
+                        .padding(16.dp),
+                ) {
+                    Column {
+                        Text(
+                            "VIP",
+                            color = VybeDColors.Gold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (vipLevel > 0) "VIP $vipLevel" else "VIP Not obtained",
+                            color = if (vipLevel > 0) VybeDColors.Gold else Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VybeDColors.PurpleMid)
+                        .clickable {
+                            navGuard.tryNavigate {
+                                notice("ID level comes in Phase 2.")
+                            }
+                        }
+                        .padding(16.dp),
+                ) {
+                    Column {
+                        Text(
+                            "User level",
+                            color = VybeDColors.Gold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = USER_LEVEL_PLACEHOLDER,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // ---- (e) Menu list, in the spec order ----
+            SectionRow(
+                title = "Invite new users to earn coins",
+                subtitle = "Invite friends and earn",
+                onClick = {
+                    navGuard.tryNavigate {
+                        notice("Invite & Share comes in Phase 2.")
+                    }
+                },
+            )
+            SectionRow(
+                title = "Medal of Honor",
+                subtitle = "Your medals and honors",
+                onClick = {
+                    navGuard.tryNavigate {
+                        notice("Medal of Honor comes in Phase 2.")
+                    }
+                },
+            )
+            SectionRow(
+                title = "Customization Center",
+                subtitle = "Frames, bubbles and effects",
+                onClick = {
+                    navGuard.tryNavigate {
+                        notice("Customization Center comes in Phase 2.")
+                    }
+                },
+            )
+            SectionRow(
+                title = "Shop",
+                subtitle = "Gifts, frames and more",
+                onClick = {
+                    navGuard.tryNavigate {
+                        notice("Shop comes in Phase 2.")
+                    }
+                },
+            )
+            SectionRow(
+                title = "Family",
+                subtitle = "Your family",
+                onClick = {
+                    navGuard.tryNavigate {
+                        notice("Family comes in Phase 7.")
+                    }
+                },
+            )
+            SectionRow(
+                title = "CP Nest",
+                subtitle = "Your CP partner",
+                onClick = {
+                    navGuard.tryNavigate {
+                        notice("CP Nest comes in Phase 2.")
+                    }
+                },
+            )
+            SectionRow(
+                title = "Reward Records",
+                subtitle = "Your rewards history",
+                onClick = {
+                    navGuard.tryNavigate {
+                        notice("Reward Records come in Phase 2.")
+                    }
+                },
+            )
+            SectionRow(
+                title = "Feedback",
+                subtitle = "Tell us what you think",
+                onClick = {
+                    navGuard.tryNavigate {
+                        notice("Feedback comes in Phase 2.")
+                    }
+                },
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            // ---- Sign out (real — AppState.signOut is in the contract) ----
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(VybeDColors.Danger.copy(alpha = 0.14f))
+                    .clickable {
+                        navGuard.tryNavigate { appState.signOut() }
+                    }
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "Sign out",
+                    color = VybeDColors.Danger,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+/** Local placeholder stats — no stats API in the Phase 1 data contract. */
+private const val FOLLOW_PLACEHOLDER: Long = 0L
+private const val FANS_PLACEHOLDER: Long = 0L
+private const val CHARM_PLACEHOLDER: Long = 0L
+
+/** Local placeholder user level (spec: "LV.2"). */
+private const val USER_LEVEL_PLACEHOLDER: String = "LV.2"
+
+@Composable
+private fun StatCell(label: String, count: Long, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = formatBalance(count),
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = label,
+            color = VybeDColors.Muted,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun SectionRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = VybeDColors.Muted, fontSize = 12.sp)
+        }
+        Icon(
+            imageVector = Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = VybeDColors.Muted,
+        )
+    }
+}
+
+/** Dart parity: large balances print as plain integers (no K/M shortening). */
+private fun formatBalance(value: Long): String = "%,d".format(value)
