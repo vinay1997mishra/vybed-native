@@ -78,6 +78,10 @@ enum class RoomTool(val label: String) {
     VIP_ONLY_ROOM("VIP-only Room"),
     CHAT_CLEAR("Chat clear"),
     MESSAGES("Messages"),
+    // Room Owner Panel (Mr. Wrong, 2026-12-08): delete + ban live ONLY
+    // here, owner-only — a non-owner never sees this tile (filtered
+    // out below when `viewModel.isRoomOwner` is false).
+    OWNER_PANEL("Owner panel"),
 }
 
 /**
@@ -113,6 +117,9 @@ fun RoomToolsPanel(
         RoomTool.VIP_ONLY_ROOM -> Icons.Default.Shield
         RoomTool.CHAT_CLEAR -> Icons.Default.DeleteSweep
         RoomTool.MESSAGES -> Icons.Default.MarkChatUnread
+        // Never rendered (the tile shows a crown, like Red Pocket's
+        // envelope) — the branch only keeps the `when` exhaustive.
+        RoomTool.OWNER_PANEL -> Icons.Default.Shield
     }
 
     fun subtextFor(tool: RoomTool): String? = when (tool) {
@@ -144,7 +151,8 @@ fun RoomToolsPanel(
                 .fillMaxWidth()
                 .height(360.dp),
         ) {
-            items(RoomTool.entries) { tool ->
+            // Owner panel tile is owner-only: a non-owner never sees it.
+            items(RoomTool.entries.filter { it != RoomTool.OWNER_PANEL || viewModel.isRoomOwner }) { tool ->
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
@@ -173,6 +181,8 @@ fun RoomToolsPanel(
                             )
                         } else if (tool == RoomTool.RED_POCKET) {
                             Text(text = "\uD83E\uDDE7", fontSize = 22.sp)
+                        } else if (tool == RoomTool.OWNER_PANEL) {
+                            Text(text = "\uD83D\uDC51", fontSize = 22.sp)
                         } else {
                             Icon(
                                 imageVector = iconFor(tool),

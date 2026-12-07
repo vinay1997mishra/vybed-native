@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
 private enum class RoomSheet {
     NONE, GIFT, EMOJI, BGM, TOOLS, SETTINGS, ADMIN, ROCKET,
     LUCKY_NUMBER, LUCKY_POUCH, SEAT, BLOCK_EFFECTS, REPORT, MESSAGES,
-    PUBLIC_SCREEN,
+    PUBLIC_SCREEN, OWNER_PANEL,
 }
 
 /**
@@ -212,10 +212,14 @@ fun RoomScreen(
             index in uiState.lockedSeats -> notice("That seat is locked.")
             isSeated -> notice("You are already seated — tap your seat to stand up.")
             else -> {
-                viewModel.sitDown()
-                // Phase 8: I ride in on my vehicle (equipped one, else
-                // my VIP-level vehicle). Blocked effects never show.
-                viewModel.showEntryEffect(viewModel.myDisplayName, myVehicleEmoji())
+                // A banned user cannot sit back down (owner panel ban).
+                if (!viewModel.sitDown()) {
+                    notice("You are banned from this room.")
+                } else {
+                    // Phase 8: I ride in on my vehicle (equipped one, else
+                    // my VIP-level vehicle). Blocked effects never show.
+                    viewModel.showEntryEffect(viewModel.myDisplayName, myVehicleEmoji())
+                }
             }
         }
     }
@@ -259,6 +263,9 @@ fun RoomScreen(
                 closeSheet()
             }
             RoomTool.MESSAGES -> sheet = RoomSheet.MESSAGES
+            // Room Owner Panel — the tile itself is owner-only (filtered
+            // in RoomToolsPanel); the panel re-checks ownership too.
+            RoomTool.OWNER_PANEL -> sheet = RoomSheet.OWNER_PANEL
         }
     }
 
@@ -534,6 +541,17 @@ fun RoomScreen(
                         RoomSheet.SETTINGS -> RoomSettingsSheet(
                             viewModel = viewModel,
                             initialSection = settingsSection,
+                            onClose = ::closeSheet,
+                        )
+                        RoomSheet.OWNER_PANEL -> RoomOwnerPanel(
+                            viewModel = viewModel,
+                            userName = ::seatName,
+                            onRoomDeleted = {
+                                closeSheet()
+                                notice("Room deleted (local only).")
+                                onClose()
+                            },
+                            onNotice = ::notice,
                             onClose = ::closeSheet,
                         )
                         RoomSheet.ADMIN -> {
