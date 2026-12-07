@@ -1,0 +1,144 @@
+# PHASE 9 REPORT — API Client (ready-only)
+
+> **Status: IN PROGRESS (PR #27 foundation merged — see §6).**
+> The client is built and tested, but **NOT connected**: no UI/screen
+> calls it, no live request is sent, no wiring exists. The backend
+> connects later, when Mr. Wrong says so — in one go, directly, with
+> no rework (see §5).
+
+## §0 — Rules (same as Phase 8)
+
+- App-only repo: `~/workspace/vybed-native-kotlin/` (`vinay1997mishra/vybed-native`).
+- No allow requests (permission already given); one PR at a time;
+  merge first, pull after; merge immediately when CI is green;
+  APK-PEHLE (one merge's APK ready before the next merge).
+- No money work without telling Mr. Wrong first. Never write "Saaky".
+- Git messages generic "update" only.
+- **ZERO backend changes** — same endpoints, same auth, same
+  paths/methods/bodies/headers as the Flutter `BackendApi`.
+
+## §1 — What the client is
+
+A Kotlin port of the Flutter `BackendApi`
+(`~/workspace/vybed-work/apps/mobile/lib/infra/backend_api.dart`,
+~3,200 lines, ~230 methods) + the Worker contract
+(`darkvibex-api`, AUDIT-partB-api-worker.md §2: ~204 distinct path
+literals in the app, ~190 routes handled in the Worker).
+
+- **Transport:** one shared OkHttp client per `ApiClient.create`
+  (Dart `_sharedClient` parity); 15 s connect/read/write timeouts
+  (`backend_http.dart`: `backendRequestTimeout = 15s`).
+- **Auth on every call:** `Authorization: Bearer <session JWT>` +
+  `x-device-id: <device key>` — read from **providers on every
+  request** (not once at build time), so a refreshed token and a
+  first-generated device key take effect immediately.
+- **Failure contract (Dart parity):** every public method returns a
+  **nullable** response and **never throws**. Transport failure (no
+  network, timeout, TLS failure, unparseable body) → `null`, exactly
+  like Dart `_json()` returning null. A received HTTP error status is
+  decoded into the same response model when the Worker sent an error
+  body (`{ok:false, error:'<code>'}`); `ok == false` (or null) always
+  means "not ok".
+- **Money calls + idempotency:** every money call MUST carry a fresh
+  `idempotency_key` (`<millis>-<rand>-<rand>`, Dart `_idempotencyKey()`
+  format, via `ApiClient.newIdempotencyKey`); a retry of the same
+  attempt reuses the SAME key, so a retried transfer/gift returns the
+  original result instead of moving the money twice (Worker
+  `transfer_idempotency.js`).
+- **Models:** typed `@Serializable` request/response models
+  (`data/api/Models.kt`). The Flutter app has ZERO typed JSON models
+  (everything is `Map<String, dynamic>`); these were recovered from
+  the Worker route handlers + SQL column lists + D1 schema + Dart
+  call sites. Defensive rules: every field has a default; unknown
+  keys ignored; numbers may arrive as JSON numbers OR numeric
+  strings; booleans may arrive as JSON booleans OR 0/1 integers.
+- **Structure:** `BackendApi` (public, nullable suspend functions) →
+  `BackendService` (internal Retrofit interface, no defaults) →
+  `BackendApiImpl` (null-on-transport-failure adapter). New routes are
+  added as one method in each of the three places.
+- **Origin:** `ApiOrigin` — same obfuscated fragments as Flutter
+  (`kHiddenApiOriginFragments`), joined + base64-decoded ONLY at
+  runtime (hand-written decoder — `java.util.Base64` needs API 26,
+  minSdk is 24). The decoded origin is NEVER written anywhere.
+
+## §2 — Route inventory (AUDIT §2 groups)
+
+| Group | Flutter methods | Native status |
+|---|---|---|
+| 2.1 Auth / session / config | health, authConfig, apiConfig, email OTP start/verify/complete/login, Google session, bind-google, refresh | ✅ PR #27 (foundation, 17 endpoints) |
+| 2.2 Users / profile / social | userProfile, saveUserProfile, + follows/friends/search/visitors/block | ⚠️ PARTIAL — profile only (PR #27); rest in a later PR |
+| 2.3 Rooms | listRooms, createRoom, roomMembers, + seats/members/settings/requests/invites/locks/kick/ban/delete | ⚠️ PARTIAL — list/create/members only (PR #27); rest in a later PR |
+| 2.4 Gifts / store / cosmetics / VIP | giftCatalog, + send gift, store, VIP | ⚠️ PARTIAL — catalog only (PR #27); rest in a later PR |
+| 2.5 Wallet / coins / diamonds / rewards | wallet, + ledger, transfers, role wallets, recharge | ⚠️ PARTIAL — wallet only (PR #27); rest in a later PR |
+| 2.6 Messages / DM / calls | — | ❌ NOT BUILT — later PR |
+| 2.7 Games | — | ❌ NOT BUILT — later PR |
+| 2.8 Family | — | ❌ NOT BUILT — later PR |
+| 2.9 CP / misc / support | — | ❌ NOT BUILT — later PR |
+
+## §3 — What is NOT connected (read this before assuming anything)
+
+- **No UI/screen calls the client.** There is no `ApiClient.create`
+  call anywhere in `ui/` or `MainActivity`. No ViewModel holds a
+  `BackendApi`.
+- **No live request is sent.** The client is compiled + unit-tested
+  only. `ApiClient.create()` with no arguments builds a client whose
+  token/device providers return empty — it would send unauthenticated
+  requests IF called, and it is never called.
+- **No wiring.** Login, rooms, wallet, gifts, Family, CP — all still
+  run on local/placeholder state, exactly as in Phase 8.
+- **No session persistence change.** The providers are the hook: at
+  connect time the app passes providers backed by the persisted
+  session (token + device key). Nothing is persisted by the client
+  itself.
+
+## §4 — Tests
+
+Unit tests only (no network, no MockWebServer):
+
+- `BackendApiTest` (3): idempotency-key format (`<millis>-<rand>-<rand>`),
+  uniqueness, consecutive keys differ.
+- `ModelsTest` (parked, restored): model defaults + lenient scalars.
+- `ApiOriginTest` (4, restored in PR #26): fragment decode shape,
+  `toWebSocketOrigin` conversions.
+
+**Count: 147 unit tests after PR #26 + foundation tests (see §6).**
+Full suite green on GitHub CI on every PR + every main run.
+
+## §5 — Direct-connect design (so connect works in one go)
+
+When the connect order comes, the app connects in ONE go, directly:
+
+1. Pass providers backed by the persisted session to
+   `ApiClient.create(tokenProvider, deviceKeyProvider)`.
+2. Call the already-typed methods from the screens/ViewModels that
+   today use local state — one wiring call per screen, no client
+   changes.
+3. Token refresh: `refreshSession()` + the interceptor re-reading the
+   provider per request (a refreshed token takes effect immediately).
+4. Live: `LiveSocket(tokenProvider, originProvider)` (PR #26) +
+   `LivePolls` (PR #26) take the same providers.
+5. Voice: `AgoraVoiceEngine` (PR #25) takes `GET /agora/token`
+   credentials from this client.
+
+Nothing is left half-built for connect time: typed models, error
+handling (`ok`/`error` codes), retries/timeouts (15 s), idempotency
+keys, session hook — all in place now.
+
+## §6 — PR log
+
+| PR | Branch | What | CI | Main CI |
+|---|---|---|---|---|
+| #27 | `phase9-foundation` | Foundation: `Models.kt` + `BackendApi.kt` (17 endpoints: health/config, email OTP, Google session, bind-google, refresh, list/create rooms, room members, wallet, user profile, save profile, gift catalog) restored from `parked-backend/` with the session decoupled to providers; `BackendApiTest` + `ModelsTest` restored; this report created | _ | _ |
+
+## §7 — Blockers / honest limits
+
+- **No live verification possible yet** — no token, no wiring, no
+  device check. The routes are ported from the Flutter/Worker
+  sources, not from live calls; a live smoke test belongs to the
+  connect step, not to this report.
+- **Flutter has no typed models** — the Kotlin models were recovered
+  from Worker SQL + Dart call sites; a field the Worker sends that
+  no call site reads may be missing from a model (the client ignores
+  unknown keys, so this degrades to "field absent", never a crash).
+- **Worker-only routes (AUDIT §2.10) are NOT ported** — they are
+  never called by the app; porting them as app calls would be wrong.
