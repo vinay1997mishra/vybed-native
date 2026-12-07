@@ -73,6 +73,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.h5.H5Pages
+import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
@@ -95,8 +97,8 @@ import kotlinx.coroutines.launch
  *   `PartyViewModel.createRoomLocal` — no server yet (APP-ONLY rewire).
  *   The room appears at the top of the list until the app restarts.
  *
- * Room tap opens the room in Phase 3 (room screen not built yet); until
- * then it says so instead of silently doing nothing.
+ * Room tap opens the room screen (Phase 2 part A — local UI only, no
+ * voice/gifts/BGM yet; those come in Phase 3/4).
  *
  * Inner top-tabs (Dart `_topTabs`, labels Mine | Party | Events, same
  * order) sit above the content; switching them is a plain state switch,
@@ -108,7 +110,8 @@ import kotlinx.coroutines.launch
  *   data), never invented rooms; follow/unfollow is a local toggle.
  * - Party: the existing room list (banner, pills, grid) — unchanged.
  * - Events: local placeholder event cards (Weekly CP, VIP Celebration,
- *   Family Party, Royal Events); tap shows a notice, details Phase 7.
+ *   Family Party, Royal Events); tap opens the H5 placeholder page
+ *   (Phase 2 part D — local only, real pages come with the backend).
  *
  * TODOs in this file (visible, not hidden):
  * - Room avatar images: no avatar source in the local-only build — cards
@@ -124,6 +127,7 @@ fun PartyScreen(
     navGuard: NavGuard,
     vipLevel: Int,
     onSelectTab: (Int) -> Unit,
+    onOpenRoom: (RoomItem) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -132,9 +136,24 @@ fun PartyScreen(
     // Plain state switch — NOT NavGuard (inner tabs, not pages).
     var topTab by remember { mutableStateOf(1) }
     var showCreateRoom by remember { mutableStateOf(false) }
+    // Phase 2 part D: open H5 page key (null = Party itself). Set via
+    // the Events tab; H5Screen replaces the content, back clears it.
+    var openH5Key by remember { mutableStateOf<String?>(null) }
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
+    }
+
+    // H5 sub-screen open — Party content is replaced, back returns here.
+    val h5Key = openH5Key
+    if (h5Key != null) {
+        H5Screen(
+            title = H5Pages.titleFor(h5Key),
+            url = H5Pages.urlFor(h5Key),
+            navGuard = navGuard,
+            onBack = { openH5Key = null },
+        )
+        return
     }
 
     fun openCreateRoom() {
@@ -188,11 +207,13 @@ fun PartyScreen(
                         onOpenCreateRoom = ::openCreateRoom,
                         onOpenPartyTab = { topTab = 1 },
                         onNotice = ::notice,
+                        onOpenRoom = onOpenRoom,
                     )
                     2 -> EventsTab(
                         isRefreshing = uiState.isRefreshing,
                         onRefresh = { viewModel.refresh() },
-                        onNotice = ::notice,
+                        navGuard = navGuard,
+                        onOpenH5 = { key -> openH5Key = key },
                     )
                     else -> PartyTabContent(
                         uiState = uiState,
@@ -200,6 +221,7 @@ fun PartyScreen(
                         navGuard = navGuard,
                         onSelectTab = onSelectTab,
                         onNotice = ::notice,
+                        onOpenRoom = onOpenRoom,
                     )
                 }
             }
@@ -282,6 +304,7 @@ private fun PartyTabContent(
     navGuard: NavGuard,
     onSelectTab: (Int) -> Unit,
     onNotice: (String) -> Unit,
+    onOpenRoom: (RoomItem) -> Unit,
 ) {
     var popular by remember { mutableStateOf(true) }
 
@@ -363,12 +386,10 @@ private fun PartyTabContent(
                     items(rooms, key = { it.id }) { room ->
                         RoomCard(
                             room = room,
-                            onTap = {
-                                navGuard.tryNavigate {
-                                    // TODO Phase 3: open the room screen.
-                                    onNotice("Room opens in Phase 3.")
-                                }
-                            },
+                            // Opens the room screen (Phase 2 part A, local
+                            // UI). NavGuard lives in HomeShell's onOpenRoom
+                            // — no nested guard here.
+                            onTap = { onOpenRoom(room) },
                         )
                     }
                 }
@@ -399,14 +420,8 @@ private fun MineTab(
     onOpenCreateRoom: () -> Unit,
     onOpenPartyTab: () -> Unit,
     onNotice: (String) -> Unit,
+    onOpenRoom: (RoomItem) -> Unit,
 ) {
-    fun openRoomNotice() {
-        navGuard.tryNavigate {
-            // TODO Phase 3: open the room screen.
-            onNotice("Room opens in Phase 3.")
-        }
-    }
-
     PullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
         onRefresh = { viewModel.refresh() },
@@ -436,7 +451,7 @@ private fun MineTab(
                 }
             } else {
                 // My room card: 190px wide (Mr. Wrong, 2026-12-07) — tap
-                // opens the room (Phase 3; notice until then).
+                // opens the room screen (Phase 2 part A, local UI).
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -446,7 +461,7 @@ private fun MineTab(
                                 modifier = Modifier.width(190.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                RoomCard(room = room, onTap = ::openRoomNotice)
+                                RoomCard(room = room, onTap = { onOpenRoom(room) })
                             }
                         }
                     }
@@ -516,7 +531,7 @@ private fun MineTab(
                                     fontWeight = FontWeight.Black,
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
-                                RoomCard(room = room, onTap = ::openRoomNotice)
+                                RoomCard(room = room, onTap = { onOpenRoom(room) })
                                 Spacer(modifier = Modifier.height(6.dp))
                                 OutlinedButton(
                                     onClick = { viewModel.toggleFollow(room.id) },
@@ -577,7 +592,7 @@ private fun MineTab(
                                 modifier = Modifier.width(190.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                RoomCard(room = room, onTap = ::openRoomNotice)
+                                RoomCard(room = room, onTap = { onOpenRoom(room) })
                                 Spacer(modifier = Modifier.height(6.dp))
                                 OutlinedButton(
                                     onClick = { viewModel.toggleFollow(room.id) },
@@ -658,14 +673,16 @@ private fun CreateMyRoomCard(onCreateRoom: () -> Unit) {
 
 // ----------------------------------------------------------------------
 // Events tab (Dart `_buildEventsPage`): Royal Events header + event
-// cards. LOCAL PLACEHOLDER data only — tap shows a notice; the real
-// event pages (CP ranking, VIP, Family, Royal) come in Phase 7.
+// cards. LOCAL PLACEHOLDER data only — tap opens the H5 placeholder
+// page (Phase 2 part D); the real event pages come with the backend.
 // ----------------------------------------------------------------------
 
 private data class EventItem(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
+    /** H5Pages key opened on tap. */
+    val h5Key: String,
 )
 
 private val Events: List<EventItem> = listOf(
@@ -673,21 +690,25 @@ private val Events: List<EventItem> = listOf(
         title = "Weekly CP",
         subtitle = "Couple ranking, intimacy and heartbeat activities",
         icon = Icons.Default.Favorite,
+        h5Key = "weekly-cp",
     ),
     EventItem(
         title = "VIP Celebration",
         subtitle = "VIP privileges, entry status and royal rewards",
         icon = Icons.Default.WorkspacePremium,
+        h5Key = "vip",
     ),
     EventItem(
         title = "Family Party",
         subtitle = "Family sign-in, contribution and group activities",
         icon = Icons.Default.Groups,
+        h5Key = "family-home",
     ),
     EventItem(
         title = "Royal Events",
         subtitle = "Royal rankings, rewards and celebrations",
         icon = Icons.Default.EmojiEvents,
+        h5Key = "royal-events",
     ),
 )
 
@@ -696,7 +717,8 @@ private val Events: List<EventItem> = listOf(
 private fun EventsTab(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
-    onNotice: (String) -> Unit,
+    navGuard: NavGuard,
+    onOpenH5: (String) -> Unit,
 ) {
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -748,8 +770,9 @@ private fun EventsTab(
                         .clip(RoundedCornerShape(14.dp))
                         .background(VybeDColors.PurpleCard)
                         .clickable {
-                            // TODO Phase 7: event detail pages.
-                            onNotice("${event.title} details come in Phase 7.")
+                            // Phase 2 part D: opens the H5 placeholder
+                            // page (local only). NavGuard: one tap = one page.
+                            navGuard.tryNavigate { onOpenH5(event.h5Key) }
                         }
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
