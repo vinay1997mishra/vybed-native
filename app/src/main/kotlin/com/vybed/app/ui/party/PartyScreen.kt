@@ -118,8 +118,24 @@ import kotlinx.coroutines.launch
  *   show an initial-letter tile for now; real images come with the
  *   backend (avatarKey -> file URL) when Mr. Wrong says so.
  * - Banner taps (Welcome / Official / rankings) and the Top Rooms /
- *   Top Family pills open their pages in later phases.
+ *   Top Family pills open their real pages since Phase 3 part A
+ *   ([PartySubPage] — WelcomeScreen / OfficialInfoScreen /
+ *   RankingsScreen / TopFamiliesScreen, all local placeholder data).
  */
+
+/**
+ * Party sub-pages (Phase 3 part A) — pages opened from the banner
+ * carousel and the Top Rooms / Top Family pills. Sub-pages of Party,
+ * not bottom tabs: opening one replaces the Party content, back clears
+ * it (same pattern as the H5 sub-screen above).
+ */
+private enum class PartySubPage {
+    WELCOME,
+    OFFICIAL,
+    RANKINGS,
+    TOP_FAMILIES,
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PartyScreen(
@@ -139,6 +155,11 @@ fun PartyScreen(
     // Phase 2 part D: open H5 page key (null = Party itself). Set via
     // the Events tab; H5Screen replaces the content, back clears it.
     var openH5Key by remember { mutableStateOf<String?>(null) }
+    // Phase 3 part A: open Party sub-page (null = Party itself). Set
+    // via the banner carousel / Top Rooms / Top Family pills; the
+    // sub-screen replaces the content, back clears it (same pattern
+    // as the H5 sub-screen above).
+    var openPartyPage by remember { mutableStateOf<PartySubPage?>(null) }
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
@@ -153,6 +174,38 @@ fun PartyScreen(
             navGuard = navGuard,
             onBack = { openH5Key = null },
         )
+        return
+    }
+
+    // Party sub-page open — Party content is replaced, back returns here.
+    val partyPage = openPartyPage
+    if (partyPage != null) {
+        when (partyPage) {
+            PartySubPage.WELCOME -> WelcomeScreen(
+                navGuard = navGuard,
+                onBack = { openPartyPage = null },
+                onEnterParty = { openPartyPage = null },
+            )
+            PartySubPage.OFFICIAL -> OfficialInfoScreen(
+                navGuard = navGuard,
+                onBack = { openPartyPage = null },
+            )
+            PartySubPage.RANKINGS -> RankingsScreen(
+                rooms = uiState.rooms,
+                navGuard = navGuard,
+                onBack = { openPartyPage = null },
+                // Clear the sub-page first so back from the room lands
+                // on Party, not back on the ranking list.
+                onOpenRoom = { room ->
+                    openPartyPage = null
+                    onOpenRoom(room)
+                },
+            )
+            PartySubPage.TOP_FAMILIES -> TopFamiliesScreen(
+                navGuard = navGuard,
+                onBack = { openPartyPage = null },
+            )
+        }
         return
     }
 
@@ -220,7 +273,10 @@ fun PartyScreen(
                         viewModel = viewModel,
                         navGuard = navGuard,
                         onSelectTab = onSelectTab,
-                        onNotice = ::notice,
+                        onOpenWelcome = { openPartyPage = PartySubPage.WELCOME },
+                        onOpenOfficial = { openPartyPage = PartySubPage.OFFICIAL },
+                        onOpenRankings = { openPartyPage = PartySubPage.RANKINGS },
+                        onOpenTopFamilies = { openPartyPage = PartySubPage.TOP_FAMILIES },
                         onOpenRoom = onOpenRoom,
                     )
                 }
@@ -303,7 +359,10 @@ private fun PartyTabContent(
     viewModel: PartyViewModel,
     navGuard: NavGuard,
     onSelectTab: (Int) -> Unit,
-    onNotice: (String) -> Unit,
+    onOpenWelcome: () -> Unit,
+    onOpenOfficial: () -> Unit,
+    onOpenRankings: () -> Unit,
+    onOpenTopFamilies: () -> Unit,
     onOpenRoom: (RoomItem) -> Unit,
 ) {
     var popular by remember { mutableStateOf(true) }
@@ -353,11 +412,17 @@ private fun PartyTabContent(
                         BannerCarousel(
                             navGuard = navGuard,
                             onOpenDiscover = { onSelectTab(1) },
-                            onNotice = onNotice,
+                            onOpenWelcome = onOpenWelcome,
+                            onOpenOfficial = onOpenOfficial,
+                            onOpenRankings = onOpenRankings,
                         )
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        TopFrontPills(onNotice = onNotice)
+                        TopFrontPills(
+                            navGuard = navGuard,
+                            onOpenRankings = onOpenRankings,
+                            onOpenTopFamilies = onOpenTopFamilies,
+                        )
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Row(
@@ -871,7 +936,9 @@ private val Banners: List<BannerItem> = listOf(
 private fun BannerCarousel(
     navGuard: NavGuard,
     onOpenDiscover: () -> Unit,
-    onNotice: (String) -> Unit,
+    onOpenWelcome: () -> Unit,
+    onOpenOfficial: () -> Unit,
+    onOpenRankings: () -> Unit,
 ) {
     val pagerState = rememberPagerState(pageCount = { Banners.size })
     val scope = rememberCoroutineScope()
@@ -896,13 +963,14 @@ private fun BannerCarousel(
                             ),
                         )
                         .clickable {
+                            // Phase 3 part A: every banner opens a real
+                            // page — Welcome / Official / rankings /
+                            // Discover. NavGuard: one tap = one page.
                             navGuard.tryNavigate {
                                 when (page) {
-                                    // TODO Phase 7: Welcome page / Official info /
-                                    // rankings pages.
-                                    0 -> onNotice("Welcome page comes in a later phase.")
-                                    1 -> onNotice("Official info comes in a later phase.")
-                                    2, 3 -> onNotice("Rankings come in a later phase.")
+                                    0 -> onOpenWelcome()
+                                    1 -> onOpenOfficial()
+                                    2, 3 -> onOpenRankings()
                                     4 -> onOpenDiscover()
                                 }
                             }
@@ -972,7 +1040,11 @@ private fun BannerCarousel(
 // ----------------------------------------------------------------------
 
 @Composable
-private fun TopFrontPills(onNotice: (String) -> Unit) {
+private fun TopFrontPills(
+    navGuard: NavGuard,
+    onOpenRankings: () -> Unit,
+    onOpenTopFamilies: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -988,8 +1060,9 @@ private fun TopFrontPills(onNotice: (String) -> Unit) {
                     ),
                 )
                 .clickable {
-                    // TODO Phase 7: rankings (Top Rooms).
-                    onNotice("Top Rooms rankings come in a later phase.")
+                    // Phase 3 part A: opens the Top Rooms ranking page.
+                    // NavGuard: one tap = one page.
+                    navGuard.tryNavigate { onOpenRankings() }
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -1018,8 +1091,9 @@ private fun TopFrontPills(onNotice: (String) -> Unit) {
                     ),
                 )
                 .clickable {
-                    // TODO Phase 7: Top Families page.
-                    onNotice("Top Families come in a later phase.")
+                    // Phase 3 part A: opens the Top Families page.
+                    // NavGuard: one tap = one page.
+                    navGuard.tryNavigate { onOpenTopFamilies() }
                 },
             contentAlignment = Alignment.Center,
         ) {

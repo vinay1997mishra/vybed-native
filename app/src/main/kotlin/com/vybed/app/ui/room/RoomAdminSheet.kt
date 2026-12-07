@@ -1,0 +1,227 @@
+package com.vybed.app.ui.room
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.theme.VybeDColors
+
+/**
+ * Room admin sheet — Phase 3 part B, LOCAL ONLY.
+ *
+ * Opens when another seated user's seat is tapped: a profile popover
+ * with actions. Send gift, View profile (local info), Kick, Ban,
+ * Mute, Make admin — all local state only. Kick removes the guest
+ * from the seats grid locally.
+ */
+@Composable
+fun RoomAdminSheet(
+    userId: String,
+    userName: String,
+    isOwner: Boolean,
+    viewModel: RoomViewModel,
+    onSendGift: () -> Unit,
+    onNotice: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    var showProfile by remember { mutableStateOf(false) }
+    val isMe = userId == viewModel.myUserId
+    val isMuted = userId in uiState.mutedUserIds
+    val isAdmin = userId in uiState.adminUserIds
+    val isBanned = userId in uiState.bannedUserIds
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
+    ) {
+        // ---- Profile header ----
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(VybeDColors.PurpleFallback)
+                    .border(2.dp, VybeDColors.Gold, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = userName.firstOrNull()?.uppercase() ?: "?",
+                    color = Color(0xFFB1A6FF),
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Black,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isOwner) {
+                        Text(text = "\uD83C\uDFE0 ", fontSize = 14.sp)
+                    }
+                    Text(
+                        text = userName,
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+                Text(
+                    text = "UID: $userId",
+                    color = VybeDColors.Muted,
+                    fontSize = 12.sp,
+                )
+                Text(
+                    text = when {
+                        isOwner -> "Room owner"
+                        isAdmin -> "Room admin"
+                        isBanned -> "Banned (local)"
+                        else -> "Guest"
+                    },
+                    color = VybeDColors.Gold,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (showProfile) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(VybeDColors.PurpleCard)
+                    .padding(12.dp),
+            ) {
+                Text(text = "Profile (local)", color = VybeDColors.Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(text = "Name: $userName", color = Color.White, fontSize = 13.sp)
+                Text(text = "UID: $userId", color = Color.White, fontSize = 13.sp)
+                Text(text = "Level: LV.2", color = Color.White, fontSize = 13.sp)
+                Text(text = "Followers: 12  •  Fans: 34", color = Color.White, fontSize = 13.sp)
+                Text(text = "Mic: ${if (isMuted) "muted" else "on"} (local)", color = Color.White, fontSize = 13.sp)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        // ---- Actions ----
+        if (!isMe) {
+            Button(
+                onClick = onSendGift,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VybeDColors.Gold,
+                    contentColor = Color.Black,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Send gift", fontWeight = FontWeight.ExtraBold)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+        OutlinedButton(
+            onClick = { showProfile = !showProfile },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = if (showProfile) "Hide profile" else "View profile",
+                color = VybeDColors.Gold,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        if (!isMe && !isOwner) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        viewModel.kickUser(userId)
+                        onNotice("$userName was removed from their seat (local only).")
+                        onClose()
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Kick", color = VybeDColors.Danger, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        viewModel.banUser(userId)
+                        onNotice("$userName was banned (local only).")
+                        onClose()
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Ban", color = VybeDColors.Danger, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        viewModel.toggleMuteUser(userId)
+                        onNotice(if (isMuted) "$userName unmuted (local only)." else "$userName muted (local only).")
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = if (isMuted) "Unmute" else "Mute",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        viewModel.toggleAdmin(userId)
+                        onNotice(if (isAdmin) "$userName is no longer an admin (local only)." else "$userName is now an admin (local only).")
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = if (isAdmin) "Remove admin" else "Make admin",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = "Done",
+            color = VybeDColors.Muted,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .align(Alignment.End)
+                .clickable { onClose() }
+                .padding(6.dp),
+        )
+    }
+}

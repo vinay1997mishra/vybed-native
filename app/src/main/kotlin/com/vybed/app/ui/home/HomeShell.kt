@@ -1,18 +1,13 @@
 package com.vybed.app.ui.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Mail
@@ -69,11 +64,11 @@ import com.vybed.app.ui.theme.VybeDColors
  * - Wallet refreshes once in the background after login (Dart
  *   `_loadRemoteData`); `AppState.refreshWallet()` is in the contract.
  *
- * NOT reproduced in Phase 1 (noted, not hidden): the Dart Party tab has
- * inner top-tabs Mine / Party / Events — only the Party sub-tab is built
- * here. Mine (owned rooms + recents) and Events ride room ownership in
- * Phase 3. The Dart PageView left-right swipe between tabs is also not
- * reproduced — tabs switch by tap (swipe comes with the room work).
+ * NOT reproduced in Phase 1 (noted, not hidden): the Dart PageView
+ * left-right swipe between tabs is not reproduced — tabs switch by tap
+ * (swipe comes with the room work). The Party tab's inner top-tabs
+ * Mine / Party / Events were built in Phase 1; the minimized-room
+ * bubble was built in Phase 3 (see below).
  */
 @Composable
 fun HomeShell(appState: AppState) {
@@ -83,6 +78,11 @@ fun HomeShell(appState: AppState) {
     // screen replaces the tab content AND the bottom bar; closing returns
     // to the shell. LOCAL ONLY — no backend, room state is in-memory.
     var openRoom by remember { mutableStateOf<RoomItem?>(null) }
+    // Phase 3: the minimized room, if any. Minimizing (RoomScreen header
+    // "—") hides the full room and shows the floating bubble instead;
+    // the room's local state stays alive behind it. Tapping the bubble
+    // resumes the room; the bubble's X leaves it for good.
+    var minimizedRoom by remember { mutableStateOf<RoomItem?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val partyViewModel: PartyViewModel = viewModel(
@@ -172,12 +172,19 @@ fun HomeShell(appState: AppState) {
                 .padding(padding),
         ) {
             // Phase 2 part A: an open room replaces the tab content.
+            // Phase 3: minimizing hides the room and shows the bubble.
             val room = openRoom
             if (room != null) {
                 RoomScreen(
                     room = room,
                     appState = appState,
                     onClose = { navGuard.tryNavigate { openRoom = null } },
+                    onMinimize = {
+                        navGuard.tryNavigate {
+                            minimizedRoom = room
+                            openRoom = null
+                        }
+                    },
                 )
             } else when (selectedTab) {
                 0 -> PartyScreen(
@@ -199,67 +206,25 @@ fun HomeShell(appState: AppState) {
                 4 -> MeScreen(appState = appState, navGuard = navGuard)
             }
 
-            // Minimized-room bubble placeholder (Dart: MinimizedRoomBubble,
-            // shown when a room is minimized). Room is not built until
-            // Phase 3, so there is never a minimized room in Phase 1 —
-            // the stub is wired here and stays hidden behind this flag.
-            // TODO Phase 3: drive visibility from the room state and wire
-            // onResume (re-open room) / onClose (leave room).
-            if (MINIMIZED_ROOM_PLACEHOLDER_VISIBLE) {
-                MinimizedRoomBubblePlaceholder(
+            // Minimized-room bubble (Phase 3, Dart: MinimizedRoomBubble).
+            // Shown while a room is minimized and no room is open; tap
+            // resumes the room, X leaves it for good.
+            val minimized = minimizedRoom
+            if (minimized != null && openRoom == null) {
+                MinimizedRoomBubble(
+                    room = minimized,
+                    onResume = {
+                        navGuard.tryNavigate {
+                            openRoom = minimized
+                            minimizedRoom = null
+                        }
+                    },
+                    onLeave = { minimizedRoom = null },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 16.dp),
+                        .padding(end = 16.dp, bottom = 96.dp),
                 )
             }
-        }
-    }
-}
-
-/** TODO Phase 3 — see the comment at the use site in [HomeShell]. */
-private const val MINIMIZED_ROOM_PLACEHOLDER_VISIBLE: Boolean = false
-
-/**
- * Minimized-room bubble stub (Phase 3). Renders the bubble shape — a
- * round room tile with a close button — but both taps intentionally do
- * nothing yet: there is no room to resume or close in Phase 1.
- */
-@Composable
-private fun MinimizedRoomBubblePlaceholder(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(64.dp)
-            .clip(CircleShape)
-            .background(VybeDColors.PurpleMid)
-            .border(2.dp, VybeDColors.Gold, CircleShape)
-            .clickable {
-                // TODO Phase 3: resume the minimized room.
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Default.Groups,
-            contentDescription = "Minimized room (TODO Phase 3)",
-            tint = VybeDColors.Gold,
-            modifier = Modifier.size(28.dp),
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(VybeDColors.Danger)
-                .clickable {
-                    // TODO Phase 3: close (leave) the minimized room.
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "Close room (TODO Phase 3)",
-                tint = Color.White,
-                modifier = Modifier.size(12.dp),
-            )
         }
     }
 }
