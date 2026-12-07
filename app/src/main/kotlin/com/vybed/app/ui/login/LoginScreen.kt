@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.rememberNavGuard
+import com.vybed.app.ui.settings.TermsPrivacyScreen
 import com.vybed.app.ui.theme.VybeDColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -96,8 +97,8 @@ import kotlinx.coroutines.launch
  * Gaps vs Dart (all marked TODO in code):
  * - Profile SAVE is local now (`AppState.applyLocalProfile`) — no
  *   server call until the backend lands.
- * - Reset password screen (Phase 2) and Terms & Privacy screen (Phase 2):
- *   buttons exist and say so.
+ * - Reset password (Phase 8) and Terms & Privacy (Phase 8): local
+ *   screens now — no server, OTP is any 6 digits, nothing is stored.
  * - Avatar upload comes with the backend: the photo is picked and kept
  *   locally for now. Camera capture needs FileProvider wiring (Phase 2);
  *   Gallery works now.
@@ -148,10 +149,22 @@ fun LoginScreen(
     var showCreateEmail by remember { mutableStateOf(false) }
     var showOtp by remember { mutableStateOf(false) }
     var showPassword by remember { mutableStateOf(false) }
+    var showResetPassword by remember { mutableStateOf(false) }
+    var showTerms by remember { mutableStateOf(false) }
     var showCountrySheet by remember { mutableStateOf(false) }
     var showDobPicker by remember { mutableStateOf(false) }
     var showAvatarSheet by remember { mutableStateOf(false) }
     var createEmailPrefill by remember { mutableStateOf("") }
+
+    // Phase 8: the Terms & Privacy screen replaces the login screen
+    // while open (MeScreen pattern); back returns here.
+    if (showTerms) {
+        TermsPrivacyScreen(navGuard = navGuard) {
+            showTerms = false
+            navGuard.closeOverlay()
+        }
+        return
+    }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
@@ -300,8 +313,7 @@ fun LoginScreen(
                     Spacer(modifier = Modifier.height(18.dp))
                     TextButton(
                         onClick = {
-                            // TODO Phase 2: LegalPolicyScreen.
-                            notice("Terms & Privacy screen comes in Phase 2.")
+                            navGuard.tryOpenOverlay { showTerms = true }
                         },
                         enabled = !busy,
                     ) {
@@ -464,8 +476,7 @@ fun LoginScreen(
             onResetPassword = {
                 showEmailLogin = false
                 navGuard.closeOverlay()
-                // TODO Phase 2: ResetPasswordScreen.
-                notice("Reset password screen comes in Phase 2.")
+                navGuard.tryOpenOverlay { showResetPassword = true }
             },
             onCreateEmail = { email ->
                 showEmailLogin = false
@@ -538,6 +549,25 @@ fun LoginScreen(
                     if (ok) {
                         showPassword = false
                         navGuard.closeOverlay()
+                    }
+                }
+            },
+        )
+    }
+
+    if (showResetPassword) {
+        ResetPasswordDialog(
+            busy = busy,
+            onDismiss = {
+                showResetPassword = false
+                navGuard.closeOverlay()
+            },
+            onReset = { email, otp, newPassword ->
+                viewModel.resetPasswordLocal(email, otp, newPassword) { ok ->
+                    if (ok) {
+                        showResetPassword = false
+                        navGuard.closeOverlay()
+                        notice("Password reset (local only) — signed in.")
                     }
                 }
             },
@@ -964,6 +994,88 @@ private fun CreatePasswordDialog(
         confirmButton = {
             Button(onClick = { onCreate(password) }, enabled = !busy && valid) {
                 Text("Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
+        },
+    )
+}
+
+/**
+ * Reset password — Phase 8 (was a dead "comes in Phase 2" notice).
+ * One dialog, three fields: email + 6-digit OTP + new password
+ * (confirmed). LOCAL PLACEHOLDER — backend later: no OTP is sent,
+ * any 6-digit code is accepted, and no password is stored anywhere.
+ */
+@Composable
+private fun ResetPasswordDialog(
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onReset: (String, String, String) -> Unit,
+) {
+    var email by remember { mutableStateOf("") }
+    var otp by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    val valid = email.contains("@") && otp.length == 6 &&
+        password.length >= 8 && password == confirm
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Reset VybeD Password") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email / Gmail ID") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = otp,
+                    onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) otp = it },
+                    label = { Text("6-digit OTP") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("New Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = confirm,
+                    onValueChange = { confirm = it },
+                    label = { Text("Confirm New Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text("Minimum 8 characters", color = VybeDColors.Muted, fontSize = 11.sp)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onReset(email.trim(), otp.trim(), password) },
+                enabled = !busy && valid,
+            ) {
+                Text("Reset password")
             }
         },
         dismissButton = {

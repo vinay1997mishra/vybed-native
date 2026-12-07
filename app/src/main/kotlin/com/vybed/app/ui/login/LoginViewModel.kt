@@ -307,6 +307,46 @@ class LoginViewModel(
     }
 
     // ------------------------------------------------------------------
+    // Reset password (LOCAL PLACEHOLDER — backend later)
+    // ------------------------------------------------------------------
+
+    /**
+     * Resets the password locally: validates the email, the 6-digit
+     * OTP (any code is accepted locally, same rule as the signup OTP),
+     * and the new password (>= 8 chars, confirmed by the dialog).
+     * On success signs in locally with that email.
+     * LOCAL PLACEHOLDER — backend later: no OTP is sent, no password
+     * is stored or checked anywhere.
+     */
+    fun resetPasswordLocal(
+        email: String,
+        otp: String,
+        newPassword: String,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        if (_uiState.value.busy) return
+        val error = validateResetPassword(email, otp, newPassword)
+        if (error != null) {
+            _uiState.update { it.copy(error = error) }
+            onDone(false)
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(busy = true, error = null) }
+            try {
+                // LOCAL PLACEHOLDER — backend later.
+                val displayName = email.trim().substringBefore("@")
+                    .trim().ifEmpty { "VybeD User" }
+                appState.localSignIn(displayName, "email")
+                _uiState.update { it.copy(needsProfileSetup = false) }
+                onDone(true)
+            } finally {
+                _uiState.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Local validation helpers
     // ------------------------------------------------------------------
 
@@ -314,8 +354,8 @@ class LoginViewModel(
         email.isNotBlank() && Patterns.EMAIL_ADDRESS.matcher(email).matches()
 
     companion object {
-        private const val MIN_PASSWORD_LENGTH = 8
-        private const val OTP_LENGTH = 6
+        const val MIN_PASSWORD_LENGTH: Int = 8
+        const val OTP_LENGTH: Int = 6
 
         fun factory(appState: AppState): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
@@ -328,4 +368,39 @@ class LoginViewModel(
                 }
             }
     }
+}
+
+/**
+ * Pure reset-password validation (unit-tested): returns the error
+ * message, or null when email + OTP + new password are all valid.
+ * The OTP rule matches the local signup rule — any 6 digits.
+ *
+ * NOTE: this deliberately does NOT use `android.util.Patterns`
+ * (that class is a stub in JVM unit tests and throws at runtime
+ * there); the email check is a plain local rule — one "@", a dot in
+ * the domain, nothing blank around it.
+ */
+fun validateResetPassword(email: String, otp: String, newPassword: String): String? {
+    if (!isValidEmailFormat(email)) {
+        return "Enter a valid email address."
+    }
+    val cleanOtp = otp.trim()
+    if (cleanOtp.length != LoginViewModel.OTP_LENGTH || !cleanOtp.all { it.isDigit() }) {
+        return "Enter the 6-digit OTP."
+    }
+    if (newPassword.length < LoginViewModel.MIN_PASSWORD_LENGTH) {
+        return "Password must be at least 8 characters."
+    }
+    return null
+}
+
+/** Plain JVM-safe email-format check (see [validateResetPassword]). */
+fun isValidEmailFormat(email: String): Boolean {
+    val clean = email.trim()
+    if (clean.isEmpty() || clean.contains(" ")) return false
+    val at = clean.indexOf("@")
+    if (at <= 0 || at != clean.lastIndexOf("@")) return false
+    val domain = clean.substring(at + 1)
+    val dot = domain.indexOf(".")
+    return dot > 0 && dot < domain.length - 1
 }

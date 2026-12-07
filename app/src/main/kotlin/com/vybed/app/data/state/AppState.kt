@@ -198,6 +198,27 @@ class AppState(context: Context) {
     )
     val vipLevel: StateFlow<Int> = _vipLevel.asStateFlow()
 
+    // Phase 8: the app language IS a flow now (Settings showed a
+    // placeholder before — AppState stored it in prefs but exposed
+    // nothing). Default "English", like the Flutter app.
+    private val _language = MutableStateFlow(
+        prefs.getString(KEY_LANGUAGE, "English")?.takeIf { it.isNotBlank() }
+            ?: "English",
+    )
+    val language: StateFlow<String> = _language.asStateFlow()
+
+    /**
+     * Sets the local app language (persisted). The picker only offers
+     * the Flutter 8-language list; anything else falls back to
+     * "English". Local only — the UI strings stay English in this
+     * build (full i18n strings ship with the server-backed app).
+     */
+    fun setLanguage(language: String) {
+        val safe = language.trim().ifEmpty { "English" }
+        _language.value = safe
+        prefs.edit().putString(KEY_LANGUAGE, safe).apply()
+    }
+
     /**
      * Sets the local VIP level (persisted). Used by the welcome pack
      * (VIP1 free for 15 days). The full app sets VIP from the server;
@@ -282,6 +303,8 @@ class AppState(context: Context) {
             .putString(KEY_LANGUAGE, language)
             .apply()
         _displayName.value = displayName
+        // Keep the language flow in sync with the profile form.
+        if (!language.isNullOrBlank()) _language.value = language
     }
 
     /** Signs out: clears the local flag + saved profile, resets all flows. */
