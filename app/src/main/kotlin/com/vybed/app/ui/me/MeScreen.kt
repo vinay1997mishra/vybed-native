@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -66,7 +67,7 @@ import kotlinx.coroutines.launch
  *     opens the local VipScreen; User level card: "LV.2" (local
  *     placeholder level) opens the local IdLevelScreen.
  * (e) Menu list, in this exact order: "Invite new users to earn coins",
- *     "Medal of Honor", "Customization Center", "Shop", "Family",
+ *     "Medal of Honor", "Unique ID", "Customization Center", "Shop", "Family",
  *     "CP Nest", "Reward Records", "Feedback", "Settings" — every row
  *     opens a real local screen: InviteScreen, MedalScreen,
  *     ProfileEditScreen, H5 store, the native Family bottom tab
@@ -85,12 +86,18 @@ import kotlinx.coroutines.launch
 fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit = {}) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val meStore = remember { MeLocalStore(context) }
 
     val displayName by appState.displayName.collectAsState()
     val userId by appState.userId.collectAsState()
     val coins by appState.coins.collectAsState()
     val diamonds by appState.diamonds.collectAsState()
     val vipLevel by appState.vipLevel.collectAsState()
+    // Active Unique ID (bought in the Unique ID store) replaces the
+    // account id in the header; re-read on every composition so a
+    // purchase in the sub-screen shows when coming back.
+    val shownId = meStore.activeUniqueId() ?: userId
 
     // Phase 4: local sub-screen routing — "settings" / "profile" /
     // "wallet" / "h5-store" / "vip" / "id-level" / "invite" / "medal" /
@@ -139,6 +146,10 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
         }
         "feedback" -> {
             FeedbackScreen(navGuard) { openScreen = null }
+            return
+        }
+        "unique-id" -> {
+            UniqueIdScreen(appState, navGuard) { openScreen = null }
             return
         }
         // H5 placeholder (local only) — Shop = store. Real R2 URLs come
@@ -210,7 +221,7 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
                         )
                     }
                     Text(
-                        text = "ID ${userId ?: ""}",
+                        text = "ID ${shownId ?: ""}",
                         color = VybeDColors.Muted,
                         fontSize = 12.sp,
                     )
@@ -358,6 +369,13 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
                 subtitle = "Your medals and honors",
                 onClick = {
                     navGuard.tryNavigate { openScreen = "medal" }
+                },
+            )
+            SectionRow(
+                title = "Unique ID",
+                subtitle = "Buy a special public ID",
+                onClick = {
+                    navGuard.tryNavigate { openScreen = "unique-id" }
                 },
             )
             SectionRow(

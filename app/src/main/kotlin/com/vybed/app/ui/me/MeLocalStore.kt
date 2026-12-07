@@ -41,6 +41,17 @@ class MeLocalStore(context: Context) {
         private const val KEY_REWARDS = "me_reward_records"
         private const val KEY_REWARDS_SEEDED = "me_reward_records_seeded"
         private const val KEY_VIP_TICKETS = "me_vip_tickets"
+        private const val KEY_SAY_HI_DATE = "me_say_hi_date"
+        private const val KEY_SAY_HI_USED = "me_say_hi_used"
+        private const val KEY_SAY_HI_SENT = "me_say_hi_sent"
+        private const val KEY_UNIQUE_IDS = "me_unique_ids"
+        private const val KEY_UNIQUE_ID_ACTIVE = "me_unique_id_active"
+
+        /** Free Say Hi messages per day (Flutter `VipPolicy.freeSayHiUses`). */
+        const val SAY_HI_FREE_PER_DAY: Int = 4
+
+        /** Max words in one Say Hi message (Flutter `freeSayHiMaxWords`). */
+        const val SAY_HI_MAX_WORDS: Int = 30
 
         /** Local ID level placeholder, matching the Me card ("LV.2"). */
         const val DEFAULT_ID_LEVEL: Int = 2
@@ -251,6 +262,105 @@ class MeLocalStore(context: Context) {
                 .put("status", "Open"),
         )
         prefs.edit().putString(KEY_VIP_TICKETS, arr.toString()).apply()
+    }
+
+    // ---- Say Hi (VIP5 privilege in the full app: 4 free/day, 30 words) ----
+    data class SayHiSent(val to: String, val text: String, val date: String)
+
+    /** Free Say Hi uses spent today (resets at midnight, local). */
+    fun sayHiUsedToday(): Int {
+        if (prefs.getString(KEY_SAY_HI_DATE, null) != today()) return 0
+        return prefs.getInt(KEY_SAY_HI_USED, 0)
+    }
+
+    fun sayHiRemainingToday(): Int =
+        (SAY_HI_FREE_PER_DAY - sayHiUsedToday()).coerceAtLeast(0)
+
+    /**
+     * Sends a Say Hi locally. Returns false when the text is blank,
+     * over 30 words, or today's 4 free uses are spent.
+     */
+    fun sendSayHi(to: String, text: String, wordCount: Int): Boolean {
+        if (text.isBlank() || wordCount > SAY_HI_MAX_WORDS) return false
+        if (sayHiRemainingToday() <= 0) return false
+        val used = sayHiUsedToday() + 1
+        prefs.edit()
+            .putString(KEY_SAY_HI_DATE, today())
+            .putInt(KEY_SAY_HI_USED, used)
+            .apply()
+        val arr = JSONArray(prefs.getString(KEY_SAY_HI_SENT, "[]"))
+        arr.put(
+            JSONObject()
+                .put("to", to)
+                .put("text", text.trim())
+                .put("date", nowDisplay()),
+        )
+        prefs.edit().putString(KEY_SAY_HI_SENT, arr.toString()).apply()
+        return true
+    }
+
+    fun sayHiSentList(): List<SayHiSent> {
+        val out = mutableListOf<SayHiSent>()
+        val arr = JSONArray(prefs.getString(KEY_SAY_HI_SENT, "[]"))
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out += SayHiSent(
+                to = o.optString("to"),
+                text = o.optString("text"),
+                date = o.optString("date"),
+            )
+        }
+        return out.reversed()
+    }
+
+    // ---- Unique ID store (Worker unique_id_store.js seed catalog) ----
+    data class OwnedUniqueId(val id: String, val expiresAtMillis: Long) {
+        /** True when the ID expired (never for permanent ids, 0). */
+        fun isExpired(nowMillis: Long = System.currentTimeMillis()): Boolean =
+            expiresAtMillis > 0L && nowMillis >= expiresAtMillis
+    }
+
+    fun uniqueIdsOwned(): List<OwnedUniqueId> {
+        val out = mutableListOf<OwnedUniqueId>()
+        val arr = JSONArray(prefs.getString(KEY_UNIQUE_IDS, "[]"))
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id")
+            if (id.isNotEmpty()) {
+                out += OwnedUniqueId(id = id, expiresAtMillis = o.optLong("expiresAt"))
+            }
+        }
+        return out
+    }
+
+    /**
+     * Buys a Unique ID locally (catalog prices are 0 coins).
+     * Returns false when already owned and unexpired.
+     */
+    fun buyUniqueId(id: String, durationDays: Int): Boolean {
+        val now = System.currentTimeMillis()
+        if (uniqueIdsOwned().any { it.id == id && !it.isExpired(now) }) return false
+        val expiresAt = if (durationDays <= 0) 0L else now + durationDays * 24L * 60L * 60L * 1000L
+        val arr = JSONArray(prefs.getString(KEY_UNIQUE_IDS, "[]"))
+        arr.put(
+            JSONObject().put("id", id).put("expiresAt", expiresAt),
+        )
+        prefs.edit().putString(KEY_UNIQUE_IDS, arr.toString()).apply()
+        return true
+    }
+
+    fun activeUniqueId(): String? {
+        val active = prefs.getString(KEY_UNIQUE_ID_ACTIVE, null) ?: return null
+        val owned = uniqueIdsOwned().firstOrNull { it.id == active } ?: return null
+        return if (owned.isExpired()) null else active
+    }
+
+    /** Sets the active Unique ID (must be owned and unexpired). */
+    fun setActiveUniqueId(id: String): Boolean {
+        val owned = uniqueIdsOwned().firstOrNull { it.id == id } ?: return false
+        if (owned.isExpired()) return false
+        prefs.edit().putString(KEY_UNIQUE_ID_ACTIVE, id).apply()
+        return true
     }
 
     // ---- Reward records ----

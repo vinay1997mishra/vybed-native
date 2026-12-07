@@ -59,6 +59,9 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     val vipLevel by appState.vipLevel.collectAsState()
     var openLevel by remember { mutableStateOf<Int?>(null) }
     var supportOpen by remember { mutableStateOf(false) }
+    var catalogOpen by remember { mutableStateOf(false) }
+    var sayHiOpen by remember { mutableStateOf(false) }
+    var uniqueIdOpen by remember { mutableStateOf(false) }
     var claimedToday by remember { mutableStateOf(store.vipDailyClaimedToday()) }
     var tickets by remember { mutableStateOf(store.vipTickets()) }
 
@@ -86,6 +89,18 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             },
             onBack = { supportOpen = false },
         )
+        return
+    }
+    if (catalogOpen) {
+        VipCatalogScreen(appState = appState, navGuard = navGuard, onBack = { catalogOpen = false })
+        return
+    }
+    if (sayHiOpen) {
+        SayHiScreen(navGuard = navGuard, onBack = { sayHiOpen = false })
+        return
+    }
+    if (uniqueIdOpen) {
+        UniqueIdScreen(appState = appState, navGuard = navGuard, onBack = { uniqueIdOpen = false })
         return
     }
 
@@ -193,6 +208,26 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                 title = "VIP support",
                 subtitle = if (tickets.isEmpty()) "Ask VIP customer service" else "${tickets.size} ticket(s) saved locally",
                 onClick = { navGuard.tryNavigate { supportOpen = true } },
+            )
+            MeSpacer()
+
+            // ---- Catalogue: frames / tags / medals / vehicles / entry / cards ----
+            MeRow(
+                title = "Frames, medals, tags & vehicles",
+                subtitle = "18 frames • 18 tags • 36 medals • 14 vehicles • 18 entry effects • 18 profile cards",
+                onClick = { navGuard.tryNavigate { catalogOpen = true } },
+            )
+            MeSpacer()
+            MeRow(
+                title = "Say Hi",
+                subtitle = "4 free Say Hi a day, 30 words each (VIP5 privilege)",
+                onClick = { navGuard.tryNavigate { sayHiOpen = true } },
+            )
+            MeSpacer()
+            MeRow(
+                title = "Unique ID",
+                subtitle = "Buy a special public ID — free, 30 days (131313 permanent)",
+                onClick = { navGuard.tryNavigate { uniqueIdOpen = true } },
             )
             MeSpacer()
 
