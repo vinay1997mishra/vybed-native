@@ -51,7 +51,7 @@ class GameRoundTest {
         assertEquals(GamePhase.BETTING to 20, phaseFor(millisAt(0, 0, 0), 30, 20))
         assertEquals(GamePhase.RESULT to 5, phaseFor(millisAt(0, 0, 20), 30, 20))
         assertEquals(GamePhase.POPUP to 5, phaseFor(millisAt(0, 0, 25), 30, 20))
-        assertEquals(2881, roundNumberFor(millisAt(23, 59, 59), ROUND_SECONDS_30))
+        assertEquals(2880, roundNumberFor(millisAt(23, 59, 59), ROUND_SECONDS_30))
     }
 
     @Test
