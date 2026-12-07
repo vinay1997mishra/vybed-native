@@ -1,6 +1,10 @@
 package com.vybed.app.ui.settings
 
 import android.content.Context
+import com.vybed.app.data.jsonLongField
+import com.vybed.app.data.jsonStringField
+import com.vybed.app.data.jsonEscape
+import com.vybed.app.data.splitTopLevelObjects
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,10 +22,8 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * Pure list ops ([parseBlocklist], [serializeBlocklist], [blockEntry],
  * [unblockEntry]) are JVM-testable; the [BlocklistStore] class only wraps
- * them around prefs. The JSON read/write below is hand-written pure
- * Kotlin on purpose: `org.json` lives in android.jar, whose classes are
- * stubs in JVM unit tests (they throw at runtime there) — a hand parser
- * keeps these pure functions honestly testable.
+ * them around prefs. JSON goes through the shared [com.vybed.app.data]
+ * helpers (hand-written pure Kotlin — `org.json` is a stub in unit tests).
  */
 
 /** One blocked user. [blockedAtMillis] is epoch millis, newest first. */
@@ -67,95 +69,6 @@ fun serializeBlocklist(entries: List<BlockedUser>): String {
     sb.append("]")
     return sb.toString()
 }
-
-/** Escape one JSON string value (quotes, backslash, control chars). */
-internal fun jsonEscape(value: String): String = buildString {
-    for (c in value) {
-        when (c) {
-            '"' -> append("\\\"")
-            '\\' -> append("\\\\")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> if (c < ' ') append("\\u%04x".format(c.code)) else append(c)
-        }
-    }
-}
-
-/** Unescape one JSON string value (the reverse of [jsonEscape]). */
-internal fun jsonUnescape(value: String): String {
-    val out = StringBuilder()
-    var i = 0
-    while (i < value.length) {
-        val c = value[i]
-        if (c == '\\' && i + 1 < value.length) {
-            when (value[i + 1]) {
-                '"' -> out.append('"')
-                '\\' -> out.append('\\')
-                'n' -> out.append('\n')
-                'r' -> out.append('\r')
-                't' -> out.append('\t')
-                'u' -> {
-                    val hex = value.substring((i + 2).coerceAtMost(value.length), (i + 6).coerceAtMost(value.length))
-                    out.append(hex.toIntOrNull(16)?.toChar() ?: '?')
-                    i += 4
-                }
-                else -> out.append(value[i + 1])
-            }
-            i += 2
-        } else {
-            out.append(c)
-            i++
-        }
-    }
-    return out.toString()
-}
-
-/** Split a JSON array's top-level `{...}` objects (string-aware, no nesting). */
-internal fun splitTopLevelObjects(json: String): List<String> {
-    val out = mutableListOf<String>()
-    var depth = 0
-    var start = -1
-    var inString = false
-    var escaped = false
-    for (i in json.indices) {
-        val c = json[i]
-        if (inString) {
-            if (escaped) escaped = false
-            else if (c == '\\') escaped = true
-            else if (c == '"') inString = false
-            continue
-        }
-        when (c) {
-            '"' -> inString = true
-            '{' -> {
-                if (depth == 0) start = i
-                depth++
-            }
-            '}' -> {
-                depth--
-                if (depth == 0 && start >= 0) {
-                    out += json.substring(start, i + 1)
-                    start = -1
-                }
-            }
-        }
-    }
-    return out
-}
-
-/** One `"key": "string value"` field from a flat JSON object, or null. */
-internal fun jsonStringField(obj: String, key: String): String? {
-    val match = Regex(
-        "\"" + Regex.escape(key) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"",
-    ).find(obj) ?: return null
-    return jsonUnescape(match.groupValues[1])
-}
-
-/** One `"key": 123` field from a flat JSON object, or 0. */
-internal fun jsonLongField(obj: String, key: String): Long =
-    Regex("\"" + Regex.escape(key) + "\"\\s*:\\s*(-?\\d+)")
-        .find(obj)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
 
 /**
  * Add [entry] to [entries] (newest first). Blocking an already-blocked
