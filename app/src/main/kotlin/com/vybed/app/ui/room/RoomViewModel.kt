@@ -7,6 +7,7 @@ import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.gifts.GiftItem
 import com.vybed.app.ui.party.RoomItem
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

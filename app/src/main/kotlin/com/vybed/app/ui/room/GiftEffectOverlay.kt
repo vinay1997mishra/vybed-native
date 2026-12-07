@@ -81,14 +81,18 @@ private fun SmallGiftEffect(
 ) {
     val scale = remember(effect.id) { Animatable(0.6f) }
     val alpha = remember(effect.id) { Animatable(1f) }
-    val offset = remember(effect.id) { Animatable(Offset.Zero, Offset.VectorConverter) }
+    // Two float animatables instead of Animatable<Offset>: avoids the
+    // Offset.VectorConverter import (unresolved in this Compose version).
+    val offsetX = remember(effect.id) { Animatable(0f) }
+    val offsetY = remember(effect.id) { Animatable(0f) }
 
     LaunchedEffect(effect.id) {
         // Pop in with a gold glow, hold ~600ms, then fly up-right + fade.
         scale.animateTo(1.15f, tween(durationMillis = 250))
         scale.animateTo(1f, tween(durationMillis = 100))
         delay(250)
-        launch { offset.animateTo(Offset(140f, -340f), tween(durationMillis = 300)) }
+        launch { offsetX.animateTo(140f, tween(durationMillis = 300)) }
+        launch { offsetY.animateTo(-340f, tween(durationMillis = 300)) }
         launch { alpha.animateTo(0f, tween(durationMillis = 300)) }
         launch { scale.animateTo(0.5f, tween(durationMillis = 300)) }
         delay(300)
@@ -103,7 +107,7 @@ private fun SmallGiftEffect(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .offset {
-                    IntOffset(offset.value.x.roundToInt(), offset.value.y.roundToInt())
+                    IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt())
                 }
                 .scale(scale.value)
                 .alpha(alpha.value),

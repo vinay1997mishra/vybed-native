@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
 import com.vybed.app.data.state.WalletTx
 import com.vybed.app.ui.theme.VybeDColors
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** One row of the local gift ranking (placeholder — backend later). */
 data class GiftRankingEntry(
@@ -84,7 +85,7 @@ fun GiftRankingScreen(
     // transactions are gift sends in this local build). The flow is
     // always collected (against an empty flow when appState is null)
     // so the collect call is unconditional across recompositions.
-    val emptyTxs = remember { mutableStateOf<List<WalletTx>>(emptyList()) }
+    val emptyTxs = remember { MutableStateFlow<List<WalletTx>>(emptyList()) }
     val txs by (appState?.transactions ?: emptyTxs).collectAsState()
     val mySentTotal: Long? = appState?.let {
         txs.filter { tx -> tx.coinsDelta < 0L }.sumOf { tx -> -tx.coinsDelta }
