@@ -31,8 +31,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,8 +44,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
+import com.vybed.app.ui.h5.H5Pages
+import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.navigation.NavGuard
+import com.vybed.app.ui.settings.SettingsScreen
 import com.vybed.app.ui.theme.VybeDColors
+import com.vybed.app.ui.wallet.WalletScreen
 import kotlinx.coroutines.launch
 
 /**
@@ -60,8 +66,14 @@ import kotlinx.coroutines.launch
  *     User level card: "LV.2" (local placeholder level).
  * (e) Menu list, in this exact order: "Invite new users to earn coins",
  *     "Medal of Honor", "Customization Center", "Shop", "Family",
- *     "CP Nest", "Reward Records", "Feedback" — each tap shows a notice
- *     (details in Phase 2 / Family in Phase 7).
+ *     "CP Nest", "Reward Records", "Feedback", "Settings" — most taps
+ *     show a notice (details in Phase 2 / Family in Phase 7), except:
+ *     "Customization Center" opens the local ProfileEditScreen and
+ *     "Settings" opens the local SettingsScreen (Phase 2 part B).
+ *     "Shop" opens the H5 store placeholder and "Family" opens the H5
+ *     family-home placeholder (Phase 2 part D — local only, real pages
+ *     come with the backend).
+ *     The wallet banner opens the local WalletScreen (Phase 2 part B).
  * - Sign out stays at the bottom: calls `AppState.signOut()` (contract).
  *
  * TODO: flag is a local placeholder — [AppState] stores the country only
@@ -80,8 +92,46 @@ fun MeScreen(appState: AppState, navGuard: NavGuard) {
     val diamonds by appState.diamonds.collectAsState()
     val vipLevel by appState.vipLevel.collectAsState()
 
+    // Phase 2 part B: local sub-screen routing — "settings" / "profile" /
+    // "wallet" / "h5-store" / "h5-family" / null (Me itself). Back sets it to null.
+    var openScreen by remember { mutableStateOf<String?>(null) }
+
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
+    }
+
+    // Sub-screen open — Me content is replaced, back returns to Me.
+    when (openScreen) {
+        "settings" -> {
+            SettingsScreen(appState, navGuard) { openScreen = null }
+            return
+        }
+        "profile" -> {
+            ProfileEditScreen(appState, navGuard) { openScreen = null }
+            return
+        }
+        "wallet" -> {
+            WalletScreen(appState, navGuard) { openScreen = null }
+            return
+        }
+        // Phase 2 part D: H5 placeholders (local only) — Shop = store,
+        // Family = family-home. Real R2 URLs come with the backend.
+        "h5-store" -> {
+            H5Screen(
+                title = H5Pages.titleFor("store"),
+                url = H5Pages.urlFor("store"),
+                navGuard = navGuard,
+            ) { openScreen = null }
+            return
+        }
+        "h5-family" -> {
+            H5Screen(
+                title = H5Pages.titleFor("family-home"),
+                url = H5Pages.urlFor("family-home"),
+                navGuard = navGuard,
+            ) { openScreen = null }
+            return
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -170,9 +220,7 @@ fun MeScreen(appState: AppState, navGuard: NavGuard) {
                     .clip(RoundedCornerShape(14.dp))
                     .background(VybeDColors.PurpleMid)
                     .clickable {
-                        navGuard.tryNavigate {
-                            notice("Wallet detail comes in Phase 2.")
-                        }
+                        navGuard.tryNavigate { openScreen = "wallet" }
                     }
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -305,27 +353,21 @@ fun MeScreen(appState: AppState, navGuard: NavGuard) {
                 title = "Customization Center",
                 subtitle = "Frames, bubbles and effects",
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("Customization Center comes in Phase 2.")
-                    }
+                    navGuard.tryNavigate { openScreen = "profile" }
                 },
             )
             SectionRow(
                 title = "Shop",
                 subtitle = "Gifts, frames and more",
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("Shop comes in Phase 2.")
-                    }
+                    navGuard.tryNavigate { openScreen = "h5-store" }
                 },
             )
             SectionRow(
                 title = "Family",
                 subtitle = "Your family",
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("Family comes in Phase 7.")
-                    }
+                    navGuard.tryNavigate { openScreen = "h5-family" }
                 },
             )
             SectionRow(
@@ -353,6 +395,13 @@ fun MeScreen(appState: AppState, navGuard: NavGuard) {
                     navGuard.tryNavigate {
                         notice("Feedback comes in Phase 2.")
                     }
+                },
+            )
+            SectionRow(
+                title = "Settings",
+                subtitle = "Notifications, privacy, language, about",
+                onClick = {
+                    navGuard.tryNavigate { openScreen = "settings" }
                 },
             )
             Spacer(modifier = Modifier.height(8.dp))

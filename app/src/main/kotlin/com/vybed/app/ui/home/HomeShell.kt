@@ -48,6 +48,8 @@ import com.vybed.app.ui.message.MessageScreen
 import com.vybed.app.ui.navigation.rememberNavGuard
 import com.vybed.app.ui.party.PartyScreen
 import com.vybed.app.ui.party.PartyViewModel
+import com.vybed.app.ui.party.RoomItem
+import com.vybed.app.ui.room.RoomScreen
 import com.vybed.app.ui.theme.VybeDColors
 
 /**
@@ -77,6 +79,10 @@ import com.vybed.app.ui.theme.VybeDColors
 fun HomeShell(appState: AppState) {
     val navGuard = rememberNavGuard()
     var selectedTab by remember { mutableStateOf(0) }
+    // Phase 2 part A: the open room, if any. While a room is open the room
+    // screen replaces the tab content AND the bottom bar; closing returns
+    // to the shell. LOCAL ONLY — no backend, room state is in-memory.
+    var openRoom by remember { mutableStateOf<RoomItem?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val partyViewModel: PartyViewModel = viewModel(
@@ -94,6 +100,9 @@ fun HomeShell(appState: AppState) {
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
+            // No bottom bar while a room is open (Dart: the room is a full
+            // page pushed on top of the shell).
+            if (openRoom == null) {
             Column(
                 modifier = Modifier
                     .background(
@@ -153,6 +162,7 @@ fun HomeShell(appState: AppState) {
                     }
                 }
             }
+            }
         },
     ) { padding ->
         Box(
@@ -161,12 +171,21 @@ fun HomeShell(appState: AppState) {
                 .background(VybeDColors.PurpleDeep)
                 .padding(padding),
         ) {
-            when (selectedTab) {
+            // Phase 2 part A: an open room replaces the tab content.
+            val room = openRoom
+            if (room != null) {
+                RoomScreen(
+                    room = room,
+                    appState = appState,
+                    onClose = { navGuard.tryNavigate { openRoom = null } },
+                )
+            } else when (selectedTab) {
                 0 -> PartyScreen(
                     viewModel = partyViewModel,
                     navGuard = navGuard,
                     vipLevel = vipLevel,
                     onSelectTab = { tab -> navGuard.tryNavigate { selectedTab = tab } },
+                    onOpenRoom = { navGuard.tryNavigate { openRoom = it } },
                 )
                 1 -> DiscoverScreen(
                     rooms = partyState.rooms,
