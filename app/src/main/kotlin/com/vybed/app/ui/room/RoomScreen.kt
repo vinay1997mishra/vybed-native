@@ -119,6 +119,9 @@ fun RoomScreen(
         factory = RoomViewModel.factory(room, appState),
     )
     val uiState by viewModel.uiState.collectAsState()
+    // Gift effect on its own flow: the overlay used to collect the whole
+    // uiState too (see GiftEffectOverlay) — one subscription less here.
+    val giftEffect by viewModel.lastGiftEffect.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
@@ -327,65 +330,31 @@ fun RoomScreen(
                 }
 
                 // ---- (b) Seats grid ----
-                val seatSize = seatSizeDp(uiState.seatCount)
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = seatSize + 28.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
-                ) {
-                    items((0 until uiState.seatCount).toList()) { index ->
-                        val occupantId = seatedList.getOrNull(index)
-                        SeatTile(
-                            size = seatSize,
-                            occupantName = occupantId?.let { seatName(it) },
-                            isMine = index == mySeatIndex,
-                            isMuted = index == mySeatIndex && uiState.muted ||
-                                (occupantId != null && occupantId in uiState.mutedUserIds),
-                            isLocked = index !in seatedList.indices && index in uiState.lockedSeats,
-                            onTap = { onSeatTap(index) },
-                        )
-                    }
-                }
+                // Extracted (SeatGrid): its params are plain data, so a
+                // chat-line or mic change does not re-run the grid items —
+                // Compose skips it when the seat data is unchanged.
+                SeatGrid(
+                    seatCount = uiState.seatCount,
+                    seatedList = seatedList,
+                    mySeatIndex = mySeatIndex,
+                    muted = uiState.muted,
+                    mutedUserIds = uiState.mutedUserIds,
+                    lockedSeats = uiState.lockedSeats,
+                    seatName = ::seatName,
+                    onSeatTap = ::onSeatTap,
+                )
 
                 // ---- (c) Chat area: placeholder messages + typing box ----
-                LazyColumn(
+                // Extracted (RoomChatList): keyed by message id, so a new
+                // line appends without re-laying out the old ones, and a
+                // chat clear never reuses the wrong item slots (blink fix).
+                RoomChatList(
+                    messages = uiState.messages,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(start = 12.dp, end = 12.dp, top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(uiState.messages) { message ->
-                        if (message.isSystem) {
-                            Text(
-                                text = message.text,
-                                color = VybeDColors.Muted,
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else {
-                            Column {
-                                Text(
-                                    text = message.senderName,
-                                    color = if (message.isMine) {
-                                        VybeDColors.Gold
-                                    } else {
-                                        VybeDColors.MutedDark
-                                    },
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = message.text,
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                )
-                            }
-                        }
-                    }
-                }
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -586,7 +555,98 @@ fun RoomScreen(
             }
 
             // ---- Gift effect overlay (full-screen, taps pass through) ----
-            GiftEffectOverlay(viewModel)
+            GiftEffectOverlay(
+                effect = giftEffect,
+                combo = uiState.giftCombo,
+                onClear = { viewModel.clearGiftEffect() },
+            )
+        }
+    }
+}
+
+/**
+ * Seats grid, extracted from [RoomScreen] so it is its own composition
+ * scope: it only re-runs when the seat data changes, not on every chat
+ * line or mic toggle. Items are keyed by seat index (seat indices are
+ * stable identities — seat N is always seat N), so a seat-count change
+ * never reuses the wrong tile.
+ */
+@Composable
+private fun SeatGrid(
+    seatCount: Int,
+    seatedList: List<String>,
+    mySeatIndex: Int,
+    muted: Boolean,
+    mutedUserIds: Set<String>,
+    lockedSeats: Set<Int>,
+    seatName: (String) -> String,
+    onSeatTap: (Int) -> Unit,
+) {
+    val seatSize = seatSizeDp(seatCount)
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = seatSize + 28.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
+    ) {
+        items((0 until seatCount).toList(), key = { it }) { index ->
+            val occupantId = seatedList.getOrNull(index)
+            SeatTile(
+                size = seatSize,
+                occupantName = occupantId?.let { seatName(it) },
+                isMine = index == mySeatIndex,
+                isMuted = index == mySeatIndex && muted ||
+                    (occupantId != null && occupantId in mutedUserIds),
+                isLocked = index !in seatedList.indices && index in lockedSeats,
+                onTap = { onSeatTap(index) },
+            )
+        }
+    }
+}
+
+/**
+ * Room chat list, extracted from [RoomScreen] for the same reason as
+ * [SeatGrid]. Items are keyed by [LocalChatMessage.id] (stable, never
+ * an index): appending a line does not re-lay out the old lines, and
+ * clearing the chat cannot show the old sender/text in a reused slot.
+ */
+@Composable
+private fun RoomChatList(
+    messages: List<LocalChatMessage>,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(messages, key = { it.id }) { message ->
+            if (message.isSystem) {
+                Text(
+                    text = message.text,
+                    color = VybeDColors.Muted,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Column {
+                    Text(
+                        text = message.senderName,
+                        color = if (message.isMine) {
+                            VybeDColors.Gold
+                        } else {
+                            VybeDColors.MutedDark
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = message.text,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                    )
+                }
+            }
         }
     }
 }

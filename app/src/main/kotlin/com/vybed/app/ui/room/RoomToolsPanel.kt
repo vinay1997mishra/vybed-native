@@ -422,7 +422,7 @@ fun RoomMessagesSheet(
                 .height(240.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(uiState.dmMessages) { message ->
+            items(uiState.dmMessages, key = { it.id }) { message ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

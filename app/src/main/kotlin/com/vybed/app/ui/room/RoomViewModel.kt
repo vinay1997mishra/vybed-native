@@ -17,6 +17,31 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Monotonic ids for room chat messages — a stable Lazy key per message.
+ * Without this, the chat list keyed by index: a chat clear replaces the
+ * whole list and Compose reuses the wrong item slots (blink / wrong
+ * sender on the first rows). With [LocalChatMessage.id], clear + append
+ * both reuse correctly.
+ */
+object RoomMessageIds {
+    private val counter = AtomicLong(0L)
+    fun next(): Long = counter.incrementAndGet()
+}
+
+/**
+ * Monotonic ids for gift effects. The old code used
+ * `System.currentTimeMillis()` — two sends inside the same millisecond
+ * got the SAME id, so `remember(effect.id)` / `LaunchedEffect(effect.id)`
+ * in the overlay never restarted and the second gift showed a finished
+ * (or frozen) animation: the gift glitch. A counter can never collide.
+ */
+object GiftEffectIds {
+    private val counter = AtomicLong(0L)
+    fun next(): Long = counter.incrementAndGet()
+}
 
 /**
  * Room screen ViewModel — LOCAL ONLY. Phase 3 part B: the room screen is
@@ -39,6 +64,8 @@ data class LocalChatMessage(
     val text: String,
     val isMine: Boolean = false,
     val isSystem: Boolean = false,
+    /** Stable id — every construction gets a fresh one; `copy()` keeps it. */
+    val id: Long = RoomMessageIds.next(),
 )
 
 /** One block-effects toggle kind (Basic Tools -> Block effects). */
@@ -458,7 +485,9 @@ class RoomViewModel(
                 gift = gift,
                 count = count,
                 recipientNames = recipientNames,
-                id = System.currentTimeMillis(),
+                // Monotonic counter, never the wall clock: two sends in
+                // the same millisecond must still restart the overlay.
+                id = GiftEffectIds.next(),
             )
         }
     }
