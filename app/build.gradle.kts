@@ -118,6 +118,15 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
+    // --- SVGA gifts (Phase 8 follow-up): real SVGA playback, Flutter parity ---
+    // Verified 2026-12-07 from the official repo (svga/SVGAPlayer-Android,
+    // ARCHIVED — no maintenance): README hosts the AAR on JitPack as
+    // `com.github.yyued:SVGAPlayer-Android` and the latest release is 2.5.12
+    // (GitHub releases page, "fix crash"). Pinned to 2.5.12 — never `latest`.
+    // Flutter uses flutter_svga ^0.0.14 (Dart player); native needs the
+    // Android player for the same `gifts/svga/*.svga` R2 files.
+    implementation("com.github.yyued:SVGAPlayer-Android:2.5.12")
+
     // --- Images (Coil + SVG for medals/frames) ---
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
