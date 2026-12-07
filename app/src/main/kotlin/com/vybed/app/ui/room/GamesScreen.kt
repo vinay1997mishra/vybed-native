@@ -38,8 +38,8 @@ import com.vybed.app.ui.games.FruitPartyScreen
 import com.vybed.app.ui.games.GameRoomsScreen
 import com.vybed.app.ui.games.GirlsPartyScreen
 import com.vybed.app.ui.games.GreedyGirlScreen
-import com.vybed.app.ui.h5.H5Pages
-import com.vybed.app.ui.h5.H5Screen
+import com.vybed.app.ui.games.LocalLudoScreen
+import com.vybed.app.ui.games.LudoPlayerChooser
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 
@@ -53,12 +53,12 @@ private data class RoomGame(
 )
 
 private enum class GameOpen {
-    LUDO_H5, GIRLS_PARTY, GREEDY_GIRL, FRUIT_PARTY,
+    LUDO_LOCAL, GIRLS_PARTY, GREEDY_GIRL, FRUIT_PARTY,
     LUCKY_NUMBER, LUCKY_POUCH, ROCKET, GAME_ROOMS,
 }
 
 private val RoomGames: List<RoomGame> = listOf(
-    RoomGame("Ludo", "Classic board game", "\uD83C\uDFB2", GameOpen.LUDO_H5),
+    RoomGame("Ludo", "Classic board game", "\uD83C\uDFB2", GameOpen.LUDO_LOCAL),
     RoomGame("Girls Party", "Pick the winning girl — 35s rounds", "\uD83D\uDC83", GameOpen.GIRLS_PARTY),
     RoomGame("Greedy Girl", "Greedy girl rounds — 35s rounds", "\uD83D\uDC83", GameOpen.GREEDY_GIRL),
     RoomGame("Fruit Party", "Spin the fruits — 30s rounds", "\uD83C\uDF52", GameOpen.FRUIT_PARTY),
@@ -72,7 +72,9 @@ private val RoomGames: List<RoomGame> = listOf(
  * Games hub — Phase 6, LOCAL ONLY.
  *
  * Every game is reachable from the floating Games button (and the
- * room tools): Ludo opens its H5 page; Girls Party, Greedy Girl and
+ * room tools): Ludo is the native local board (2 or 4 players,
+ * pass-and-play, Phase 8 follow-up — the server Ludo board still lives
+ * on the H5 page in Game Rooms); Girls Party, Greedy Girl and
  * Fruit Party are native local games with the exact settled round
  * rules (35s / 35s / 30s, light spin, 5s popup, last-7 always
  * shown, midnight round restart); Lucky Number, Lucky Pouch and
@@ -89,15 +91,27 @@ fun GamesScreen(
     onNotice: (String) -> Unit = {},
 ) {
     var open by remember { mutableStateOf<GameOpen?>(null) }
+    var ludoPlayers by remember { mutableStateOf<Int?>(null) }
 
     when (open) {
-        GameOpen.LUDO_H5 -> {
-            H5Screen(
-                title = H5Pages.titleFor("ludo"),
-                url = H5Pages.urlFor("ludo"),
-                navGuard = navGuard,
-                onBack = { open = null },
-            )
+        GameOpen.LUDO_LOCAL -> {
+            val players = ludoPlayers
+            if (players == null) {
+                LudoPlayerChooser(
+                    navGuard = navGuard,
+                    onPick = { count -> ludoPlayers = count },
+                    onBack = { open = null },
+                )
+            } else {
+                LocalLudoScreen(
+                    playerCount = players,
+                    navGuard = navGuard,
+                    onBack = {
+                        ludoPlayers = null
+                        open = null
+                    },
+                )
+            }
             return
         }
         GameOpen.GIRLS_PARTY -> {
