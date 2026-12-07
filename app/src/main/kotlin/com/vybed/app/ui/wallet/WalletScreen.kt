@@ -98,6 +98,14 @@ fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             DiamondScreen(appState, navGuard) { subScreen = null }
             return
         }
+        "role-merchant" -> {
+            RoleWalletScreen(RoleWalletType.MERCHANT, navGuard) { subScreen = null }
+            return
+        }
+        "role-seller" -> {
+            RoleWalletScreen(RoleWalletType.COIN_SELLER, navGuard) { subScreen = null }
+            return
+        }
     }
 
     if (showRecharge) {
@@ -253,6 +261,24 @@ fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                 subtitle = "Earned from gifts — exchange to coins",
                 onClick = {
                     navGuard.tryNavigate { subScreen = "diamonds" }
+                },
+            )
+            // ---- Role wallets (Phase 8 follow-up): credential/PIN is local,
+            // balances + transfers need the backend. Flutter gates these
+            // rows by the user's server role; no local role exists yet, so
+            // both rows show. ----
+            WalletRow(
+                title = "Merchant Wallet",
+                subtitle = "Separate merchant coins, USD and permanent ledger",
+                onClick = {
+                    navGuard.tryNavigate { subScreen = "role-merchant" }
+                },
+            )
+            WalletRow(
+                title = "Coin Seller Wallet",
+                subtitle = "Separate seller coins, USD, PIN and permanent ledger",
+                onClick = {
+                    navGuard.tryNavigate { subScreen = "role-seller" }
                 },
             )
             Spacer(modifier = Modifier.height(16.dp))
