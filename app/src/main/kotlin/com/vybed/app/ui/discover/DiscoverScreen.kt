@@ -1,5 +1,6 @@
 package com.vybed.app.ui.discover
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -28,8 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -38,12 +37,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +51,6 @@ import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.theme.VybeDColors
-import kotlinx.coroutines.launch
 
 /**
  * Discover tab — room list variant (Dart `_DiscoverHome` in
@@ -62,8 +60,11 @@ import kotlinx.coroutines.launch
  * passed in from [HomeShell]); the search box filters it locally by room
  * name / owner name, and the category chips filter it locally by
  * [RoomItem.partyMode] / [RoomItem.roomMode] / online count. Tapping a
- * room is Phase 3 (room screen not built yet) — it says so instead of
- * silently doing nothing.
+ * room opens it ([onOpenRoom], same as the Party tab).
+ *
+ * Search history: last 5 searches, newest first, persisted locally in
+ * SharedPreferences "vybed_local" (key [SEARCH_HISTORY_KEY]) so it
+ * survives restarts. Tapping a history row re-runs that search.
  *
  * LOCAL PLACEHOLDER — backend later: the category mapping below
  * (Music = "Singing"/"Music" party, Games = "Gaming" party, Live =
@@ -77,8 +78,6 @@ import kotlinx.coroutines.launch
  * - The Dart Discover page also has search-result user rows and a global
  *   search; that rides the backend, so search here only filters the
  *   loaded rooms for now.
- * - Search history is in-memory only (last 5 searches, lost on restart);
- *   it rides the backend / local storage later.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,17 +87,29 @@ fun DiscoverScreen(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     navGuard: NavGuard,
+    onOpenRoom: (RoomItem) -> Unit,
 ) {
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        context.getSharedPreferences("vybed_local", Context.MODE_PRIVATE)
+    }
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(DiscoverCategory.All) }
-    // LOCAL PLACEHOLDER — backend later: in-memory search history,
-    // last 5 searches, newest first. No persistence yet.
-    val searchHistory = remember { mutableStateListOf<String>() }
+    // Search history — persisted locally, last 5 searches, newest first.
+    // Stored as one "\n"-joined string so the order survives (a StringSet
+    // would not keep it). The search box is single-line, so "\n" can never
+    // appear inside a query.
+    val searchHistory = remember {
+        mutableStateListOf<String>().apply {
+            prefs.getString(SEARCH_HISTORY_KEY, null)
+                ?.split("\n")
+                ?.filter { it.isNotEmpty() }
+                ?.let { addAll(it) }
+        }
+    }
 
-    fun notice(text: String) {
-        scope.launch { snackbarHostState.showSnackbar(text) }
+    fun persistHistory() {
+        prefs.edit().putString(SEARCH_HISTORY_KEY, searchHistory.joinToString("\n")).apply()
     }
 
     fun submitSearch() {
@@ -107,6 +118,7 @@ fun DiscoverScreen(
             searchHistory.remove(q)
             searchHistory.add(0, q)
             while (searchHistory.size > 5) searchHistory.removeAt(searchHistory.lastIndex)
+            persistHistory()
         }
     }
 
@@ -124,7 +136,6 @@ fun DiscoverScreen(
 
     Scaffold(
         containerColor = Color.Transparent,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         PullToRefreshBox(
             isRefreshing = isRefreshing,
@@ -205,7 +216,7 @@ fun DiscoverScreen(
                             CircularProgressIndicator(color = VybeDColors.Gold)
                         }
                     }
-                    // Search history — LOCAL PLACEHOLDER, shown only while
+                    // Search history — persisted locally, shown only while
                     // no search text is typed and there is history to show.
                     query.isBlank() && searchHistory.isNotEmpty() -> {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -222,7 +233,10 @@ fun DiscoverScreen(
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f),
                                 )
-                                TextButton(onClick = { searchHistory.clear() }) {
+                                TextButton(onClick = {
+                                    searchHistory.clear()
+                                    persistHistory()
+                                }) {
                                     Text(
                                         text = "Clear",
                                         color = VybeDColors.Gold,
@@ -266,44 +280,69 @@ fun DiscoverScreen(
                             DiscoverRoomList(
                                 rooms = visible,
                                 modifier = Modifier.weight(1f),
-                                onRoomTap = {
-                                    navGuard.tryNavigate {
-                                        // TODO Phase 3: open the room screen.
-                                        notice("Room opens in Phase 3.")
-                                    }
+                                onRoomTap = { room ->
+                                    navGuard.tryNavigate { onOpenRoom(room) }
                                 },
                             )
                         }
                     }
                     visible.isEmpty() -> {
-                        Box(
+                        Column(
                             modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text(
-                                text = "No rooms found",
-                                color = VybeDColors.Muted,
-                                fontSize = 14.sp,
-                            )
+                            if (query.isNotBlank()) {
+                                Text(
+                                    text = "0 results for '${query.trim()}'",
+                                    color = VybeDColors.Muted,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(top = 12.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "No rooms found",
+                                    color = VybeDColors.Muted,
+                                    fontSize = 14.sp,
+                                )
+                            }
                         }
                     }
                     else -> {
-                        DiscoverRoomList(
-                            rooms = visible,
-                            modifier = Modifier.weight(1f),
-                            onRoomTap = {
-                                navGuard.tryNavigate {
-                                    // TODO Phase 3: open the room screen.
-                                    notice("Room opens in Phase 3.")
-                                }
-                            },
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (query.isNotBlank()) {
+                                Text(
+                                    text = "${visible.size} result${if (visible.size == 1) "" else "s"} for '${query.trim()}'",
+                                    color = VybeDColors.Muted,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 4.dp,
+                                        bottom = 4.dp,
+                                    ),
+                                )
+                            }
+                            DiscoverRoomList(
+                                rooms = visible,
+                                modifier = Modifier.weight(1f),
+                                onRoomTap = { room ->
+                                    navGuard.tryNavigate { onOpenRoom(room) }
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
+
+/** SharedPreferences key for the persisted search history. */
+private const val SEARCH_HISTORY_KEY = "discover_search_history"
 
 /** Local category filter. LOCAL PLACEHOLDER — backend later. */
 private enum class DiscoverCategory(val label: String) {
@@ -327,7 +366,7 @@ private enum class DiscoverCategory(val label: String) {
 private fun DiscoverRoomList(
     rooms: List<RoomItem>,
     modifier: Modifier = Modifier,
-    onRoomTap: () -> Unit,
+    onRoomTap: (RoomItem) -> Unit,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -335,7 +374,7 @@ private fun DiscoverRoomList(
         items(rooms, key = { it.id }) { room ->
             DiscoverRoomRow(
                 room = room,
-                onTap = onRoomTap,
+                onTap = { onRoomTap(room) },
             )
         }
     }

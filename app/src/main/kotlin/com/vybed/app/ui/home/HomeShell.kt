@@ -200,10 +200,19 @@ fun HomeShell(appState: AppState) {
                     isRefreshing = partyState.isRefreshing,
                     onRefresh = { partyViewModel.refresh() },
                     navGuard = navGuard,
+                    onOpenRoom = { navGuard.tryNavigate { openRoom = it } },
                 )
-                2 -> FamilyScreen(navGuard = navGuard)
+                2 -> FamilyScreen(
+                    appState = appState,
+                    navGuard = navGuard,
+                    onOpenRoom = { navGuard.tryNavigate { openRoom = it } },
+                )
                 3 -> MessageScreen(navGuard = navGuard)
-                4 -> MeScreen(appState = appState, navGuard = navGuard)
+                4 -> MeScreen(
+                    appState = appState,
+                    navGuard = navGuard,
+                    onSelectTab = { tab -> navGuard.tryNavigate { selectedTab = tab } },
+                )
             }
 
             // Minimized-room bubble (Phase 3, Dart: MinimizedRoomBubble).

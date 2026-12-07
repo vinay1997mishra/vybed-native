@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -57,12 +59,10 @@ import kotlinx.coroutines.launch
  *   Me header). No avatar upload yet — avatar stays local-only until
  *   the avatar work lands.
  * - Display name field: prefilled from [AppState.displayName].
- * - Date of birth field: free text, "YYYY-MM-DD" hint (no date picker
- *   wired yet — Phase 2).
- * - Country / gender / language rows: show the local placeholder value;
- *   tap = notice, the pickers come in Phase 2. AppState stores these in
- *   local prefs but exposes no flows for them yet, so the rows show
- *   local placeholders.
+ * - Date of birth field: free text, "YYYY-MM-DD" hint.
+ * - Country / gender / language rows: LOCAL pickers (option dialogs);
+ *   the choice is kept locally and saved with the profile via
+ *   [AppState.applyLocalProfile] (local only, "vybed_local" prefs).
  * - Save: calls [AppState.applyLocalProfile] (local only, writes to the
  *   "vybed_local" prefs) + notice "Profile saved locally". Nothing is
  *   sent to any server.
@@ -77,16 +77,80 @@ fun ProfileEditScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit
 
     var name by remember(displayName) { mutableStateOf(displayName ?: "") }
     var dateOfBirth by remember { mutableStateOf("") }
-    // LOCAL PLACEHOLDER — backend later: AppState stores country /
-    // gender / language in local prefs but exposes no flows for them
-    // yet, so these start as local placeholders.
-    val countryCode by remember { mutableStateOf(COUNTRY_CODE_PLACEHOLDER) }
-    val countryName by remember { mutableStateOf(COUNTRY_NAME_PLACEHOLDER) }
-    val gender by remember { mutableStateOf<String?>(null) }
-    val language by remember { mutableStateOf(LANGUAGE_PLACEHOLDER) }
+    // Local pickers (Phase 4): AppState stores country / gender /
+    // language in local prefs but exposes no flows for them yet, so
+    // these start as local placeholders and are picked here.
+    var countryName by remember { mutableStateOf(COUNTRY_NAME_PLACEHOLDER) }
+    var gender by remember { mutableStateOf<String?>(null) }
+    var language by remember { mutableStateOf(LANGUAGE_PLACEHOLDER) }
+    // Which picker dialog is open: "country" / "gender" / "language" / null.
+    var picker by remember { mutableStateOf<String?>(null) }
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
+    }
+
+    // Local option-picker dialog (country / gender / language).
+    val openPicker = picker
+    if (openPicker != null) {
+        val (title, options, current, onPick) = when (openPicker) {
+            "country" -> Quadruple(
+                "Country",
+                COUNTRY_OPTIONS.map { it.second },
+                countryName,
+            ) { picked: String ->
+                countryName = picked
+                picker = null
+            }
+            "gender" -> Quadruple(
+                "Gender",
+                GENDER_OPTIONS,
+                gender,
+            ) { picked: String ->
+                gender = picked
+                picker = null
+            }
+            else -> Quadruple(
+                "Language",
+                LANGUAGE_OPTIONS,
+                language,
+            ) { picked: String ->
+                language = picked
+                picker = null
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { picker = null },
+            title = { Text(title, color = Color.White) },
+            text = {
+                Column {
+                    for (option in options) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    navGuard.tryNavigate { onPick(option) }
+                                }
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                if (current == option) "●  $option" else "○  $option",
+                                color = if (current == option) VybeDColors.Gold else Color.White,
+                                fontSize = 15.sp,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { picker = null }) {
+                    Text("Close", color = VybeDColors.Gold)
+                }
+            },
+            containerColor = VybeDColors.PurpleMid,
+        )
     }
 
     Scaffold(
@@ -127,7 +191,7 @@ fun ProfileEditScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit
                     .border(2.dp, VybeDColors.Gold, CircleShape)
                     .clickable {
                         navGuard.tryNavigate {
-                            notice("Avatar upload comes in Phase 2.")
+                            notice("Avatar photos are not available yet.")
                         }
                     },
                 contentAlignment = Alignment.Center,
@@ -141,7 +205,7 @@ fun ProfileEditScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Tap avatar to change (coming soon)",
+                text = "Avatar photos are not available yet",
                 color = VybeDColors.Muted,
                 fontSize = 12.sp,
             )
@@ -183,32 +247,26 @@ fun ProfileEditScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit
             )
             Spacer(modifier = Modifier.height(16.dp))
 
-            // ---- Country / gender / language rows (pickers in Phase 2) ----
+            // ---- Country / gender / language rows (local pickers) ----
             EditRow(
                 label = "Country",
                 value = countryName,
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("Country picker comes in Phase 2.")
-                    }
+                    navGuard.tryNavigate { picker = "country" }
                 },
             )
             EditRow(
                 label = "Gender",
                 value = gender ?: "Not set",
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("Gender picker comes in Phase 2.")
-                    }
+                    navGuard.tryNavigate { picker = "gender" }
                 },
             )
             EditRow(
                 label = "Language",
                 value = language,
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("Language settings come in Phase 2.")
-                    }
+                    navGuard.tryNavigate { picker = "language" }
                 },
             )
             Spacer(modifier = Modifier.height(24.dp))
@@ -246,7 +304,8 @@ fun ProfileEditScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit
                                 appState.applyLocalProfile(
                                     displayName = name.trim(),
                                     dateOfBirth = dateOfBirth.trim(),
-                                    countryCode = countryCode,
+                                    countryCode = COUNTRY_OPTIONS.firstOrNull { it.second == countryName }?.first
+                                        ?: COUNTRY_CODE_PLACEHOLDER,
                                     countryName = countryName,
                                     gender = gender,
                                     language = language,
@@ -278,6 +337,41 @@ private const val COUNTRY_NAME_PLACEHOLDER: String = "India"
 
 /** Local placeholder language — AppState exposes no language flow yet. */
 private const val LANGUAGE_PLACEHOLDER: String = "English"
+
+/** Local picker options (code to name) for the country picker. */
+private val COUNTRY_OPTIONS: List<Pair<String, String>> = listOf(
+    "IN" to "India",
+    "PK" to "Pakistan",
+    "BD" to "Bangladesh",
+    "NP" to "Nepal",
+    "US" to "United States",
+    "GB" to "United Kingdom",
+    "AE" to "UAE",
+    "CA" to "Canada",
+    "AU" to "Australia",
+)
+
+/** Local picker options for the gender picker. */
+private val GENDER_OPTIONS: List<String> = listOf(
+    "Male",
+    "Female",
+    "Other",
+    "Prefer not to say",
+)
+
+/** Local picker options for the language picker. */
+private val LANGUAGE_OPTIONS: List<String> = listOf(
+    "English",
+    "Hindi",
+)
+
+/** Four values for the picker dialog: title, options, current, onPick. */
+private data class Quadruple(
+    val title: String,
+    val options: List<String>,
+    val current: String?,
+    val onPick: (String) -> Unit,
+)
 
 @Composable
 private fun editFieldColors() = TextFieldDefaults.colors(
