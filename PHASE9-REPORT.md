@@ -66,7 +66,7 @@ literals in the app, ~190 routes handled in the Worker).
 | Group | Flutter methods | Native status |
 |---|---|---|
 | 2.1 Auth / session / config | health, authConfig, apiConfig, email OTP start/verify/complete/login, Google session, bind-google, refresh | ✅ PR #27 (foundation, 17 endpoints) |
-| 2.2 Users / profile / social | userProfile, saveUserProfile, + follows/friends/search/visitors/block | ⚠️ PARTIAL — profile only (PR #27); rest in a later PR |
+| 2.2 Users / profile / social | userProfile, saveUserProfile, language, avatar, by-public-id, visitors, search, social stats, follow status/set, followers, following, blocked list/set, friends add/remove, profile media, profile trends, medals, ID level | ✅ PR #28 (22 methods; profile itself was already in PR #27) |
 | 2.3 Rooms | listRooms, createRoom, roomMembers, + seats/members/settings/requests/invites/locks/kick/ban/delete | ⚠️ PARTIAL — list/create/members only (PR #27); rest in a later PR |
 | 2.4 Gifts / store / cosmetics / VIP | giftCatalog, + send gift, store, VIP | ⚠️ PARTIAL — catalog only (PR #27); rest in a later PR |
 | 2.5 Wallet / coins / diamonds / rewards | wallet, + ledger, transfers, role wallets, recharge | ⚠️ PARTIAL — wallet only (PR #27); rest in a later PR |
@@ -97,12 +97,16 @@ Unit tests only (no network, no MockWebServer):
 
 - `BackendApiTest` (3): idempotency-key format (`<millis>-<rand>-<rand>`),
   uniqueness, consecutive keys differ.
-- `ModelsTest` (parked, restored): model defaults + lenient scalars.
+- `ModelsTest` (11, restored in PR #27): model defaults + lenient scalars.
 - `ApiOriginTest` (4, restored in PR #26): fragment decode shape,
   `toWebSocketOrigin` conversions.
+- `ModelsUsersTest` (9, PR #28): social stats / visitors / followers /
+  search / profile media / medals / ID level / blocked decode + request
+  body encoding.
 
-**Count: 147 unit tests after PR #26 + foundation tests (see §6).**
-Full suite green on GitHub CI on every PR + every main run.
+**Count: 170 unit tests** (147 after PR #26 + 14 foundation in PR #27 +
+9 users in PR #28). Full suite green on GitHub CI on every PR + every
+main run.
 
 ## §5 — Direct-connect design (so connect works in one go)
 
@@ -129,6 +133,7 @@ keys, session hook — all in place now.
 | PR | Branch | What | CI | Main CI |
 |---|---|---|---|---|
 | #27 | `phase9-foundation` | Foundation: `Models.kt` + `BackendApi.kt` (17 endpoints: health/config, email OTP, Google session, bind-google, refresh, list/create rooms, room members, wallet, user profile, save profile, gift catalog) restored from `parked-backend/` with the session decoupled to providers; `BackendApiTest` + `ModelsTest` restored; this report created | _ | _ |
+| #28 | `phase9-users` | Users/social (§2.2): `ModelsUsers.kt` (all shapes verified against Worker handlers + Dart call sites) + 22 methods in interface/service/impl + `ModelsUsersTest` (9 tests) | _ | _ |
 
 ## §7 — Blockers / honest limits
 

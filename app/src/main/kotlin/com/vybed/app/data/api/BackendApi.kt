@@ -8,6 +8,7 @@ import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -153,6 +154,80 @@ interface BackendApi {
 
     /** `GET /api/gifts/catalog?user_id=` — server-authoritative prices. */
     suspend fun giftCatalog(userId: String): GiftCatalogResponse?
+
+    // -- Users / profile / social (Phase 9, group §2.2) ---------------------
+
+    /** `POST /api/users/language` — `{user_id, language}`. */
+    suspend fun setUserLanguage(userId: String, language: String): OkResponse?
+
+    /** `POST /api/users/avatar` — `{user_id, avatar_key}`. */
+    suspend fun setUserAvatar(userId: String, avatarKey: String): OkResponse?
+
+    /** `GET /api/users/by-public-id?public_id=` — lookup by public ID. */
+    suspend fun userByPublicId(publicId: String): UserByPublicIdResponse?
+
+    /** `GET /api/users/:id/visitors` — last 50 visitors + ever-growing total. */
+    suspend fun profileVisitorsSummary(userId: String): VisitorsResponse?
+
+    /** `GET /api/search?q=` — rooms by name/ID + users by name/public ID. */
+    suspend fun search(query: String): SearchResponse?
+
+    /** `GET /api/social/stats?user_id=` — follow/fans/wealth/charm counts. */
+    suspend fun socialStats(userId: String): SocialStatsResponse?
+
+    /** `GET /api/social/follow?user_id=&target_user_id=` — follow status. */
+    suspend fun followStatus(userId: String, targetUserId: String): FollowStatusResponse?
+
+    /** `POST /api/social/follow` — follow/unfollow. */
+    suspend fun setUserFollow(userId: String, targetUserId: String, follow: Boolean): FollowResponse?
+
+    /** `GET /api/social/followers?user_id=` — followers list. */
+    suspend fun followers(userId: String): FollowersResponse?
+
+    /** `GET /api/social/following?user_id=` — following list. */
+    suspend fun following(userId: String): FollowingResponse?
+
+    /** `GET /api/social/blocked?user_id=` — block list. */
+    suspend fun blockedUsers(userId: String): BlockedUsersResponse?
+
+    /** `POST /api/social/block` — block/unblock. */
+    suspend fun setUserBlocked(userId: String, targetUserId: String, blocked: Boolean): BlockResponse?
+
+    /** `GET /api/friends?user_id=` — friends list. */
+    suspend fun friends(userId: String): FriendsResponse?
+
+    /** `POST /api/friends/add` — add a friend. */
+    suspend fun addFriend(userId: String, friendUserId: String): OkResponse?
+
+    /** `POST /api/friends/remove` — remove a friend. */
+    suspend fun removeFriend(userId: String, friendUserId: String): OkResponse?
+
+    /** `GET /api/profile-media[?user_id=]` — profile media slots. */
+    suspend fun profileMedia(userId: String?): ProfileMediaResponse?
+
+    /** `POST /api/profile-media` — save a media slot. */
+    suspend fun saveProfileMedia(slot: String, assetKey: String): OkResponse?
+
+    /** `DELETE /api/profile-media` — remove a media slot. */
+    suspend fun deleteProfileMedia(slot: String): OkResponse?
+
+    /** `GET /api/profile/trends?user_id=&limit=` — profile trend posts. */
+    suspend fun profileTrends(userId: String, limit: Int = 40): ProfileTrendsResponse?
+
+    /** `POST /api/profile/trends` — add a trend post. */
+    suspend fun addProfileTrend(userId: String, text: String): AddProfileTrendResponse?
+
+    /** `GET /api/medals?user_id=` — medals (gifter/charm/ID-level derived). */
+    suspend fun medals(userId: String): MedalsResponse?
+
+    /** `GET /api/id-level?user_id=` — ID level / EXP / rewards. */
+    suspend fun idLevelStatus(userId: String): IdLevelResponse?
+
+    /** `POST /api/id-level/room-share` — room-share daily EXP. */
+    suspend fun shareRoomForIdLevel(userId: String, roomId: String): IdLevelShareResponse?
+
+    /** `POST /api/id-level/rewards/claim` — claim a level reward. */
+    suspend fun claimIdLevelReward(userId: String, level: Int): OkResponse?
 }
 
 /**
@@ -215,6 +290,86 @@ internal interface BackendService {
 
     @GET("/api/gifts/catalog")
     suspend fun giftCatalog(@Query("user_id") userId: String): Response<GiftCatalogResponse>
+
+    // -- Users / profile / social (Phase 9, group §2.2) ---------------------
+
+    @POST("/api/users/language")
+    suspend fun setUserLanguage(@Body body: SetUserLanguageRequest): Response<OkResponse>
+
+    @POST("/api/users/avatar")
+    suspend fun setUserAvatar(@Body body: SetUserAvatarRequest): Response<OkResponse>
+
+    @GET("/api/users/by-public-id")
+    suspend fun userByPublicId(@Query("public_id") publicId: String): Response<UserByPublicIdResponse>
+
+    @GET("/api/users/{id}/visitors")
+    suspend fun profileVisitorsSummary(@Path("id") userId: String): Response<VisitorsResponse>
+
+    @GET("/api/search")
+    suspend fun search(@Query("q") query: String): Response<SearchResponse>
+
+    @GET("/api/social/stats")
+    suspend fun socialStats(@Query("user_id") userId: String): Response<SocialStatsResponse>
+
+    @GET("/api/social/follow")
+    suspend fun followStatus(
+        @Query("user_id") userId: String,
+        @Query("target_user_id") targetUserId: String,
+    ): Response<FollowStatusResponse>
+
+    @POST("/api/social/follow")
+    suspend fun setUserFollow(@Body body: SetUserFollowRequest): Response<FollowResponse>
+
+    @GET("/api/social/followers")
+    suspend fun followers(@Query("user_id") userId: String): Response<FollowersResponse>
+
+    @GET("/api/social/following")
+    suspend fun following(@Query("user_id") userId: String): Response<FollowingResponse>
+
+    @GET("/api/social/blocked")
+    suspend fun blockedUsers(@Query("user_id") userId: String): Response<BlockedUsersResponse>
+
+    @POST("/api/social/block")
+    suspend fun setUserBlocked(@Body body: SetUserBlockedRequest): Response<BlockResponse>
+
+    @GET("/api/friends")
+    suspend fun friends(@Query("user_id") userId: String): Response<FriendsResponse>
+
+    @POST("/api/friends/add")
+    suspend fun addFriend(@Body body: AddFriendRequest): Response<OkResponse>
+
+    @POST("/api/friends/remove")
+    suspend fun removeFriend(@Body body: RemoveFriendRequest): Response<OkResponse>
+
+    @GET("/api/profile-media")
+    suspend fun profileMedia(@Query("user_id") userId: String?): Response<ProfileMediaResponse>
+
+    @POST("/api/profile-media")
+    suspend fun saveProfileMedia(@Body body: SaveProfileMediaRequest): Response<OkResponse>
+
+    @DELETE("/api/profile-media")
+    suspend fun deleteProfileMedia(@Body body: DeleteProfileMediaRequest): Response<OkResponse>
+
+    @GET("/api/profile/trends")
+    suspend fun profileTrends(
+        @Query("user_id") userId: String,
+        @Query("limit") limit: Int,
+    ): Response<ProfileTrendsResponse>
+
+    @POST("/api/profile/trends")
+    suspend fun addProfileTrend(@Body body: AddProfileTrendRequest): Response<AddProfileTrendResponse>
+
+    @GET("/api/medals")
+    suspend fun medals(@Query("user_id") userId: String): Response<MedalsResponse>
+
+    @GET("/api/id-level")
+    suspend fun idLevelStatus(@Query("user_id") userId: String): Response<IdLevelResponse>
+
+    @POST("/api/id-level/room-share")
+    suspend fun shareRoomForIdLevel(@Body body: ShareRoomForIdLevelRequest): Response<IdLevelShareResponse>
+
+    @POST("/api/id-level/rewards/claim")
+    suspend fun claimIdLevelReward(@Body body: ClaimIdLevelRewardRequest): Response<OkResponse>
 }
 
 /**
@@ -314,6 +469,80 @@ internal class BackendApiImpl(
 
     override suspend fun giftCatalog(userId: String): GiftCatalogResponse? =
         safeCall { service.giftCatalog(userId) }
+
+    // -- Users / profile / social (Phase 9, group §2.2) ---------------------
+
+    override suspend fun setUserLanguage(userId: String, language: String): OkResponse? =
+        safeCall { service.setUserLanguage(SetUserLanguageRequest(userId, language)) }
+
+    override suspend fun setUserAvatar(userId: String, avatarKey: String): OkResponse? =
+        safeCall { service.setUserAvatar(SetUserAvatarRequest(userId, avatarKey)) }
+
+    override suspend fun userByPublicId(publicId: String): UserByPublicIdResponse? =
+        safeCall { service.userByPublicId(publicId) }
+
+    override suspend fun profileVisitorsSummary(userId: String): VisitorsResponse? =
+        safeCall { service.profileVisitorsSummary(userId) }
+
+    override suspend fun search(query: String): SearchResponse? =
+        safeCall { service.search(query) }
+
+    override suspend fun socialStats(userId: String): SocialStatsResponse? =
+        safeCall { service.socialStats(userId) }
+
+    override suspend fun followStatus(userId: String, targetUserId: String): FollowStatusResponse? =
+        safeCall { service.followStatus(userId, targetUserId) }
+
+    override suspend fun setUserFollow(userId: String, targetUserId: String, follow: Boolean): FollowResponse? =
+        safeCall { service.setUserFollow(SetUserFollowRequest(userId, targetUserId, follow)) }
+
+    override suspend fun followers(userId: String): FollowersResponse? =
+        safeCall { service.followers(userId) }
+
+    override suspend fun following(userId: String): FollowingResponse? =
+        safeCall { service.following(userId) }
+
+    override suspend fun blockedUsers(userId: String): BlockedUsersResponse? =
+        safeCall { service.blockedUsers(userId) }
+
+    override suspend fun setUserBlocked(userId: String, targetUserId: String, blocked: Boolean): BlockResponse? =
+        safeCall { service.setUserBlocked(SetUserBlockedRequest(userId, targetUserId, blocked)) }
+
+    override suspend fun friends(userId: String): FriendsResponse? =
+        safeCall { service.friends(userId) }
+
+    override suspend fun addFriend(userId: String, friendUserId: String): OkResponse? =
+        safeCall { service.addFriend(AddFriendRequest(userId, friendUserId)) }
+
+    override suspend fun removeFriend(userId: String, friendUserId: String): OkResponse? =
+        safeCall { service.removeFriend(RemoveFriendRequest(userId, friendUserId)) }
+
+    override suspend fun profileMedia(userId: String?): ProfileMediaResponse? =
+        safeCall { service.profileMedia(userId) }
+
+    override suspend fun saveProfileMedia(slot: String, assetKey: String): OkResponse? =
+        safeCall { service.saveProfileMedia(SaveProfileMediaRequest(slot, assetKey)) }
+
+    override suspend fun deleteProfileMedia(slot: String): OkResponse? =
+        safeCall { service.deleteProfileMedia(DeleteProfileMediaRequest(slot, true)) }
+
+    override suspend fun profileTrends(userId: String, limit: Int): ProfileTrendsResponse? =
+        safeCall { service.profileTrends(userId, limit) }
+
+    override suspend fun addProfileTrend(userId: String, text: String): AddProfileTrendResponse? =
+        safeCall { service.addProfileTrend(AddProfileTrendRequest(userId, text)) }
+
+    override suspend fun medals(userId: String): MedalsResponse? =
+        safeCall { service.medals(userId) }
+
+    override suspend fun idLevelStatus(userId: String): IdLevelResponse? =
+        safeCall { service.idLevelStatus(userId) }
+
+    override suspend fun shareRoomForIdLevel(userId: String, roomId: String): IdLevelShareResponse? =
+        safeCall { service.shareRoomForIdLevel(ShareRoomForIdLevelRequest(userId, roomId)) }
+
+    override suspend fun claimIdLevelReward(userId: String, level: Int): OkResponse? =
+        safeCall { service.claimIdLevelReward(ClaimIdLevelRewardRequest(userId, level)) }
 }
 
 /**
