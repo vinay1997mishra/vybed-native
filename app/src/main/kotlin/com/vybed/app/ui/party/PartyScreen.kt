@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
@@ -1132,22 +1133,18 @@ private fun RoomCard(room: RoomItem, onTap: () -> Unit) {
                 .background(VybeDColors.PurpleCard)
                 .clickable(onClick = onTap),
         ) {
-            // TODO: avatar image from avatarKey — no avatar source in the
-            // local-only build. Initial-letter tile until the backend
-            // arrives (avatarKey -> file URL).
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(VybeDColors.PurpleFallback),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = room.name.firstOrNull()?.uppercase() ?: "?",
-                    color = Color(0xFFB1A6FF),
-                    fontSize = 38.sp,
-                    fontWeight = FontWeight.Black,
-                )
-            }
+            // GIF DP: room picture (animated .gif when the backend
+            // delivers an avatar URL for the room); initial tile until
+            // then (avatarKey -> file URL).
+            UserAvatar(
+                imageUrl = null,
+                displayName = room.name,
+                modifier = Modifier.fillMaxSize(),
+                background = VybeDColors.PurpleFallback,
+                textColor = Color(0xFFB1A6FF),
+                fontSize = 38.sp,
+                shape = RoundedCornerShape(14.dp),
+            )
             // Bottom gradient + room name.
             Box(
                 modifier = Modifier

@@ -73,6 +73,7 @@ import com.vybed.app.ui.gifts.GiftCategory
 import com.vybed.app.ui.gifts.GiftItem
 import com.vybed.app.ui.gifts.giftItemForOwned
 import com.vybed.app.ui.gifts.giftsForCategory
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
@@ -392,22 +393,14 @@ private fun ConversationRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // LOCAL PLACEHOLDER — backend later: no avatar source yet;
-        // initial-letter tile until the backend arrives.
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(VybeDColors.PurpleMid),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = conversation.name.firstOrNull()?.uppercase() ?: "?",
-                color = VybeDColors.Gold,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Black,
-            )
-        }
+        // GIF DP: conversation avatar (animated .gif when the backend
+        // delivers an avatar URL); initial tile until then.
+        UserAvatar(
+            imageUrl = null,
+            displayName = conversation.name,
+            modifier = Modifier.size(48.dp),
+            fontSize = 20.sp,
+        )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -540,20 +533,12 @@ private fun UserPickerScreen(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(VybeDColors.PurpleMid),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = user.name.firstOrNull()?.uppercase() ?: "?",
-                                color = VybeDColors.Gold,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Black,
-                            )
-                        }
+                        UserAvatar(
+                            imageUrl = null,
+                            displayName = user.name,
+                            modifier = Modifier.size(44.dp),
+                            fontSize = 18.sp,
+                        )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = user.name,
@@ -694,20 +679,12 @@ private fun ChatScreen(
                     tint = Color.White,
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(VybeDColors.PurpleMid),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = conversation.name.firstOrNull()?.uppercase() ?: "?",
-                    color = VybeDColors.Gold,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Black,
-                )
-            }
+            UserAvatar(
+                imageUrl = null,
+                displayName = conversation.name,
+                modifier = Modifier.size(40.dp),
+                fontSize = 17.sp,
+            )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = conversation.name,

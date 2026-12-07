@@ -73,6 +73,7 @@ import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.store.CosmeticsStore
 import com.vybed.app.ui.store.StoreCatalog
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
 
@@ -806,11 +807,17 @@ private fun SeatTile(
             contentAlignment = Alignment.Center,
         ) {
             if (occupantName != null) {
-                Text(
-                    text = occupantName.firstOrNull()?.uppercase() ?: "?",
-                    color = Color(0xFFB1A6FF),
+                // GIF DP: seat avatar image (animated .gif) when the
+                // backend delivers one; initial tile until then. The seat
+                // circle (background + ring) stays on the outer Box, so
+                // this one is transparent with no border of its own.
+                UserAvatar(
+                    imageUrl = null,
+                    displayName = occupantName,
+                    modifier = Modifier.size(size),
+                    background = Color.Transparent,
+                    textColor = Color(0xFFB1A6FF),
                     fontSize = if (size < 48.dp) 18.sp else 22.sp,
-                    fontWeight = FontWeight.Black,
                 )
                 // Mic badge, bottom-right (local state: only my mic flips).
                 Box(

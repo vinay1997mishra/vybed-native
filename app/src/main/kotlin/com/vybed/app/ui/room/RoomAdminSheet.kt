@@ -1,5 +1,6 @@
 package com.vybed.app.ui.room
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.settings.BlocklistStore
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.theme.VybeDColors
 
 /**
@@ -69,21 +71,17 @@ fun RoomAdminSheet(
     ) {
         // ---- Profile header ----
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(VybeDColors.PurpleFallback)
-                    .border(2.dp, VybeDColors.Gold, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = userName.firstOrNull()?.uppercase() ?: "?",
-                    color = Color(0xFFB1A6FF),
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Black,
-                )
-            }
+            // GIF DP: member avatar (animated .gif when the backend
+            // delivers an avatar URL); initial tile until then.
+            UserAvatar(
+                imageUrl = null,
+                displayName = userName,
+                modifier = Modifier.size(56.dp),
+                background = VybeDColors.PurpleFallback,
+                textColor = Color(0xFFB1A6FF),
+                fontSize = 24.sp,
+                border = BorderStroke(2.dp, VybeDColors.Gold),
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

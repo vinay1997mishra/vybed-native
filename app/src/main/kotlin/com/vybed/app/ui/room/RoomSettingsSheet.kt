@@ -1,5 +1,6 @@
 package com.vybed.app.ui.room
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.theme.VybeDColors
 
 /** Which settings section to show first (from Basic Tools routing). */
@@ -130,23 +132,18 @@ fun RoomSettingsSheet(
     fun generalSection() {
         sectionTitle("Room")
         Spacer(modifier = Modifier.height(8.dp))
-        // Room DP placeholder: initial-letter tile.
+        // Room DP placeholder: GIF DP — room picture (animated .gif
+        // when the backend delivers an avatar URL); initial tile until then.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(VybeDColors.PurpleFallback)
-                    .border(2.dp, VybeDColors.Gold, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = uiState.roomName.firstOrNull()?.uppercase() ?: "?",
-                    color = Color(0xFFB1A6FF),
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Black,
-                )
-            }
+            UserAvatar(
+                imageUrl = null,
+                displayName = uiState.roomName,
+                modifier = Modifier.size(56.dp),
+                background = VybeDColors.PurpleFallback,
+                textColor = Color(0xFFB1A6FF),
+                fontSize = 24.sp,
+                border = BorderStroke(2.dp, VybeDColors.Gold),
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Column {
                 Text(text = "Room picture", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)

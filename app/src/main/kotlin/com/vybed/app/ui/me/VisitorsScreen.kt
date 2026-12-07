@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 
@@ -114,20 +115,16 @@ fun VisitorsScreen(navGuard: NavGuard, onBack: () -> Unit) {
                                 .padding(vertical = 10.dp, horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(VybeDColors.PurpleFallback),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = entry.displayName.firstOrNull()?.uppercase() ?: "?",
-                                    color = Color(0xFFB1A6FF),
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Black,
-                                )
-                            }
+                            // GIF DP: visitor avatar (animated .gif when
+                            // the backend delivers an avatar URL).
+                            UserAvatar(
+                                imageUrl = null,
+                                displayName = entry.displayName,
+                                modifier = Modifier.size(44.dp),
+                                background = VybeDColors.PurpleFallback,
+                                textColor = Color(0xFFB1A6FF),
+                                fontSize = 18.sp,
+                            )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(

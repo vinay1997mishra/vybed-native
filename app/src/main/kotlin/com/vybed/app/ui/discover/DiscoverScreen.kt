@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.theme.VybeDColors
@@ -389,22 +390,14 @@ private fun DiscoverRoomRow(room: RoomItem, onTap: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // TODO: avatar image from avatarKey — no avatar source in the
-        // local-only build. Initial-letter tile until the backend arrives.
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(VybeDColors.PurpleMid),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = room.name.firstOrNull()?.uppercase() ?: "?",
-                color = VybeDColors.Gold,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Black,
-            )
-        }
+        // GIF DP: room picture (animated .gif when the backend delivers
+        // an avatar URL for the room); initial tile until then.
+        UserAvatar(
+            imageUrl = null,
+            displayName = room.name,
+            modifier = Modifier.size(48.dp),
+            fontSize = 20.sp,
+        )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

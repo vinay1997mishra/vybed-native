@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
+import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.FamilyRankRow
 import com.vybed.app.ui.party.PodiumPlace
@@ -448,20 +449,15 @@ private fun FamilyHomeContent(
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(VybeDColors.Gold.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = family.name.firstOrNull()?.uppercase() ?: "?",
-                        color = VybeDColors.Gold,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Black,
-                    )
-                }
+                // GIF DP: family icon (animated .gif when the backend
+                // delivers an image URL for the family).
+                UserAvatar(
+                    imageUrl = null,
+                    displayName = family.name,
+                    modifier = Modifier.size(52.dp),
+                    background = VybeDColors.Gold.copy(alpha = 0.18f),
+                    fontSize = 22.sp,
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
