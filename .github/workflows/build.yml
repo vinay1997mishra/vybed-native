@@ -25,3 +25,35 @@ jobs:
         with:
           name: debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+  # Compose UI tests (Phase 8 follow-up, §5 #20): the first real UI
+  # tests in this repo. They need a device to EXECUTE, so this job
+  # only COMPILE-checks them (`assembleDebugAndroidTest`) — the
+  # unit-test job above stays fast and emulator-free.
+  #
+  # Why not `connectedDebugAndroidTest` (CI-proven 2026-12-08, three
+  # runner types tried, all failed the same way):
+  # - ubuntu-latest (= ubuntu-26.04): NO KVM — the action falls back
+  #   to `-accel off`, and the x86_64 image refuses to boot
+  #   ("Software CPU emulation (-accel off) is not supported").
+  # - ubuntu-24.04: same — "You're running a Linux VM where hardware
+  #   acceleration is not available", same `-accel off` refusal.
+  # - macos-latest: NO nested virtualization — the ARM emulator fails
+  #   with "HVF error: HV_UNSUPPORTED".
+  # The hosted runners here cannot boot an Android emulator at all.
+  # The tests are real and runnable on any KVM/HVF-capable machine or
+  # a real device (`connectedDebugAndroidTest` locally / on such a
+  # runner); switching this job back to it is a one-line change when
+  # such a runner exists. Until then, CI proves the tests compile on
+  # every PR, and §5 #20 stays PARTIAL with this exact gap.
+  ui-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Compile UI tests (no emulator on hosted runners)
+        run: ./gradlew assembleDebugAndroidTest --stacktrace

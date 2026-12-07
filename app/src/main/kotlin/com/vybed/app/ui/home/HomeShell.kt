@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -139,6 +140,10 @@ fun HomeShell(appState: AppState) {
                             onClick = {
                                 navGuard.tryNavigate { selectedTab = index }
                             },
+                            // Test tag for the Compose UI tests (VybeDAppTest):
+                            // the tab label text also appears as a screen
+                            // title, so the tests select the tab by tag.
+                            modifier = Modifier.testTag("tab_$label"),
                             icon = {
                                 Icon(
                                     imageVector = icon,
