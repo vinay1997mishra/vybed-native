@@ -213,6 +213,17 @@ data class GiftEffect(
     val id: Long,
 )
 
+/**
+ * A vehicle entry effect to show in the room ([EntryEffectOverlay]):
+ * who entered and on which vehicle. Id is monotonic like the gift
+ * effect id, for the same reason (same-millisecond entries).
+ */
+data class EntryEffect(
+    val userName: String,
+    val vehicleEmoji: String,
+    val id: Long,
+)
+
 /** Placeholder seat-requesters (local only, SeatManageSheet). */
 val PLACEHOLDER_SEAT_REQUESTERS: List<String> = listOf("local-guest-3", "local-guest-4")
 
@@ -245,6 +256,32 @@ class RoomViewModel(
     /** Clears the current gift effect (the overlay auto-clears too). */
     fun clearGiftEffect() {
         _lastGiftEffect.value = null
+    }
+
+    private val _lastEntryEffect = MutableStateFlow<EntryEffect?>(null)
+    /** The vehicle entry effect the overlay is showing right now, if any. */
+    val lastEntryEffect: StateFlow<EntryEffect?> = _lastEntryEffect.asStateFlow()
+
+    /**
+     * Shows a vehicle entry effect (native animation, Phase 8): the
+     * user rides in on their vehicle. Skipped when entry or vehicle
+     * effects are blocked (Basic Tools -> Block effects), and when
+     * there is no vehicle to ride (below VIP5 with nothing equipped).
+     */
+    fun showEntryEffect(userName: String, vehicleEmoji: String) {
+        if (vehicleEmoji.isBlank()) return
+        val state = _uiState.value
+        if (state.blockEntryEffects || state.blockVehicleEffects) return
+        _lastEntryEffect.value = EntryEffect(
+            userName = userName,
+            vehicleEmoji = vehicleEmoji,
+            id = GiftEffectIds.next(),
+        )
+    }
+
+    /** Clears the current entry effect (the overlay auto-clears too). */
+    fun clearEntryEffect() {
+        _lastEntryEffect.value = null
     }
 
     /** Display name for a seated user id (owner / me / placeholder guest). */

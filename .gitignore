@@ -23,3 +23,6 @@ flutter-original/
 .DS_Store
 parked-backend/
 PHASE1-REPORT.md
+
+# Local GitHub API helper (surrogate credential) — never in the repo.
+gh_api.py

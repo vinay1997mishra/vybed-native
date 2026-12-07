@@ -1,0 +1,90 @@
+package com.vybed.app.ui.room
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.theme.VybeDColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/**
+ * Vehicle entry effect — Phase 8 polish, NATIVE animation.
+ *
+ * When a user sits down in a room, they ride in on their vehicle:
+ * the vehicle glyph slides in from the left with a gold trail,
+ * pauses in the middle with the user's name, then fades (~2s total)
+ * and auto-clears. No click handler — taps pass through, like the
+ * gift overlay. Skipped entirely when entry/vehicle effects are
+ * blocked (Basic Tools -> Block effects) — the ViewModel never sets
+ * the effect in that case.
+ *
+ * The full-screen server video stays in the full app; this native
+ * animation is what the phone shows offline.
+ */
+@Composable
+fun EntryEffectOverlay(effect: EntryEffect?, onClear: () -> Unit) {
+    val current = effect ?: return
+    val offsetX = remember(current.id) { Animatable(-400f) }
+    val alpha = remember(current.id) { Animatable(1f) }
+
+    LaunchedEffect(current.id) {
+        // Ride in from the left, hold ~900ms, then fade out.
+        launch { offsetX.animateTo(0f, tween(durationMillis = 700)) }
+        delay(1600)
+        launch { alpha.animateTo(0f, tween(durationMillis = 400)) }
+        delay(400)
+        onClear()
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .alpha(alpha.value)
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+        ) {
+            Text(text = current.vehicleEmoji, fontSize = 72.sp)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "${current.userName} entered the room",
+                color = Color.Black,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(VybeDColors.GoldBright)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+    }
+}

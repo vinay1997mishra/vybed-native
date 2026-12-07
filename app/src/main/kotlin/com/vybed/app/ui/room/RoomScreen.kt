@@ -55,8 +55,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,8 +68,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vybed.app.data.state.AppState
+import com.vybed.app.ui.me.VipCatalog
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
+import com.vybed.app.ui.store.CosmeticsStore
+import com.vybed.app.ui.store.StoreCatalog
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
 
@@ -122,6 +128,11 @@ fun RoomScreen(
     // Gift effect on its own flow: the overlay used to collect the whole
     // uiState too (see GiftEffectOverlay) — one subscription less here.
     val giftEffect by viewModel.lastGiftEffect.collectAsState()
+    val entryEffect by viewModel.lastEntryEffect.collectAsState()
+    val myVipLevel by appState.vipLevel.collectAsState()
+    // Equipped cosmetics (vehicle for the entry effect).
+    val context = LocalContext.current
+    val cosmeticsStore = remember(context) { CosmeticsStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
@@ -170,6 +181,27 @@ fun RoomScreen(
             ?: "Guest"
     }
 
+    /**
+     * My vehicle emoji for the entry effect: the equipped vehicle
+     * first, else the highest vehicle my VIP level unlocks ("" below
+     * VIP5 with nothing equipped — then no vehicle effect shows).
+     * Declared before [onSeatTap] — local functions are only visible
+     * after their declaration point.
+     */
+    fun myVehicleEmoji(): String {
+        val equippedId = cosmeticsStore.equippedFor(StoreCatalog.KIND_VEHICLE)
+        val equippedEmoji = equippedId?.let { StoreCatalog.itemById(it)?.emoji }
+        if (!equippedEmoji.isNullOrBlank()) return equippedEmoji
+        return VipCatalog.vehicleEmojiForVipLevel(myVipLevel)
+    }
+
+    /**
+     * Placeholder guests have no VIP data locally, so their entry
+     * rides the first vehicle (VIP5 deer) — a placeholder, like the
+     * guest seats themselves; the backend will send the real vehicle.
+     */
+    fun guestVehicleEmoji(): String = VipCatalog.vehicleEmojiForVipLevel(5)
+
     fun onSeatTap(index: Int) {
         when {
             index == mySeatIndex -> viewModel.standUp()
@@ -178,7 +210,12 @@ fun RoomScreen(
             }
             index in uiState.lockedSeats -> notice("That seat is locked.")
             isSeated -> notice("You are already seated — tap your seat to stand up.")
-            else -> viewModel.sitDown()
+            else -> {
+                viewModel.sitDown()
+                // Phase 8: I ride in on my vehicle (equipped one, else
+                // my VIP-level vehicle). Blocked effects never show.
+                viewModel.showEntryEffect(viewModel.myDisplayName, myVehicleEmoji())
+            }
         }
     }
 
@@ -531,6 +568,12 @@ fun RoomScreen(
                             viewModel = viewModel,
                             onNotice = ::notice,
                             onClose = ::closeSheet,
+                            onUserSeated = { guestId ->
+                                viewModel.showEntryEffect(
+                                    seatName(guestId),
+                                    guestVehicleEmoji(),
+                                )
+                            },
                         )
                         RoomSheet.BLOCK_EFFECTS -> BlockEffectsSheet(
                             viewModel = viewModel,
@@ -559,6 +602,12 @@ fun RoomScreen(
                 effect = giftEffect,
                 combo = uiState.giftCombo,
                 onClear = { viewModel.clearGiftEffect() },
+            )
+
+            // ---- Vehicle entry overlay (native animation, taps pass through) ----
+            EntryEffectOverlay(
+                effect = entryEffect,
+                onClear = { viewModel.clearEntryEffect() },
             )
         }
     }
@@ -629,24 +678,74 @@ private fun RoomChatList(
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                Column {
-                    Text(
-                        text = message.senderName,
-                        color = if (message.isMine) {
-                            VybeDColors.Gold
-                        } else {
-                            VybeDColors.MutedDark
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = message.text,
-                        color = Color.White,
-                        fontSize = 14.sp,
-                    )
-                }
+                ChatBubble(
+                    isMine = message.isMine,
+                    senderName = message.senderName,
+                    text = message.text,
+                )
             }
+        }
+    }
+}
+
+/**
+ * Room chat bubble — Phase 8 polish, custom Canvas tail.
+ *
+ * Mine: gold-tinted bubble, right side, tail on the right. Others:
+ * purple bubble, left side, tail on the left. The tail is drawn with
+ * `drawBehind` so it juts out past the bubble's rounded edge (no clip
+ * — the LazyColumn's 12dp side padding leaves room for it).
+ */
+@Composable
+private fun ChatBubble(isMine: Boolean, senderName: String, text: String) {
+    val bubbleColor = if (isMine) {
+        VybeDColors.Gold.copy(alpha = 0.22f)
+    } else {
+        VybeDColors.PurpleCard
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
+    ) {
+        Text(
+            text = senderName,
+            color = if (isMine) {
+                VybeDColors.Gold
+            } else {
+                VybeDColors.MutedDark
+            },
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 2.dp),
+        )
+        Box(
+            modifier = Modifier
+                .drawBehind {
+                    // Small tail triangle jutting out of the bubble's top
+                    // edge, left for others / right for mine.
+                    val tail = Path().apply {
+                        if (isMine) {
+                            moveTo(size.width, 6.dp.toPx())
+                            lineTo(size.width + 8.dp.toPx(), 10.dp.toPx())
+                            lineTo(size.width, 18.dp.toPx())
+                        } else {
+                            moveTo(0f, 6.dp.toPx())
+                            lineTo(-8.dp.toPx(), 10.dp.toPx())
+                            lineTo(0f, 18.dp.toPx())
+                        }
+                        close()
+                    }
+                    drawPath(tail, bubbleColor)
+                }
+                .clip(RoundedCornerShape(12.dp))
+                .background(bubbleColor)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = text,
+                color = Color.White,
+                fontSize = 14.sp,
+            )
         }
     }
 }

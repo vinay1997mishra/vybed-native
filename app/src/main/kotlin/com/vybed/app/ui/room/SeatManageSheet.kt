@@ -44,6 +44,8 @@ fun SeatManageSheet(
     viewModel: RoomViewModel,
     onNotice: (String) -> Unit,
     onClose: () -> Unit,
+    /** Called with the requester id when a seat request is approved (room entry effect). */
+    onUserSeated: ((String) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -94,6 +96,7 @@ fun SeatManageSheet(
                         Button(
                             onClick = {
                                 viewModel.approveSeatRequest(requesterId)
+                                onUserSeated?.invoke(requesterId)
                                 onNotice("$name got a seat (local only).")
                             },
                             colors = ButtonDefaults.buttonColors(
