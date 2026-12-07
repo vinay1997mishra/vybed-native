@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
+import com.vybed.app.ui.components.AnimatedVipFrame
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 
@@ -127,10 +128,12 @@ fun VipCatalogScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit)
                                             title = "VIP ${frame.level} frame — ${frame.name}",
                                             lines = listOf(
                                                 "Animal: ${frame.animal}",
-                                                if (frame.animated) "Animated frame (video + still)." else "Still frame only — no animated video for VIP1–4.",
+                                                if (frame.animated) "Animated frame (native Canvas animation on this phone)." else "Still frame only — no animated video for VIP1–4.",
                                                 "Unlocked at VIP ${frame.level}.",
                                                 "Daily reward at this level (server rate): ${"%,d".format(VipCatalog.dailyRewardCoinsForLevel(frame.level))} coins/day.",
                                             ),
+                                            vipLevel = frame.level,
+                                            animated = frame.animated,
                                         )
                                     }
                                 },
@@ -285,9 +288,11 @@ fun VipCatalogScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit)
                                             title = "VIP ${card.level} profile card — ${card.name}",
                                             lines = listOf(
                                                 "Animal: ${card.animal}",
-                                                if (card.animated) "Animated profile-card video + still." else "Still profile card only — no video for VIP1–4.",
+                                                if (card.animated) "Animated profile card (native Canvas animation on this phone)." else "Still profile card only — no video for VIP1–4.",
                                                 "Validity: ${VipCatalog.validityDaysForLevel(card.level)} days. Unlocked at VIP ${card.level}.",
                                             ),
+                                            vipLevel = card.level,
+                                            animated = card.animated,
                                         )
                                     }
                                 },
@@ -306,6 +311,10 @@ private data class CatalogDetail(
     val emoji: String,
     val title: String,
     val lines: List<String>,
+    /** VIP level of the item (0 when none) — drives the animated frame. */
+    val vipLevel: Int = 0,
+    /** True when this item has a native Canvas animation (VIP5+ frames/cards). */
+    val animated: Boolean = false,
 )
 
 @Composable
@@ -361,16 +370,28 @@ private fun CatalogDetailScreen(detail: CatalogDetail, navGuard: NavGuard, onBac
         ) {
             MeSubHeader(title = "VIP item", navGuard = navGuard, onBack = onBack)
             Spacer(modifier = Modifier.height(20.dp))
-            Box(
-                modifier = Modifier
-                    .size(120.dp)
-                    .clip(CircleShape)
-                    .background(VybeDColors.PurpleMid)
-                    .border(2.dp, VybeDColors.Gold, CircleShape)
-                    .align(Alignment.CenterHorizontally),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(detail.emoji, fontSize = 56.sp)
+            // Phase 8: animated items (VIP5+) get the native Canvas
+            // frame animation; stills keep the plain gold circle.
+            if (detail.animated) {
+                AnimatedVipFrame(
+                    vipLevel = detail.vipLevel,
+                    size = 120.dp,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text(detail.emoji, fontSize = 56.sp)
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(120.dp)
+                        .clip(CircleShape)
+                        .background(VybeDColors.PurpleMid)
+                        .border(2.dp, VybeDColors.Gold, CircleShape)
+                        .align(Alignment.CenterHorizontally),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(detail.emoji, fontSize = 56.sp)
+                }
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
@@ -394,7 +415,13 @@ private fun CatalogDetailScreen(detail: CatalogDetail, navGuard: NavGuard, onBac
                 Spacer(modifier = Modifier.height(6.dp))
             }
             Spacer(modifier = Modifier.height(8.dp))
-            MeLocalNote("Still preview shown on this phone — the animated video plays from the server in the full app.")
+            MeLocalNote(
+                if (detail.animated) {
+                    "Native Canvas animation on this phone — the server video plays in the full app."
+                } else {
+                    "Still preview shown on this phone — no animated video for this level."
+                },
+            )
             Spacer(modifier = Modifier.height(16.dp))
         }
     }

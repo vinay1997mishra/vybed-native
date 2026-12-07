@@ -146,6 +146,18 @@ object VipCatalog {
         VipVehicle("vehicle_dragon", "Dragon", "🐉", "Air", "Mythic", 18, 14, "SUPER-premium realistic-anime Dragon — golden dragon flying through golden clouds and storm sky, roaring, massive golden fire + lightning superpower blast. Full-screen.", true),
     )
 
+    /**
+     * The vehicle emoji a user at [vipLevel] rides in on (highest
+     * vehicle whose min level they reach). "" below VIP5 — no vehicle
+     * exists yet. Pure: the room entry effect + the Me/store previews
+     * use this so the fallback is always the same vehicle.
+     */
+    fun vehicleEmojiForVipLevel(vipLevel: Int): String =
+        vehicles()
+            .filter { it.minVipLevel <= vipLevel }
+            .maxByOrNull { it.minVipLevel }
+            ?.emoji ?: ""
+
     // ---- Entry effects (18) ----
 
     data class VipEntryEffect(val level: Int, val name: String, val animal: String)

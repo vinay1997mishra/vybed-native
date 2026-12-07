@@ -45,6 +45,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
+import com.vybed.app.ui.components.AnimatedVipFrame
+import com.vybed.app.ui.components.vipFrameIsAnimated
 import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.navigation.NavGuard
@@ -205,21 +207,37 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
             Spacer(modifier = Modifier.height(16.dp))
 
             // ---- (a) Profile header: avatar in a gold frame, name + flag, UID ----
+            // Phase 8: VIP5+ gets the native Canvas animated frame around
+            // the avatar; below VIP5 the plain gold circle stays.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(VybeDColors.PurpleMid)
-                        .border(2.dp, VybeDColors.Gold, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = displayName?.firstOrNull()?.uppercase() ?: "?",
-                        color = VybeDColors.Gold,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Black,
-                    )
+                if (vipFrameIsAnimated(vipLevel)) {
+                    AnimatedVipFrame(
+                        vipLevel = vipLevel,
+                        size = 72.dp,
+                    ) {
+                        Text(
+                            text = displayName?.firstOrNull()?.uppercase() ?: "?",
+                            color = VybeDColors.Gold,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(VybeDColors.PurpleMid)
+                            .border(2.dp, VybeDColors.Gold, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = displayName?.firstOrNull()?.uppercase() ?: "?",
+                            color = VybeDColors.Gold,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
