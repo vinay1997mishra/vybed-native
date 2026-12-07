@@ -48,6 +48,7 @@ class AppState(context: Context) {
         private const val KEY_LANGUAGE = "language"
         private const val KEY_COINS = "coins"
         private const val KEY_DIAMONDS = "diamonds"
+        private const val KEY_VIP_LEVEL = "vip_level"
         private const val KEY_WALLET_TX = "wallet_tx_v1"
 
         /** Local demo balance, $1 = 8,000,000 coins scale. Local only. */
@@ -192,8 +193,21 @@ class AppState(context: Context) {
     )
     val diamonds: StateFlow<Long> = _diamonds.asStateFlow()
 
-    private val _vipLevel = MutableStateFlow(0)
+    private val _vipLevel = MutableStateFlow(
+        prefs.getInt(KEY_VIP_LEVEL, 0).coerceIn(0, 18),
+    )
     val vipLevel: StateFlow<Int> = _vipLevel.asStateFlow()
+
+    /**
+     * Sets the local VIP level (persisted). Used by the welcome pack
+     * (VIP1 free for 15 days). The full app sets VIP from the server;
+     * locally this is the only writer.
+     */
+    fun setVipLevel(level: Int) {
+        val safe = level.coerceIn(0, 18)
+        _vipLevel.value = safe
+        prefs.edit().putInt(KEY_VIP_LEVEL, safe).apply()
+    }
 
     private val _avatarKey = MutableStateFlow<String?>(null)
     val avatarKey: StateFlow<String?> = _avatarKey.asStateFlow()

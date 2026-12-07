@@ -49,6 +49,7 @@ import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.settings.SettingsScreen
+import com.vybed.app.ui.store.StoreScreen
 import com.vybed.app.ui.theme.VybeDColors
 import com.vybed.app.ui.wallet.WalletScreen
 import kotlinx.coroutines.launch
@@ -68,12 +69,14 @@ import kotlinx.coroutines.launch
  *     placeholder level) opens the local IdLevelScreen.
  * (e) Menu list, in this exact order: "Invite new users to earn coins",
  *     "Medal of Honor", "Unique ID", "Customization Center", "Shop", "Family",
- *     "CP Nest", "Reward Records", "Feedback", "Settings" — every row
- *     opens a real local screen: InviteScreen, MedalScreen,
- *     ProfileEditScreen, H5 store, the native Family bottom tab
+ *     "CP Nest", "Reward Records", "Weekly sign-in", "Welcome pack",
+ *     "Feedback", "Settings" — every row opens a real local screen:
+ *     InviteScreen, MedalScreen, UniqueIdScreen, ProfileEditScreen,
+ *     the native StoreScreen (Shop), the native Family bottom tab
  *     (via [onSelectTab], tab index 2), CpScreen, RewardRecordsScreen,
- *     FeedbackScreen, SettingsScreen. "Family" does NOT open the H5
- *     family-home any more — the native Family tab is the destination.
+ *     WeeklySignInScreen, WelcomePackScreen, FeedbackScreen,
+ *     SettingsScreen. "Family" does NOT open the H5 family-home any
+ *     more — the native Family tab is the destination.
  *     The wallet banner opens the local WalletScreen.
  * - Sign out stays at the bottom: calls `AppState.signOut()` (contract).
  *
@@ -100,8 +103,10 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
     val shownId = meStore.activeUniqueId() ?: userId
 
     // Phase 4: local sub-screen routing — "settings" / "profile" /
-    // "wallet" / "h5-store" / "vip" / "id-level" / "invite" / "medal" /
-    // "cp" / "rewards" / "feedback" / null (Me itself). Back sets it to null.
+    // "wallet" / "store" (native Shop) / "h5-store" (web store, reached
+    // from inside the native Shop) / "vip" / "id-level" / "invite" /
+    // "medal" / "unique-id" / "weekly-signin" / "welcome-pack" / "cp" /
+    // "rewards" / "feedback" / null (Me itself). Back sets it to null.
     // "Family" is NOT a sub-screen: it switches to the native Family
     // bottom tab via onSelectTab(2).
     var openScreen by remember { mutableStateOf<String?>(null) }
@@ -150,6 +155,18 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
         }
         "unique-id" -> {
             UniqueIdScreen(appState, navGuard) { openScreen = null }
+            return
+        }
+        "weekly-signin" -> {
+            WeeklySignInScreen(appState, navGuard) { openScreen = null }
+            return
+        }
+        "welcome-pack" -> {
+            WelcomePackScreen(appState, navGuard) { openScreen = null }
+            return
+        }
+        "store" -> {
+            StoreScreen(appState, navGuard) { openScreen = null }
             return
         }
         // H5 placeholder (local only) — Shop = store. Real R2 URLs come
@@ -387,9 +404,9 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
             )
             SectionRow(
                 title = "Shop",
-                subtitle = "Gifts, frames and more",
+                subtitle = "Frames, vehicles, bubbles and more",
                 onClick = {
-                    navGuard.tryNavigate { openScreen = "h5-store" }
+                    navGuard.tryNavigate { openScreen = "store" }
                 },
             )
             SectionRow(
@@ -411,6 +428,20 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
                 subtitle = "Your rewards history",
                 onClick = {
                     navGuard.tryNavigate { openScreen = "rewards" }
+                },
+            )
+            SectionRow(
+                title = "Weekly sign-in",
+                subtitle = "Claim coins every day for 7 days",
+                onClick = {
+                    navGuard.tryNavigate { openScreen = "weekly-signin" }
+                },
+            )
+            SectionRow(
+                title = "Welcome pack",
+                subtitle = "500,000 coins + VIP1 free for 15 days",
+                onClick = {
+                    navGuard.tryNavigate { openScreen = "welcome-pack" }
                 },
             )
             SectionRow(

@@ -46,6 +46,10 @@ class MeLocalStore(context: Context) {
         private const val KEY_SAY_HI_SENT = "me_say_hi_sent"
         private const val KEY_UNIQUE_IDS = "me_unique_ids"
         private const val KEY_UNIQUE_ID_ACTIVE = "me_unique_id_active"
+        private const val KEY_WEEKLY_STREAK = "me_weekly_streak_day"
+        private const val KEY_WEEKLY_LAST_CLAIM = "me_weekly_last_claim_day"
+        private const val KEY_WELCOME_CLAIMED = "me_welcome_claimed"
+        private const val KEY_WELCOME_VIP_UNTIL = "me_welcome_vip_until"
 
         /** Free Say Hi messages per day (Flutter `VipPolicy.freeSayHiUses`). */
         const val SAY_HI_FREE_PER_DAY: Int = 4
@@ -363,15 +367,53 @@ class MeLocalStore(context: Context) {
         return true
     }
 
+    // ---- Weekly sign-in (Worker weekly-signin status logic, local) ----
+    /** Streak day last claimed (1-7); 0 when never claimed. */
+    fun weeklyStreakDay(): Int = prefs.getInt(KEY_WEEKLY_STREAK, 0)
+
+    /** Epoch day (millis / 86400000) of the last weekly claim; -1 when never. */
+    fun weeklyLastClaimEpochDay(): Long = prefs.getLong(KEY_WEEKLY_LAST_CLAIM, -1L)
+
+    /**
+     * Claims weekly sign-in day [day]. Returns false when already
+     * claimed today. The caller credits the reward coins.
+     */
+    fun claimWeeklySignIn(day: Int, todayEpochDay: Long): Boolean {
+        if (weeklyLastClaimEpochDay() == todayEpochDay) return false
+        prefs.edit()
+            .putInt(KEY_WEEKLY_STREAK, day.coerceIn(1, 7))
+            .putLong(KEY_WEEKLY_LAST_CLAIM, todayEpochDay)
+            .apply()
+        return true
+    }
+
+    // ---- Welcome pack (500,000 coins + VIP1 free 15 days, once) ----
+    fun welcomePackClaimed(): Boolean = prefs.getBoolean(KEY_WELCOME_CLAIMED, false)
+
+    /** Epoch millis until which the welcome-pack VIP1 lasts; 0 when none. */
+    fun welcomeVipUntilMillis(): Long = prefs.getLong(KEY_WELCOME_VIP_UNTIL, 0L)
+
+    /** Records the welcome-pack claim. Returns false when already claimed. */
+    fun claimWelcomePack(vipUntilMillis: Long): Boolean {
+        if (welcomePackClaimed()) return false
+        prefs.edit()
+            .putBoolean(KEY_WELCOME_CLAIMED, true)
+            .putLong(KEY_WELCOME_VIP_UNTIL, vipUntilMillis)
+            .apply()
+        return true
+    }
+
     // ---- Reward records ----
     data class RewardRecord(val title: String, val amount: String, val date: String)
 
     fun rewardRecords(): List<RewardRecord> {
         if (!prefs.getBoolean(KEY_REWARDS_SEEDED, false)) {
             // Local placeholder records, labelled "local" in the UI.
+            // Amounts match the settled specs (welcome pack 500,000;
+            // weekly sign-in Day 1 1,000,000).
             val seed = JSONArray()
-            seed.put(recordJson("Welcome pack", "+50,000 coins"))
-            seed.put(recordJson("Weekly sign-in — Day 1", "+5,000 coins"))
+            seed.put(recordJson("Welcome pack", "+500,000 coins"))
+            seed.put(recordJson("Weekly sign-in — Day 1", "+1,000,000 coins"))
             seed.put(recordJson("Daily reward", "+2,000 coins"))
             prefs.edit()
                 .putString(KEY_REWARDS, seed.toString())
