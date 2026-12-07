@@ -160,28 +160,18 @@ fun RoomAdminSheet(
         }
         if (!isMe && !isOwner) {
             Spacer(modifier = Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = {
-                        viewModel.kickUser(userId)
-                        onNotice("$userName was removed from their seat (local only).")
-                        onClose()
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("Kick", color = VybeDColors.Danger, fontWeight = FontWeight.Bold)
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                OutlinedButton(
-                    onClick = {
-                        viewModel.banUser(userId)
-                        onNotice("$userName was banned (local only).")
-                        onClose()
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("Ban", color = VybeDColors.Danger, fontWeight = FontWeight.Bold)
-                }
+            // Ban lives ONLY in the Room Owner Panel now (Mr. Wrong,
+            // 2026-12-08) — never in this per-user admin sheet. Kick
+            // stays here.
+            OutlinedButton(
+                onClick = {
+                    viewModel.kickUser(userId)
+                    onNotice("$userName was removed from their seat (local only).")
+                    onClose()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Kick", color = VybeDColors.Danger, fontWeight = FontWeight.Bold)
             }
             Spacer(modifier = Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -214,7 +204,7 @@ fun RoomAdminSheet(
                 }
             }
             // ---- Block (Phase 8 follow-up): local blocklist, same row
-            // style as Kick/Ban. Blocked users can be unblocked from
+            // style as Kick. Blocked users can be unblocked from
             // Settings → Blocklist. Server-side blocking is backend later.
             if (!isMe && !isOwner) {
                 Spacer(modifier = Modifier.height(8.dp))

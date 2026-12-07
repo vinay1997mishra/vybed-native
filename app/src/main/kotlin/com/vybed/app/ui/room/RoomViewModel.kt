@@ -126,6 +126,8 @@ data class RoomUiState(
     val lockedSeats: Set<Int>,
     val seatRequests: List<String>,
     val seatInvites: List<String>,
+    // Room Owner Panel (local only) — true after the owner deletes the room.
+    val roomDeleted: Boolean,
     // Lucky Number game (local only) — FINAL design:
     // only owner/admin start; Price Free/10k/20k/30k/50k + Range
     // 1-9/10-99/100-999 + Participate AUTO 10; one floating panel
@@ -361,6 +363,7 @@ class RoomViewModel(
             lockedSeats = emptySet(),
             seatRequests = PLACEHOLDER_SEAT_REQUESTERS,
             seatInvites = emptyList(),
+            roomDeleted = false,
             luckyPrice = 0,
             luckyRange = "1-9",
             luckyJoinedIds = emptySet(),
@@ -401,9 +404,15 @@ class RoomViewModel(
         _uiState.update { it.copy(muted = !it.muted) }
     }
 
-    /** Sit down locally: my id joins the seated set. No server call. */
-    fun sitDown() {
+    /**
+     * Sit down locally: my id joins the seated set. No server call.
+     * A banned user cannot sit back down — [canSitDown] refuses.
+     * Returns false when banned (the caller shows a notice).
+     */
+    fun sitDown(): Boolean {
+        if (!canSitDown(_uiState.value.bannedUserIds, myUserId)) return false
         _uiState.update { it.copy(seatedUserIds = it.seatedUserIds + myUserId) }
+        return true
     }
 
     /** Stand up locally: my id leaves the seated set. No server call. */
@@ -725,6 +734,17 @@ class RoomViewModel(
 
     // ---- Seat admin (local only) ----
 
+    /**
+     * Am I the room owner? The pure rule is `myUserId == ownerUserId`
+     * ([isRoomOwnerId]); local placeholder rooms have placeholder
+     * owners ("user_aarav" etc.), so the local user acts as the owner
+     * there — the same documented precedent as [isLuckyStarter]. The
+     * backend decides for real rooms.
+     */
+    val isRoomOwner: Boolean
+        get() = isRoomOwnerId(myUserId, room.ownerUserId) ||
+            room.ownerUserId.startsWith("user_")
+
     /** Kick a user off their seat locally (removes them from the grid). */
     fun kickUser(userId: String) {
         _uiState.update {
@@ -733,15 +753,56 @@ class RoomViewModel(
         addSystemMessage("A guest was removed from their seat (local only).")
     }
 
-    /** Ban a user locally (removes them from seats + remembers the ban). */
-    fun banUser(userId: String) {
+    /**
+     * Ban a user — OWNER ONLY, and only from the Room Owner Panel
+     * (Mr. Wrong, 2026-12-08: delete + ban live ONLY in the owner
+     * panel, nowhere else; never for admins, never for the owner
+     * themself). Removes them from seats + remembers the ban, so a
+     * banned user cannot come back ([sitDown] refuses). Returns false
+     * when the caller is not the owner (or the target cannot be banned).
+     */
+    fun banUser(userId: String): Boolean {
+        if (!isRoomOwner || userId == myUserId || userId == room.ownerUserId) return false
         _uiState.update {
             it.copy(
                 seatedUserIds = it.seatedUserIds - userId,
-                bannedUserIds = it.bannedUserIds + userId,
+                bannedUserIds = banUserIds(it.bannedUserIds, userId),
             )
         }
         addSystemMessage("A guest was banned (local only).")
+        return true
+    }
+
+    /** Unban a user — OWNER ONLY, from the Room Owner Panel. */
+    fun unbanUser(userId: String): Boolean {
+        if (!isRoomOwner) return false
+        _uiState.update {
+            it.copy(bannedUserIds = unbanUserIds(it.bannedUserIds, userId))
+        }
+        addSystemMessage("A guest was unbanned (local only).")
+        return true
+    }
+
+    /**
+     * Delete this room — OWNER ONLY, and only from the Room Owner
+     * Panel, with a confirm step in the panel (Mr. Wrong, 2026-12-08:
+     * "User khud apne room delete hi kar sakta" + "Room owner panel
+     * se hi delete ho sakta hai" — only the room owner deletes their
+     * OWN room, and only from the owner panel; a non-owner never even
+     * sees the option). Local-only: marks the room deleted so the
+     * screen leaves it; the server-side delete syncs when the backend
+     * connects. Returns false when the caller is not the owner.
+     *
+     * NOTE — supersedes the 2026-11-20 note ("only the platform owner
+     * deletes rooms, app must NOT offer it"): Mr. Wrong's 2026-12-08
+     * rule is the current one — the ROOM owner deletes their own room
+     * from the in-app Room Owner Panel.
+     */
+    fun deleteRoom(): Boolean {
+        if (!isRoomOwner) return false
+        _uiState.update { it.copy(roomDeleted = true) }
+        addSystemMessage("Room deleted (local only).")
+        return true
     }
 
     /** Mute / unmute a seated user locally. */
@@ -1214,3 +1275,31 @@ data class BgmSong(
  */
 fun canStopBgm(isOwner: Boolean, isAdmin: Boolean, isBroadcasting: Boolean): Boolean =
     isOwner || isAdmin || isBroadcasting
+
+/**
+ * Room Owner Panel rules (Mr. Wrong, 2026-12-08 — FINAL): delete + ban
+ * live ONLY in the Room Owner Panel, and ONLY the room owner may do
+ * them, only on their OWN room. A non-owner never even sees the option.
+ */
+
+/** True when this user IS the room owner (exact id match). */
+fun isRoomOwnerId(myUserId: String, ownerUserId: String): Boolean =
+    myUserId == ownerUserId
+
+/** Delete is owner-only. */
+fun canDeleteRoom(isOwner: Boolean): Boolean = isOwner
+
+/** Ban is owner-only (never for admins). */
+fun canBanUser(isOwner: Boolean): Boolean = isOwner
+
+/** Pure ban add (set semantics — banning twice is a no-op). */
+fun banUserIds(banned: Set<String>, userId: String): Set<String> = banned + userId
+
+/** Pure unban remove. */
+fun unbanUserIds(banned: Set<String>, userId: String): Set<String> = banned - userId
+
+/** True when the user is on the banned list. */
+fun isUserBanned(banned: Set<String>, userId: String): Boolean = userId in banned
+
+/** A banned user cannot sit down / come back into the room. */
+fun canSitDown(banned: Set<String>, userId: String): Boolean = userId !in banned
