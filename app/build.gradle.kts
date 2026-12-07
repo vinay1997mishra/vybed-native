@@ -10,6 +10,19 @@ plugins {
 // hai: package com.tinnistar.app — use copy NAHI kiya). FCM ke liye
 // firebase-messaging dependency kaafi hai compile ke liye; google-services
 // plugin + json Phase 1 me, jab VybeD ki config milegi.
+// NOTE (Phase 1, Part A — google-services.json hunt, 2026-12-07): poora
+// workspace dobara search kiya — VybeD (com.vybed.app) ka json KAHIN nahi
+// mila: ~/workspace/vybed-work/apps/mobile/android/app/ me nahi, aur
+// ~/workspace/**/google-services.json me sirf ek file hai —
+// ~/workspace/user/files/google-services.json — jo Tinni Star ki hai
+// (project tinni-star-dfd8f, package com.tinnistar.app). BLOCKER: naya
+// Firebase project NAHI banana (approval chahiye); plugin tabhi lagega
+// jab VybeD ki config milegi.
+// DEBUG-SUFFIX CLASH (recorded, suffix change NAHI kiya): debug build me
+// applicationIdSuffix ".debug" hai — google-services plugin json me
+// "com.vybed.app.debug" wala client dhoondhega; json me sirf
+// "com.vybed.app" hua to build FAIL hoga ("No matching client found").
+// Tab Firebase console me debug package bhi register karna hoga.
 
 android {
     // Phase 0 DECISION (explicit, chup-chaap nahi): compile/target SDK 35.
