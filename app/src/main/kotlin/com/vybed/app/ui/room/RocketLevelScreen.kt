@@ -490,7 +490,7 @@ fun RocketLevelScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, top = 8.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(VybeDColors.PurpleCard)
                     .border(1.dp, VybeDColors.Gold.copy(alpha = 0.35f), RoundedCornerShape(14.dp))

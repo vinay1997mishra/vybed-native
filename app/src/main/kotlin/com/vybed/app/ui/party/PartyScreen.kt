@@ -236,7 +236,7 @@ fun PartyScreen(
                 onOpenRoom = { roomId ->
                     openPartyPage = null
                     uiState.rooms.firstOrNull { it.id == roomId }?.let(onOpenRoom)
-                        ?: onNotice("That room is not available right now.")
+                        ?: notice("That room is not available right now.")
                 },
             )
         }
@@ -318,6 +318,7 @@ fun PartyScreen(
                         onOpenOfficial = { openPartyPage = PartySubPage.OFFICIAL },
                         onOpenRankings = { openPartyPage = PartySubPage.RANKINGS },
                         onOpenTopFamilies = { openPartyPage = PartySubPage.TOP_FAMILIES },
+                        onOpenGlobalRankings = { openPartyPage = PartySubPage.GLOBAL_RANKINGS },
                         onOpenRoom = openRoom,
                         onNotice = ::notice,
                     )
@@ -416,6 +417,8 @@ private fun PartyTabContent(
     onOpenOfficial: () -> Unit,
     onOpenRankings: () -> Unit,
     onOpenTopFamilies: () -> Unit,
+    /** Batch 2: global rankings entry (Room / Send / Charm / Game). */
+    onOpenGlobalRankings: () -> Unit = {},
     onOpenRoom: (RoomItem) -> Unit,
     onNotice: (String) -> Unit,
 ) {
@@ -494,9 +497,7 @@ private fun PartyTabContent(
                         ) {
                             TextButton(
                                 onClick = {
-                                    navGuard.tryNavigate {
-                                        openPartyPage = PartySubPage.GLOBAL_RANKINGS
-                                    }
+                                    navGuard.tryNavigate { onOpenGlobalRankings() }
                                 },
                             ) {
                                 Text(
@@ -1469,6 +1470,7 @@ fun photoExtensionFor(contentType: String): String = when (contentType.lowercase
     else -> "jpg"
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateRoomSheet(
     vipLevel: Int,

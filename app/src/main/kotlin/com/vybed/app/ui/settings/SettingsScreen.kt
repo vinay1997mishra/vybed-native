@@ -83,6 +83,10 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     // "terms" / "bind" / "blocklist" / "about" / null (Settings itself).
     // Back sets it to null.
     var openScreen by remember { mutableStateOf<String?>(null) }
+    // Batch 2: 1-to-1 call settings store — declared BEFORE the
+    // early-return `when` below, which uses it in the "calls" branch
+    // (Kotlin locals must be declared before use).
+    val callSettingsStore = remember { CallSettingsStore(context) }
     when (openScreen) {
         "language" -> {
             LanguageSettingsScreen(appState, navGuard) { openScreen = null }
@@ -125,9 +129,6 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     // messages / rooms / sound / vibration / floating-only-in-room,
     // persisted in prefs under the same keys as Flutter.
     val notificationStore = remember { NotificationSettingsStore(context) }
-    // Batch 2: 1-to-1 call settings store (hoisted: remember() must
-    // not live inside the conditional early-return branches above).
-    val callSettingsStore = remember { CallSettingsStore(context) }
     var notificationStates by remember {
         mutableStateOf(NOTIFICATION_TOGGLES.associate { it.key to notificationStore.isEnabled(it.key) })
     }

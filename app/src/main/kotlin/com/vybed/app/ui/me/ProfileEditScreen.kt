@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -133,7 +134,12 @@ fun ProfileEditScreen(
     var genderCount by remember { mutableStateOf(editStore.genderChangeCount()) }
 
     // One photo picker for cover + media tiles: `pendingSlot` says
-    // which tile the next pick fills.
+    // which tile the next pick fills. `notice` is declared here —
+    // before the launcher that calls it (Kotlin locals must be
+    // declared before use).
+    fun notice(text: String) {
+        scope.launch { snackbarHostState.showSnackbar(text) }
+    }
     var pendingSlot by remember { mutableStateOf<String?>(null) }
     val mediaPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
@@ -153,10 +159,6 @@ fun ProfileEditScreen(
     }
 
     BackHandler { if (picker != null) picker = null else onBack() }
-
-    fun notice(text: String) {
-        scope.launch { snackbarHostState.showSnackbar(text) }
-    }
 
     // Local option-picker dialog (country / gender / language).
     val openPicker = picker

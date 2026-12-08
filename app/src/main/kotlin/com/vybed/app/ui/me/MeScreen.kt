@@ -46,6 +46,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.MineTask
+import com.vybed.app.data.api.ProfileTrendRow
 import com.vybed.app.data.api.SocialStatsResponse
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.components.AnimatedVipFrame
@@ -130,10 +132,13 @@ fun MeScreen(
     var mineTasks by remember { mutableStateOf<List<MineTask>>(emptyList()) }
     var trends by remember { mutableStateOf<List<ProfileTrendRow>>(emptyList()) }
     LaunchedEffect(backendApi, userId) {
-        if (backendApi == null || userId.isNullOrBlank()) return@LaunchedEffect
-        mineTasks = runCatching { backendApi.mineTasks(userId) }.getOrNull()
+        // `userId` is a delegated property — it cannot be smart-cast
+        // after the null check, so capture it in a local first.
+        val uid = userId
+        if (backendApi == null || uid.isNullOrBlank()) return@LaunchedEffect
+        mineTasks = runCatching { backendApi.mineTasks(uid) }.getOrNull()
             ?.takeIf { it.ok }?.tasks.orEmpty()
-        trends = runCatching { backendApi.profileTrends(userId) }.getOrNull()
+        trends = runCatching { backendApi.profileTrends(uid) }.getOrNull()
             ?.takeIf { it.ok }?.trends.orEmpty()
     }
     // Header ID is ALWAYS the internal account id (Mr. Wrong,
@@ -238,7 +243,7 @@ fun MeScreen(
         }
         "wealth" -> {
             WealthLevelScreen(
-                stats = serverStats,
+                stats = serverStats?.stats,
                 navGuard = navGuard,
                 onBack = { openScreen = null },
             )
