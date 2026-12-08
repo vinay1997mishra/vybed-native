@@ -1,6 +1,6 @@
 # PHASE 9 REPORT — API Client (ready-only)
 
-> **Status: IN PROGRESS (PR #27 foundation merged — see §6).**
+> **Status: COMPLETE (PR #36, §2.9 — see §6).**
 > The client is built and tested, but **NOT connected**: no UI/screen
 > calls it, no live request is sent, no wiring exists. The backend
 > connects later, when Mr. Wrong says so — in one go, directly, with
@@ -66,14 +66,14 @@ literals in the app, ~190 routes handled in the Worker).
 | Group | Flutter methods | Native status |
 |---|---|---|
 | 2.1 Auth / session / config | health, authConfig, apiConfig, email OTP start/verify/complete/login, Google session, bind-google, refresh | ✅ PR #27 (foundation, 17 endpoints) |
-| 2.2 Users / profile / social | userProfile, saveUserProfile, language, avatar, by-public-id, visitors, search, social stats, follow status/set, followers, following, blocked list/set, friends add/remove, profile media, profile trends, medals, ID level | ✅ PR #28 (22 methods; profile itself was already in PR #27) |
+| 2.2 Users / profile / social | userProfile, saveUserProfile, language, avatar, by-public-id, visitors, search, social stats, follow status/set, followers, following, blocked list/set, friends add/remove, profile media, profile trends, medals, ID level | ✅ PR #28 (24 methods; profile itself was already in PR #27). (Correction, PR #36: the row said 22, but the PR #28 merge commit `0caae88` added 72 `suspend fun` lines = 24 methods × 3 places — verified by `git log -S`.) |
 | 2.3 Rooms | listRooms, createRoom, roomMembers, + seats/members/settings/requests/invites/locks/kick/ban/delete | ✅ PR #29 (40 methods; join/leave/delete, seat + controls + requests, settings, themes, messages + clear, gift events/ranking, global rankings, rocket reward, blacklist, join mode/requests, claim reward, report, follow, kick status, banners, room BGM) |
 | 2.4 Gifts / store / cosmetics / VIP | giftCatalog, + send gift, custom gifts, unique IDs, store/cosmetics, VIP | ✅ PR #30 (19 methods; send gift with fresh idempotency key per attempt, custom gifts GET + POST — POST still 403 `owner_panel_required` on the Worker, unique-ID catalog/purchase, cosmetics catalog/purchase/equip/unequip, VIP status/daily-reward/preferences/unique-id/say-hi/support-tickets). Recharge providers + Play Billing packs/verify stay in §2.5 (recharge). |
 | 2.5 Wallet / coins / diamonds / rewards | wallet, + ledger, transfers, role wallets, recharge | ✅ PR #31 (17 methods; ledger histories, diamond convert (multiple-of-5), role wallets + PIN flows, coin-seller transfer, recharge providers, Play Billing packs/verify — verify-before-consume, weekly sign-in, Mine tasks, invite summary/bind/withdraw with fresh idempotency keys). Welcome pack has no endpoint — derived from VIP status `grant_source == 'welcome_pack'`, already covered by §2.4 `vipStatus`. |
 | 2.6 Messages / DM / calls | — | ✅ PR #32 (25 methods; inbox, thread, send DM (text/pic), conversation delete-for-me, message mute/unmute + muted list, official messages, activity feed + read receipts, red envelopes list/send/claim, direct calls start/incoming/respond/status/end, call mute-settings/mute-user/unmute-user/muted-users, FCM push device + preferences). Red-envelope send is a money call with NO idempotency key (Dart parity — the Worker reads none on this route, so a retry creates a second envelope; claim is safe via `duplicate: true`). Direct calls bill 400,000 coins/minute from the caller, first minute at accept. |
 | 2.7 Games | — | ✅ PR #34 (32 methods; Fruit/Greedy rounds + my-bets + history + bets, Ludo state/roll/move/leave/reset, Lucky Game create/get/join/cancel/start/draw, single Lucky Number draw + events, Lucky Pouch get/create/claim, game rooms list/create/get/join/tap/leave/messages/send. Girls Party has NO endpoints of its own — it IS fruit-party; rocket launch has NO endpoint — the reward is already in §2.3; bet/pouch `request_id` is the Worker dedup key, defaulting to a fresh `ApiClient.newIdempotencyKey`, retry must reuse the same key; single Lucky Number draw + Lucky Game start have NO idempotency — a retry re-draws / re-cuts (Dart parity, Worker reads no key); Lucky Game 5% owner share goes to `creator_user_id`, not the room owner) |
 | 2.8 Family | — | ✅ PR #35 (27 methods; list/state, create/join/resolve, admin (Dart-parity bool) + role (Worker `role` form — manager appointment, no Dart call site), remove/leave (disband), rename/notice, wallet send + transfers, check-in, tasks + progress, detail, monthly ranking, vault history, trends + post/like/comment/comments, weekly, lucky wheel spin + draw records) |
-| 2.9 CP / misc / support | — | ❌ NOT BUILT — later PR |
+| 2.9 CP / misc / support | — | ✅ PR #36 (20 methods; CP state/request/respond/disconnect-request/disconnect-respond/heartbeat/disconnect/ring/memories/ranking, feedback history + submit, crash report, legal consent GET + POST, H5 sign, room avatar, file uploads PUT /api/files + PUT /api/user-files. CP request / disconnect-ask / direct disconnect cost 20,000,000 coins each and carry a fresh idempotency key per attempt — the Worker reads no key on these routes today, forward-compat only. Lamp endpoints NOT ported — the Dart lamp methods have zero call sites in the app (dead code); Wishing Well has no Dart methods at all, the app only signs the H5 page; `/api/roles/validate` + `/api/users/upsert` have no app call sites either. Uploads enforce the Dart size limits client-side — 5 MB images, 20 MB video/mp4, empty/oversize is null without sending.) |
 
 ## §3 — What is NOT connected (read this before assuming anything)
 
@@ -182,8 +182,29 @@ Unit tests only (no network, no MockWebServer):
   (win + draws, `already_spun`, `no_draws_left`) / draw records /
   empty-object defaults + request body encoding.
 
-**Count: 279 unit tests** (147 after PR #26 + 14 foundation in PR #27 +
-9 users in PR #28 + 14 rooms-core in PR #29 + 14 gifts in PR #30 + 15 wallet in PR #31 + 19 messages in PR #32 + 20 games in PR #34 + 27 family in PR #35). Full suite green on GitHub CI on every PR + every
+- `ModelsCpTest` (25, PR #36): CP state (active + ring + numeric-string
+  scalars + partner helpers, pending invite, no CP) / request (success
+  + `insufficient_coins`, request encoding incl. `idempotency_key`) /
+  respond (accept + reject null-cp, request encoding) / disconnect
+  ask (requested state + `insufficient_coins`) / disconnect respond
+  (accept null-cp + refuse) / heartbeat (matched A/A +
+  `invalid_heartbeat_choice`, request encoding with choice present /
+  omitted) / direct disconnect (null-cp + `insufficient_coins`) / ring
+  (set + `cp_not_active` + `ring_not_owned`, request encoding incl.
+  empty-string clear) / memories / add memory (201 + `cp_not_active`,
+  request encoding) / ranking (rank + level + intimacy + activated_at)
+  / feedback history / submit feedback (201 + `feedback_too_short`,
+  request encoding with optional fields omitted / present) / crash
+  report (201 + `crash_rate_limited`, request encoding — all six
+  fields incl. empty strings) / legal consent (accepted / not accepted
+  / POST echo + `version_required`, request encoding) / H5 sign (url +
+  exp + `invalid_h5_page`) / room avatar (success +
+  `room_owner_required`, request encoding) / file upload (success +
+  `file_owner_required`) / empty-object defaults + request body
+  encoding.
+
+**Count: 304 unit tests** (147 after PR #26 + 14 foundation in PR #27 +
+9 users in PR #28 + 14 rooms-core in PR #29 + 14 gifts in PR #30 + 15 wallet in PR #31 + 19 messages in PR #32 + 20 games in PR #34 + 27 family in PR #35 + 25 CP/misc/support in PR #36). Full suite green on GitHub CI on every PR + every
 main run. (Correction, PR #35: the tally said 253 before this PR, but
 `ModelsWalletTest` actually holds 15 tests, not 16 as §4 recorded at
 PR #31 — the true pre-PR total was 252, verified by `grep -c @Test`
@@ -222,6 +243,7 @@ keys, session hook — all in place now.
 | #33 | `phase9-ci-heap` | CI heap fix (no app code): `gradle.properties` Gradle daemon heap 1024m → 3072m, Kotlin daemon heap 768m → 2048m. Main CI run 47965971812 (PR #32 merge) failed 4× on `compileDebugKotlin` `OutOfMemoryError: Java heap space` (34-min GC-thrash builds) — reruns do not fix a heap limit; this is the root-cause fix. PR CI run 47974262853 SUCCESS (build ~6 min) → merged (`d905e85c`); main CI run 47975069584 SUCCESS — Build debug APK ✅, unit tests ✅, Upload debug APK ✅. APK-PEHLE satisfied again. | _ | _ |
 | #34 | `phase9-games` | Games (§2.7): `ModelsGames.kt` (all shapes verified against Worker handlers + Dart call sites; Girls Party has no endpoints — it IS fruit-party; rocket launch has no endpoint — reward already in §2.3; bet/pouch `request_id` is the Worker dedup key, default fresh `ApiClient.newIdempotencyKey`; single Lucky Number draw + Lucky Game start have no idempotency — retry re-draws/re-cuts, Dart parity; Lucky Game 5% owner share goes to `creator_user_id`; Greedy bet sends `compact_response: true`, success is compact, errors carry full state; Ludo GET also joins the table, first joiner sets the mode) + 32 methods in interface/service/impl + `ModelsGamesTest` (20 tests). CI lesson: `VybeDJson` omits default-valued fields (`encodeDefaults` false), so `compact_response` + lucky-number `price`/`range` are REQUIRED fields in their request models, not defaults — otherwise the bet would silently return the full state instead of the compact shape. | _ | _ |
 | #35 | `phase9-family` | Family (§2.8): `ModelsFamily.kt` (all shapes verified against Worker handlers + Dart call sites; `level` is an OBJECT in list rows but a plain int (spread) in state/detail; create costs 90,000,000 coins, free for Wealth >= 30 / VIP >= 6, logo mandatory; roles leader > manager > admin > member with level caps; leader auto-transfer after 15 days inactive; leader leaving alone disbands; join is direct for open families, request for approval families; resolve: admin may approve but only leader/manager may reject; check-in +405,000 EXP + 8,100 coins once/day; stay 20 min / mic 10 min tasks, only in a family room; wheel one spin/user/day, draws by monthly rank, prizes scale with level; weekly tiers 148.5M/315M/765M; vault has NO contribute/withdraw endpoint — balance only in detail, history only; `setFamilyRole` ports the Worker `role` form for manager appointment — Dart only ever toggles admin; money POSTs (create / wallet send / wheel spin) carry a fresh `idempotency_key` per attempt, but the Worker reads NO key on these routes today — forward-compat only, a retry re-executes) + 27 methods in interface/service/impl + `ModelsFamilyTest` (27 tests) | _ | _ |
+| #36 | `phase9-cp` | CP / misc / support (§2.9 — LAST Phase 9 group): `ModelsCp.kt` (all shapes verified against Worker handlers + Dart call sites; CP request / disconnect-ask / direct disconnect cost 20,000,000 coins each, no refund on reject/ refuse, mutual follows required first, level target 150M + (level-1)*100M each direction, ring needs active CP + owned ring cosmetic, empty `ring_id` clears the ring, disconnect ask times out after 24 h, heartbeat actions start/choose/close/state with A/B choices; feedback min 3 chars + screenshot-key pattern; crash reports max 5/user/hour; legal consent is session-user only; H5 sign 120 s expiry, allow-listed keys only; room avatar owner-only with `rooms/<id>/avatar-*` keys; uploads PUT with `x-file-key` + raw bytes, 5 MB / 20 MB limits enforced client-side; money CP POSTs carry a fresh `idempotency_key` per attempt, Worker reads none today — forward-compat only; lamp endpoints NOT ported — zero Dart call sites, dead code; Wishing Well has no Dart methods; `roles/validate` + `users/upsert` have no call sites) + 20 methods in interface/service/impl + `ModelsCpTest` (25 tests). **Phase 9 COMPLETE: all §2 groups ✅ — 221 methods in the `BackendApi` interface (17 + 24 + 40 + 19 + 17 + 25 + 32 + 27 + 20 = 221, verified by counting the interface; the §2.2 tally was corrected 22 → 24 in this PR), 304 unit tests.** | _ | _ |
 
 ## §7 — Blockers / honest limits
 
