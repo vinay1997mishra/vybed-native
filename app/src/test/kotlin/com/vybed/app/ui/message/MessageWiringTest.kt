@@ -203,8 +203,8 @@ class MessageWiringTest {
             mapServerError("friends_required"),
         )
         assertEquals("Red envelopes need VIP6", mapServerError("vip6_required_for_red_envelope"))
-        assertEquals("Couldn't reach the server", mapServerError(null))
-        assertEquals("some_new_code", mapServerError("some_new_code"))
+        assertEquals("Connection failed, dobara try karo", mapServerError(null))
+        assertEquals("Kuch galat hua, dobara try karo", mapServerError("some_new_code"))
     }
 
     // ---- (a) null client → local behaviour unchanged ------------------
@@ -511,7 +511,7 @@ class MessageWiringTest {
         assertEquals(before, store.state.value)
         assertFalse(store.sendMessage("dm_aarav", "never sent"))
         assertTrue(store.messagesFor("dm_aarav").none { it.text == "never sent" })
-        assertEquals("Couldn't reach the server", store.takeLastError())
+        assertEquals("Connection failed, dobara try karo", store.takeLastError())
         assertNull(store.takeLastError())
         store.toggleMuteRemote("dm_aarav")
         assertFalse(store.conversation("dm_aarav")?.muted == true)
@@ -560,7 +560,7 @@ class MessageWiringTest {
         assertTrue(store.messagesFor("dm_aarav").none { it.text == "x" })
         store.refreshInbox()
         assertEquals(6, store.state.value.conversations.size)
-        assertEquals("Couldn't reach the server", store.takeLastError())
+        assertEquals("Connection failed, dobara try karo", store.takeLastError())
     }
 
     @Test

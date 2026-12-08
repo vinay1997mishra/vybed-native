@@ -22,16 +22,15 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 /**
- * LiveKit voice — Native app ki EKLAUTI voice (self-hosted LiveKit
- * server, GCP VM par Docker me; LiveKit Cloud paid wala NAHI).
+ * LiveKit voice — Native app ki EKLAUTI voice.
  * Agora 2026-12-08 ko poora hataya gaya (Mr. Wrong ka order) — is
  * app me ab koi Agora code, dependency ya token flow nahi hai.
  *
- * Token endpoint (live, GCP backend):
+ * Token endpoint:
  * `POST {backendBaseUrl}/api/livekit/token`, headers
  * `Authorization: Bearer <sessionToken>` + `x-device-id`, body
  * `{room: string}` -> `{ok:true, token, url, room, identity}`.
- * `url` = LiveKit server URL (`ws://<VM-IP>:7880`).
+ * `url` = voice server URL (token response se aata hai).
  *
  * [LiveKitVoiceConfig.backendBaseUrl] Phase 4 (session plumbing)
  * set karega — config se, app me koi IP hardcode NAHI hai. Jab tak

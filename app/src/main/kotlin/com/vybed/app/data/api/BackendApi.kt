@@ -33,7 +33,7 @@ import kotlin.random.Random
  * by the persisted session + one wiring call per screen) turns it live
  * with no rework.
  *
- * Speaks the frozen Worker contract (`darkvibex-api`): one origin, all
+ * Speaks the frozen backend contract: one origin, all
  * JSON endpoints under `/api/...`, `GET /health`, every call with
  * `Authorization: Bearer <JWT>` + `x-device-id` (PLAN §1, AUDIT Part B).
  * No server change, no new paths — the same paths/methods/bodies the

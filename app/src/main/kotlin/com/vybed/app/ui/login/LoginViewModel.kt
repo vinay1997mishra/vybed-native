@@ -83,8 +83,8 @@ data class LoginUiState(
 /** Profile save is local now: `saveProfile()` calls `AppState.applyLocalProfile`. Avatar upload comes with the backend. */
 const val TODO_PROFILE_SAVE: String = "Profile save is local now (saveProfile -> AppState.applyLocalProfile). Avatar upload comes with the backend."
 
-/** Generic notice for a failed server answer — never a raw error code or JSON. */
-const val SERVER_UNAVAILABLE: String = "Couldn't reach the server. Try again."
+/** Generic notice for a failed answer — never a raw error code or JSON. */
+const val SERVER_UNAVAILABLE: String = "Connection failed, dobara try karo"
 
 class LoginViewModel(
     private val appState: AppState,
