@@ -21,11 +21,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,8 +55,8 @@ import com.vybed.app.ui.gifts.giftById
 import com.vybed.app.ui.gifts.giftItemForOwned
 import com.vybed.app.ui.gifts.resolveCategoryGifts
 import com.vybed.app.ui.gifts.searchGifts
-import com.vybed.app.ui.gifts.totalGiftCost
 import com.vybed.app.ui.theme.VybeDColors
+import kotlinx.coroutines.delay
 
 /** One gift as shown in the panel grid (backpack gifts carry a count). */
 private data class PanelGift(
@@ -95,6 +98,15 @@ fun GiftPanel(
     var category by remember(initialCategory) { mutableStateOf(initialCategory) }
     var search by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<GiftItem?>(null) }
+    // Combo count (Flutter room_screen.dart:4416): how many copies go
+    // to EACH selected user in one send (4 users x combo 7 = 28 sends).
+    var selectedCount by remember { mutableStateOf(1) }
+    // Combo timer (Flutter _startGiftComboTimer, 5s ring): the
+    // deadline the ring drains towards, the millis left on it, and
+    // the coins spent in this combo run (shown in the combo chip).
+    var comboDeadlineMs by remember { mutableLongStateOf(0L) }
+    var comboRemainingMs by remember { mutableLongStateOf(0L) }
+    var comboRunTotal by remember { mutableLongStateOf(0L) }
     // null = "All in room" (every seated user). Tapping a person
     // switches to just that person; tapping more adds them.
     var selectedRecipientIds by remember { mutableStateOf<Set<String>?>(null) }
@@ -152,7 +164,35 @@ fun GiftPanel(
         favoriteIds.mapNotNull { giftById(it) }
     }
 
-    val totalCost = selected?.let { totalGiftCost(it, effectiveRecipients.size) } ?: 0L
+    val totalCost = selected?.let {
+        giftSendTotal(it.coinCost, selectedCount, effectiveRecipients.size)
+    } ?: 0L
+    // What THIS tap executes + charges (see GiftCountStore.kt — the
+    // ViewModel takes no count parameter yet, so a big count goes out
+    // in batches of at most GIFT_COUNT_SEND_LOOP_CAP copies per tap).
+    val copiesThisTap = copiesSentThisTap(selectedCount)
+    val tapCost = selected?.let {
+        giftSendTotal(it.coinCost, copiesThisTap, effectiveRecipients.size)
+    } ?: 0L
+
+    // Combo ring: while a deadline is set, tick the millis left; on
+    // expiry hide the combo (Flutter _hideGiftCombo) and clear the
+    // run total. A new send restarts the ring (new deadline below).
+    LaunchedEffect(comboDeadlineMs) {
+        if (comboDeadlineMs <= 0L) return@LaunchedEffect
+        while (true) {
+            val remaining = comboDeadlineMs - System.currentTimeMillis()
+            if (remaining <= 0L) {
+                viewModel.resetGiftCombo()
+                comboRunTotal = 0L
+                comboDeadlineMs = 0L
+                comboRemainingMs = 0L
+                break
+            }
+            comboRemainingMs = remaining
+            delay(100L)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -178,8 +218,17 @@ fun GiftPanel(
             )
             if (uiState.giftCombo > 0) {
                 Spacer(modifier = Modifier.width(8.dp))
+                // Combo chip: count + seconds left on the 5s ring +
+                // the run's coin total (Flutter: count + total state).
+                val comboLabel = buildString {
+                    append("Combo x${uiState.giftCombo}")
+                    if (comboDeadlineMs > 0L) {
+                        append(" · ${comboSecondsRemaining(GIFT_COMBO_WINDOW_MS - comboRemainingMs)}s")
+                    }
+                    if (comboRunTotal > 0L) append(" · $comboRunTotal coins")
+                }
                 Text(
-                    text = "Combo x${uiState.giftCombo}",
+                    text = comboLabel,
                     color = Color.Black,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -189,6 +238,20 @@ fun GiftPanel(
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
+        }
+        // 5s combo ring (Flutter _startGiftComboTimer): drains while
+        // the combo is alive; expiry hides the combo (effect above).
+        if (uiState.giftCombo > 0 && comboDeadlineMs > 0L) {
+            Spacer(modifier = Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { comboRingFraction(GIFT_COMBO_WINDOW_MS - comboRemainingMs) },
+                color = VybeDColors.Gold,
+                trackColor = VybeDColors.PurpleCard,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+            )
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
@@ -487,6 +550,47 @@ fun GiftPanel(
         }
         Spacer(modifier = Modifier.height(12.dp))
 
+        // ---- Combo count selector (Flutter room_screen.dart:4416) ----
+        // Chips 1 / 7 / 77 / 177 / 777 / 7777: that many copies go to
+        // EACH selected user. 77 always runs the top Lucky banner
+        // (settled strip rule — see GiftCountStore.kt).
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Combo",
+                color = VybeDColors.Muted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            GIFT_COUNT_OPTIONS.forEach { count ->
+                val isSelected = count == selectedCount
+                Text(
+                    text = count.toString(),
+                    color = if (isSelected) Color.Black else Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (isSelected) VybeDColors.Gold else VybeDColors.PurpleCard,
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isSelected) VybeDColors.Gold
+                            else VybeDColors.Gold.copy(alpha = 0.25f),
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                        .clickable { selectedCount = count }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+
         // ---- Send row ----
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -494,7 +598,7 @@ fun GiftPanel(
         ) {
             Text(
                 text = selected?.let {
-                    "${it.emoji} ${it.name} — ${it.coinCost} coins x ${effectiveRecipients.size} = $totalCost coins"
+                    "${it.emoji} ${it.name} — ${it.coinCost} coins x $selectedCount x ${effectiveRecipients.size} = $totalCost coins"
                 } ?: "Pick a gift first",
                 color = Color.White,
                 fontSize = 13.sp,
@@ -516,31 +620,70 @@ fun GiftPanel(
                         return@Button
                     }
                     val ids = effectiveRecipients.map { it.id }
+                    // The count goes out as repeated fast sends through
+                    // the existing path (fire-and-forget — no waiting
+                    // for the gift effect), at most
+                    // GIFT_COUNT_SEND_LOOP_CAP copies per tap; the
+                    // affordability gate covers exactly what this tap
+                    // charges, and the notice says what is still unsent.
+                    val people = if (ids.size == 1) "person" else "people"
                     if (category == GiftCategory.BACKPACK) {
                         // Backpack gifts consume owned copies, not coins.
+                        val needed = backpackCopiesNeeded(copiesThisTap, ids.size)
                         val owned = backpackStore.countOf(gift.id)
-                        if (owned < ids.size) {
-                            onNotice("Not enough ${gift.name} in backpack (have $owned).")
+                        if (owned < needed) {
+                            onNotice("Not enough ${gift.name} in backpack (have $owned, need $needed).")
                             return@Button
                         }
-                        repeat(ids.size) { backpackStore.useGift(gift.id) }
-                        viewModel.sendGiftToRecipients(gift, ids, fromBackpack = true)
+                        var sentCopies = 0
+                        repeat(copiesThisTap) {
+                            if (viewModel.sendGiftToRecipients(gift, ids, fromBackpack = true)) {
+                                repeat(ids.size) { backpackStore.useGift(gift.id) }
+                                sentCopies++
+                            }
+                        }
+                        if (sentCopies == 0) {
+                            onNotice("Could not send ${gift.name}.")
+                            return@Button
+                        }
+                        comboDeadlineMs = System.currentTimeMillis() + GIFT_COMBO_WINDOW_MS
+                        comboRemainingMs = GIFT_COMBO_WINDOW_MS
+                        val remaining = remainingCopiesAfterTap(selectedCount)
                         onNotice(
-                            "${gift.name} x${ids.size} sent from backpack (local only)",
+                            if (remaining > 0) {
+                                "${gift.name} x$sentCopies sent from backpack to ${ids.size} $people (local only) — $remaining of $selectedCount copies left, tap Send again for the next batch."
+                            } else {
+                                "${gift.name} x$sentCopies sent from backpack to ${ids.size} $people (local only)"
+                            },
                         )
                     } else {
-                        val ok = viewModel.sendGiftToRecipients(gift, ids)
-                        if (!ok) {
+                        if (coins < tapCost) {
                             onNotice(
-                                "Not enough coins — ${gift.name} x${ids.size} " +
-                                    "costs $totalCost coins (balance $coins).",
+                                "Not enough coins for this batch — ${gift.name} x$copiesThisTap x${ids.size} " +
+                                    "costs $tapCost coins (balance $coins).",
                             )
-                        } else {
-                            onNotice(
-                                "${gift.name} sent to ${ids.size} " +
-                                    "${if (ids.size == 1) "person" else "people"} (local only)",
-                            )
+                            return@Button
                         }
+                        var sentCopies = 0
+                        repeat(copiesThisTap) {
+                            if (viewModel.sendGiftToRecipients(gift, ids)) sentCopies++
+                        }
+                        if (sentCopies == 0) {
+                            onNotice("Could not send ${gift.name}.")
+                            return@Button
+                        }
+                        val charged = giftSendTotal(gift.coinCost, sentCopies, ids.size)
+                        comboRunTotal += charged
+                        comboDeadlineMs = System.currentTimeMillis() + GIFT_COMBO_WINDOW_MS
+                        comboRemainingMs = GIFT_COMBO_WINDOW_MS
+                        val remaining = remainingCopiesAfterTap(selectedCount)
+                        onNotice(
+                            if (remaining > 0) {
+                                "${gift.name} x$sentCopies sent to ${ids.size} $people ($charged coins, local only) — $remaining of $selectedCount copies left, tap Send again for the next batch."
+                            } else {
+                                "${gift.name} x$sentCopies sent to ${ids.size} $people ($charged coins, local only)"
+                            },
+                        )
                     }
                 },
                 colors = ButtonDefaults.buttonColors(
