@@ -39,9 +39,10 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         // LiveKit wiring (2026-12-08): GCP backend ka base URL, build
-        // time par config se aata hai (`-PlivekitBackendBaseUrl=...`).
-        // Source me koi IP hardcode NAHI hai — khaali ho to voice
-        // NotReady rehti hai. CI default (khaali) se build hota hai.
+        // time par config se aata hai (`gradle.properties` me
+        // `livekitBackendBaseUrl`, `-P` se override ho jata hai).
+        // IP STATIC hai (reserved, 2026-12-08), isliye default wahi
+        // hai — khaali ho to voice NotReady rehti hai.
         buildConfigField(
             "String",
             "LIVEKIT_BACKEND_BASE_URL",
