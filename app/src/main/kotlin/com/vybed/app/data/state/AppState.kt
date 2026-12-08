@@ -2,6 +2,11 @@ package com.vybed.app.data.state
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.SaveProfileRequest
+import com.vybed.app.data.api.SaveProfileResponse
+import com.vybed.app.data.api.UserProfile
+import com.vybed.app.data.api.WalletResponse
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,15 +25,28 @@ import java.util.UUID
  * Placeholder balances: coins = 8,000,000 on first run (LOCAL DEMO
  * balance, $1 scale — so sending gifts works offline; clearly
  * labelled local, never real money), diamonds = 120 (Dart default),
- * vipLevel = 0. [refreshWallet] is a local no-op — balances stay
- * as they are until the backend is wired back in.
+ * vipLevel = 0.
  *
- * DO NOT add any backend method here and do NOT import anything
- * from the parked backend packages.
+ * BATCH 1e WIRING (no live connection yet): [AppState] takes an
+ * OPTIONAL [BackendApi] (`backendApi`, default null = disconnected).
+ * With no client every behaviour below is exactly the local-only
+ * behaviour it always was. With a client attached (connect time),
+ * [refreshWallet] pulls coins/diamonds from `wallet()`,
+ * [syncProfileToServer] pushes profile fields via `saveUserProfile`
+ * (+ `setUserLanguage`), [bindGoogleOnServer] links Google via
+ * `bindGoogleIdentity`, and [applyServerSession] applies a server
+ * session (real user id, never a generated "local-" id). A null or
+ * not-ok answer always keeps the last-known local state — never a
+ * crash, never raw JSON. No live token, no live socket, no server
+ * call happens while `backendApi` is null.
+ *
+ * DO NOT add any backend method here beyond profile/refresh/login
+ * session (Batch 1e scope) and do NOT import anything from the
+ * parked backend packages.
  * The parked backend lives in `parked-backend/` (gitignored, local
  * only) and is restored only when Mr. Wrong says so.
  */
-class AppState(context: Context) {
+class AppState(context: Context, private val backendApi: BackendApi? = null) {
 
     companion object {
         /** Local-only prefs file — never shared with any server. */
@@ -341,6 +359,49 @@ class AppState(context: Context) {
     }
 
     /**
+     * Applies a SERVER session (Batch 1e wiring): the real user id from
+     * the session response — never a generated "local-" id — plus the
+     * display name, provider and, when the server sent them, the coin /
+     * diamond balances and VIP level. Returns false — and changes
+     * NOTHING — when the server user has no id. Local sign-in
+     * ([localSignIn]) stays untouched for the disconnected path.
+     */
+    fun applyServerSession(user: UserProfile, provider: String): Boolean {
+        val serverId = user.id.trim()
+        if (serverId.isEmpty()) return false
+        prefs.edit()
+            .putBoolean(KEY_LOGGED_IN, true)
+            .putString(KEY_USER_ID, serverId)
+            .putString(KEY_DISPLAY_NAME, user.displayName)
+            .putString(KEY_PROVIDER, provider)
+            .apply()
+        _userId.value = serverId
+        _displayName.value = user.displayName
+        _authProvider.value = provider
+        _isAuthenticated.value = true
+        setServerBalances(user.coins, user.diamonds)
+        user.vipLevel?.let { setVipLevel(it) }
+        return true
+    }
+
+    /**
+     * Sets coin/diamond balances ABSOLUTELY from the server (null =
+     * leave that balance alone) and persists them. Only the server
+     * refresh path uses this; local spending still goes through
+     * [adjustCoins]/[adjustDiamonds].
+     */
+    private fun setServerBalances(coins: Long?, diamonds: Long?) {
+        if (coins != null && coins >= 0L) {
+            _coins.value = coins
+            prefs.edit().putLong(KEY_COINS, coins).apply()
+        }
+        if (diamonds != null && diamonds >= 0L) {
+            _diamonds.value = diamonds
+            prefs.edit().putLong(KEY_DIAMONDS, diamonds).apply()
+        }
+    }
+
+    /**
      * Saves the first-login profile locally (name, DOB, country, gender,
      * language) and updates the flows. Avatar is NOT handled here —
      * it stays local-only until the avatar work lands.
@@ -367,6 +428,47 @@ class AppState(context: Context) {
     }
 
     /**
+     * Pushes the profile to the server (Batch 1e wiring, `POST
+     * /api/users/profile` + best-effort `setUserLanguage`). Returns
+     * true only when the server accepted the profile. Returns false —
+     * and changes NOTHING server-side — when there is no client, no
+     * user id, or the answer is missing/not-ok; the local profile
+     * (saved by [applyLocalProfile] first) is the last-known state
+     * and stays exactly as it is.
+     */
+    suspend fun syncProfileToServer(
+        displayName: String,
+        dateOfBirth: String,
+        countryCode: String?,
+        countryName: String?,
+        flagEmoji: String?,
+        gender: String?,
+        language: String?,
+    ): Boolean {
+        val userId = _userId.value ?: return false
+        val saved = saveProfileOnServer(
+            backendApi,
+            SaveProfileRequest(
+                userId = userId,
+                displayName = displayName,
+                dateOfBirth = dateOfBirth,
+                countryCode = countryCode,
+                countryName = countryName,
+                flagEmoji = flagEmoji,
+                gender = gender,
+                language = language,
+            ),
+        ) != null
+        if (saved && !language.isNullOrBlank()) {
+            // Best-effort: the language preference is a separate
+            // server call (Flutter `saveLanguagePreference`); a
+            // failure here never fails the profile save itself.
+            runCatching { backendApi?.setUserLanguage(userId, language) }
+        }
+        return saved
+    }
+
+    /**
      * Bind account (Phase 8 follow-up): link the local Google account to
      * this VybeD ID. Local only — flips the provider label to "google"
      * and persists it. The server-side link (`bindGoogleAccount` in
@@ -378,6 +480,22 @@ class AppState(context: Context) {
         if (_authProvider.value == "google") return false
         prefs.edit().putString(KEY_PROVIDER, "google").apply()
         _authProvider.value = "google"
+        return true
+    }
+
+    /**
+     * Links Google on the SERVER (Batch 1e wiring, `POST
+     * /api/account/bind-google`). Needs a real Google ID token — the
+     * live Google sign-in supplies it at connect time; there is no
+     * token to send while disconnected, so this returns false then.
+     * On success the local provider flips to "google" too (same as
+     * [bindGoogle]). A null/not-ok answer keeps the local state.
+     */
+    suspend fun bindGoogleOnServer(idToken: String): Boolean {
+        val api = backendApi ?: return false
+        val response = runCatching { api.bindGoogleIdentity(idToken) }.getOrNull()
+        if (response?.ok != true) return false
+        bindGoogle()
         return true
     }
 
@@ -407,11 +525,15 @@ class AppState(context: Context) {
     }
 
     /**
-     * Local no-op: placeholder balances stay as they are.
-     * Does NOT fetch anything — there is no backend right now.
+     * Refreshes the wallet from the server (Batch 1e wiring, `GET
+     * /api/wallet/{userId}`): coins + diamonds become the server
+     * values. With no client attached this is still the local no-op
+     * it always was — balances stay as they are. A null or not-ok
+     * answer keeps the last-known balances.
      */
-    fun refreshWallet() {
-        // Intentionally empty (LOCAL PLACEHOLDER).
+    suspend fun refreshWallet() {
+        val balances = fetchWalletBalances(backendApi, _userId.value) ?: return
+        setServerBalances(balances.first, balances.second)
     }
 
     private fun resetFlows() {
@@ -471,3 +593,45 @@ fun normalizeOwnerId(raw: String): String? {
 
 /** True when [id] is a usable owner id (see [normalizeOwnerId]). */
 fun isValidOwnerId(id: String): Boolean = normalizeOwnerId(id) != null
+
+// ---------------------------------------------------------------------------
+// Batch 1e wiring helpers — pure / suspend, JVM-testable (WalletWiringTest).
+// Every helper takes the OPTIONAL client: null = disconnected, the
+// caller keeps its exact local-only behaviour. A null answer, a
+// not-ok answer, or a thrown exception all mean "keep last-known
+// state" — the helper returns null and never throws.
+// ---------------------------------------------------------------------------
+
+/**
+ * Pure mapping: server wallet balances from a `wallet()` answer, or
+ * null when the answer is missing, not-ok, or has no usable wallet
+ * row (coins/diamonds absent).
+ */
+fun walletBalancesFromResponse(response: WalletResponse?): Pair<Long, Long>? {
+    if (response?.ok != true) return null
+    val wallet = response.wallet ?: return null
+    val coins = wallet.coins ?: return null
+    val diamonds = wallet.diamonds ?: return null
+    return coins to diamonds
+}
+
+/** Server wallet balances for [userId] (`GET /api/wallet/{userId}`). */
+suspend fun fetchWalletBalances(api: BackendApi?, userId: String?): Pair<Long, Long>? {
+    if (api == null || userId.isNullOrBlank()) return null
+    val response = runCatching { api.wallet(userId) }.getOrNull()
+    return walletBalancesFromResponse(response)
+}
+
+/**
+ * Server profile save (`POST /api/users/profile`), ok-gated: the
+ * response only, or null when there is no client, no answer, or the
+ * server said not-ok.
+ */
+suspend fun saveProfileOnServer(
+    api: BackendApi?,
+    request: SaveProfileRequest,
+): SaveProfileResponse? {
+    if (api == null) return null
+    val response = runCatching { api.saveUserProfile(request) }.getOrNull()
+    return response?.takeIf { it.ok }
+}

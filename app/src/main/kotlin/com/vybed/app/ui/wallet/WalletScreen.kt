@@ -26,6 +26,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.CoinsHistoryResponse
 import com.vybed.app.data.state.AppState
 import com.vybed.app.data.state.WalletTx
 import com.vybed.app.ui.gifts.BackpackScreen
@@ -52,7 +55,8 @@ import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 
 /**
- * Wallet detail screen — LOCAL ONLY.
+ * Wallet detail screen — LOCAL ONLY by default, server-wired when a
+ * client is attached (Batch 1e wiring).
  *
  * Dart parity (`screens/wallet_screen.dart` + `wallet_detail_screens.dart`):
  * balance card, recharge, transaction history.
@@ -68,9 +72,26 @@ import androidx.activity.compose.BackHandler
  * - "Diamonds" row: opens [DiamondScreen].
  * - Transaction history: REAL rows from [AppState.transactions]
  *   (newest first). Empty state: "No transactions yet."
+ *
+ * Batch 1e wiring (optional [backendApi], default null =
+ * disconnected — everything above stays exactly as it was):
+ * opening the screen refreshes balances from `wallet()` (via
+ * [AppState.refreshWallet]) and loads the server coins history
+ * (`coinsHistory`: sent gifts + seller receipts, shown as a
+ * "Server history" section above the local list). The role-wallet
+ * rows are gated by the server role (`userProfile`: "merchant"
+ * shows only the Merchant row, "coin_seller" only the Coin Seller
+ * row); an unknown role or a failed fetch shows both rows, as
+ * before. A null/not-ok answer keeps the local state — the server
+ * section simply stays hidden.
  */
 @Composable
-fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+fun WalletScreen(
+    appState: AppState,
+    navGuard: NavGuard,
+    onBack: () -> Unit,
+    backendApi: BackendApi? = null,
+) {
     BackHandler { onBack() }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -78,6 +99,19 @@ fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     val coins by appState.coins.collectAsState()
     val diamonds by appState.diamonds.collectAsState()
     val transactions by appState.transactions.collectAsState()
+    val userId by appState.userId.collectAsState()
+
+    // Server state (Batch 1e wiring): null = disconnected / no
+    // answer yet — the screen shows its local content unchanged.
+    var serverHistory by remember { mutableStateOf<CoinsHistoryResponse?>(null) }
+    var serverRole by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(backendApi, userId) {
+        if (backendApi == null || userId.isNullOrBlank()) return@LaunchedEffect
+        appState.refreshWallet()
+        serverHistory = fetchCoinsHistory(backendApi, userId)
+        serverRole = fetchProfileRole(backendApi, userId)
+    }
 
     var subScreen by remember { mutableStateOf<String?>(null) }
     var showRecharge by remember { mutableStateOf(false) }
@@ -97,15 +131,27 @@ fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             return
         }
         "diamonds" -> {
-            DiamondScreen(appState, navGuard) { subScreen = null }
+            DiamondScreen(appState, navGuard, onBack = { subScreen = null }, backendApi = backendApi)
             return
         }
         "role-merchant" -> {
-            RoleWalletScreen(RoleWalletType.MERCHANT, navGuard) { subScreen = null }
+            RoleWalletScreen(
+                type = RoleWalletType.MERCHANT,
+                navGuard = navGuard,
+                onBack = { subScreen = null },
+                userId = userId,
+                backendApi = backendApi,
+            )
             return
         }
         "role-seller" -> {
-            RoleWalletScreen(RoleWalletType.COIN_SELLER, navGuard) { subScreen = null }
+            RoleWalletScreen(
+                type = RoleWalletType.COIN_SELLER,
+                navGuard = navGuard,
+                onBack = { subScreen = null },
+                userId = userId,
+                backendApi = backendApi,
+            )
             return
         }
     }
@@ -267,23 +313,69 @@ fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             )
             // ---- Role wallets (Phase 8 follow-up): credential/PIN is local,
             // balances + transfers need the backend. Flutter gates these
-            // rows by the user's server role; no local role exists yet, so
-            // both rows show. ----
-            WalletRow(
-                title = "Merchant Wallet",
-                subtitle = "Separate merchant coins, USD and permanent ledger",
-                onClick = {
-                    navGuard.tryNavigate { subScreen = "role-merchant" }
-                },
-            )
-            WalletRow(
-                title = "Coin Seller Wallet",
-                subtitle = "Separate seller coins, USD, PIN and permanent ledger",
-                onClick = {
-                    navGuard.tryNavigate { subScreen = "role-seller" }
-                },
-            )
+            // rows by the user's server role; with no server role known
+            // yet, both rows show (as before). With a server role, only
+            // the matching row shows. ----
+            if (serverRole != "coin_seller") {
+                WalletRow(
+                    title = "Merchant Wallet",
+                    subtitle = "Separate merchant coins, USD and permanent ledger",
+                    onClick = {
+                        navGuard.tryNavigate { subScreen = "role-merchant" }
+                    },
+                )
+            }
+            if (serverRole != "merchant") {
+                WalletRow(
+                    title = "Coin Seller Wallet",
+                    subtitle = "Separate seller coins, USD, PIN and permanent ledger",
+                    onClick = {
+                        navGuard.tryNavigate { subScreen = "role-seller" }
+                    },
+                )
+            }
             Spacer(modifier = Modifier.height(16.dp))
+
+            // ---- Server history (Batch 1e wiring): sent gifts +
+            // seller receipts from `coinsHistory`. Hidden while
+            // disconnected or when the server did not answer — the
+            // local list below is unchanged either way. ----
+            val history = serverHistory
+            if (history != null) {
+                Text(
+                    text = "Server history",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                if (history.gifts.isEmpty() && history.sellerReceived.isEmpty()) {
+                    Text(
+                        text = "No server history yet.",
+                        color = VybeDColors.Muted,
+                        fontSize = 14.sp,
+                    )
+                } else {
+                    history.gifts.forEach { row ->
+                        ServerHistoryRow(
+                            label = "Gift to ${row.receiverName ?: row.receiverPublicId ?: "user"}",
+                            detail = formatTxDate(row.createdAt),
+                            amount = "−${formatBalance(row.coins)} coins",
+                        )
+                    }
+                    history.sellerReceived.forEach { row ->
+                        ServerHistoryRow(
+                            label = when (row.walletType) {
+                                "merchant" -> "Merchant received"
+                                else -> "Seller received"
+                            },
+                            detail = formatTxDate(row.createdAt),
+                            amount = "+${formatBalance(row.coins)} coins",
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
 
             // ---- Transaction history (real rows from AppState) ----
             Text(
@@ -451,3 +543,61 @@ private val TX_DATE_FORMAT = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDe
 
 private fun formatTxDate(timeMillis: Long): String =
     TX_DATE_FORMAT.format(Date(timeMillis))
+
+/** One server-history row (sent gift / seller receipt). */
+@Composable
+private fun ServerHistoryRow(label: String, detail: String, amount: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(VybeDColors.PurpleMid)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 14.sp,
+            )
+            Text(
+                text = detail,
+                color = VybeDColors.Muted,
+                fontSize = 12.sp,
+            )
+        }
+        Text(
+            text = amount,
+            color = if (amount.startsWith("−")) VybeDColors.Danger else VybeDColors.Gold,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+}
+
+// ---------------------------------------------------------------------------
+// Batch 1e wiring helpers — suspend, JVM-testable (WalletWiringTest).
+// Null client = disconnected; null / not-ok / thrown = keep last-known
+// state (the helper returns null, never throws).
+// ---------------------------------------------------------------------------
+
+/** `GET /api/wallet/coins/history` — sent gifts + seller receipts. */
+suspend fun fetchCoinsHistory(api: BackendApi?, userId: String?): CoinsHistoryResponse? {
+    if (api == null || userId.isNullOrBlank()) return null
+    val response = runCatching { api.coinsHistory(userId) }.getOrNull()
+    return response?.takeIf { it.ok }
+}
+
+/**
+ * The user's server role (`GET /api/users/{id}`, no visit recorded),
+ * or null when there is no client, no answer, or no role on the row.
+ * Used to gate the role-wallet rows; null shows both rows, as before.
+ */
+suspend fun fetchProfileRole(api: BackendApi?, userId: String?): String? {
+    if (api == null || userId.isNullOrBlank()) return null
+    val response = runCatching { api.userProfile(userId, recordVisit = false) }.getOrNull()
+    if (response?.ok != true) return null
+    return response.user?.role?.trim()?.takeIf { it.isNotEmpty() }
+}

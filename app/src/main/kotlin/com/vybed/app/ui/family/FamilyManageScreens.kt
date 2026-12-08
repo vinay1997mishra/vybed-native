@@ -32,9 +32,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +54,14 @@ import com.vybed.app.ui.party.FamilyRankRow
 import com.vybed.app.ui.party.PodiumPlace
 import com.vybed.app.ui.party.placeholderFamilyRanks
 import com.vybed.app.ui.theme.VybeDColors
+import kotlinx.coroutines.launch
+
+// Server wiring (Batch 1d): the screens below call the store's
+// `*OnServer` methods inside a coroutine scope. With no BackendApi
+// attached those fall back to the existing local behaviour exactly;
+// when connected the matching BackendApi method runs first and a
+// failed / unanswered call keeps the local state and shows a notice
+// (never raw JSON). See FamilyData.kt (FamilyRemote) for the calls.
 
 @Composable
 private fun familyFieldColors() = TextFieldDefaults.colors(
@@ -106,6 +117,7 @@ fun CreateFamilyScreen(
     var name by remember { mutableStateOf("") }
     var tag by remember { mutableStateOf("") }
     var motto by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
 
     Column(modifier = Modifier.fillMaxSize()) {
         FamilySubHeader("Create a family", navGuard, onBack)
@@ -165,9 +177,20 @@ fun CreateFamilyScreen(
                                 notice("Give your family a name first.")
                                 return@tryNavigate
                             }
-                            store.createFamily(name, tag, motto, yourName)
-                            notice("Family \"$name\" created — you are the Owner.")
-                            onCreated()
+                            scope.launch {
+                                // Local-only when disconnected; when
+                                // connected the server creates it
+                                // first (and may refuse: logo_required
+                                // — no logo picker exists yet — or
+                                // insufficient_coins).
+                                val created = store.createFamilyOnServer(name, tag, motto, yourName)
+                                if (created != null) {
+                                    notice("Family \"$name\" created — you are the Owner.")
+                                    onCreated()
+                                } else {
+                                    notice("Could not create the family — check the name/tag and try again.")
+                                }
+                            }
                         }
                     }
                     .padding(16.dp),
@@ -202,6 +225,15 @@ fun JoinFamilyScreen(
     onBack: () -> Unit,
     onJoined: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    // When connected the join list comes from the server; otherwise
+    // the local placeholders (exactly as before).
+    val available by store.availableFamilies.collectAsState()
+    val families = if (store.hasApi) available else placeholderFamilies()
+    LaunchedEffect(store.hasApi) {
+        if (store.hasApi) store.refreshAvailableFamilies()
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         FamilySubHeader("Join a family", navGuard, onBack)
         Column(
@@ -226,7 +258,14 @@ fun JoinFamilyScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
             }
-            placeholderFamilies().forEach { family ->
+            if (families.isEmpty()) {
+                Text(
+                    "No families to join right now.",
+                    color = VybeDColors.Muted,
+                    fontSize = 13.sp,
+                )
+            }
+            families.forEach { family ->
                 val alreadyHere = currentFamily?.id == family.id
                 Row(
                     modifier = Modifier
@@ -289,9 +328,25 @@ fun JoinFamilyScreen(
                                         alreadyHere -> notice("You are already in this family.")
                                         currentFamily != null -> notice("Leave your current family first.")
                                         else -> {
-                                            store.joinFamily(family, yourName)
-                                            notice("Welcome to ${family.name}!")
-                                            onJoined()
+                                            scope.launch {
+                                                // Local-only when
+                                                // disconnected; when
+                                                // connected the server
+                                                // decides direct join
+                                                // vs pending request.
+                                                when (store.joinFamilyOnServer(family, yourName)) {
+                                                    FamilyJoinOutcome.JOINED -> {
+                                                        notice("Welcome to ${family.name}!")
+                                                        onJoined()
+                                                    }
+                                                    FamilyJoinOutcome.APPLIED -> {
+                                                        notice("Request sent — the family will approve it soon.")
+                                                    }
+                                                    FamilyJoinOutcome.FAILED -> {
+                                                        notice("Could not join — try again.")
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -324,6 +379,7 @@ fun FamilyMembersScreen(
     onBack: () -> Unit,
 ) {
     var confirmRemove by remember { mutableStateOf<FamilyMember?>(null) }
+    val scope = rememberCoroutineScope()
     val myRole = family.myRole
     val (maxManager, maxAdmin) = roleCapsForLevel(family.level)
 
@@ -399,43 +455,65 @@ fun FamilyMembersScreen(
                             if (member.role == FamilyRole.MEMBER) {
                                 if (myRole.rank >= FamilyRole.ADMIN.rank) {
                                     MemberActionButton("Make Admin") {
-                                        if (store.changeRole(member.id, FamilyRole.ADMIN)) {
-                                            notice("${member.name} is now Admin.")
-                                        } else {
-                                            notice("Admin limit reached for Lv.${family.level} (max $maxAdmin).")
+                                        scope.launch {
+                                            if (store.changeRoleOnServer(member.id, FamilyRole.ADMIN)) {
+                                                notice("${member.name} is now Admin.")
+                                            } else if (store.hasApi) {
+                                                notice("Could not make ${member.name} Admin — try again.")
+                                            } else {
+                                                notice("Admin limit reached for Lv.${family.level} (max $maxAdmin).")
+                                            }
                                         }
                                     }
                                 }
                                 if (myRole == FamilyRole.OWNER) {
                                     MemberActionButton("Make Manager") {
-                                        if (store.changeRole(member.id, FamilyRole.MANAGER)) {
-                                            notice("${member.name} is now Manager.")
-                                        } else {
-                                            notice("Manager limit reached for Lv.${family.level} (max $maxManager).")
+                                        scope.launch {
+                                            if (store.changeRoleOnServer(member.id, FamilyRole.MANAGER)) {
+                                                notice("${member.name} is now Manager.")
+                                            } else if (store.hasApi) {
+                                                notice("Could not make ${member.name} Manager — try again.")
+                                            } else {
+                                                notice("Manager limit reached for Lv.${family.level} (max $maxManager).")
+                                            }
                                         }
                                     }
                                 }
                             }
                             if (member.role == FamilyRole.ADMIN && myRole == FamilyRole.OWNER) {
                                 MemberActionButton("Make Manager") {
-                                    if (store.changeRole(member.id, FamilyRole.MANAGER)) {
-                                        notice("${member.name} is now Manager.")
-                                    } else {
-                                        notice("Manager limit reached for Lv.${family.level} (max $maxManager).")
+                                    scope.launch {
+                                        if (store.changeRoleOnServer(member.id, FamilyRole.MANAGER)) {
+                                            notice("${member.name} is now Manager.")
+                                        } else if (store.hasApi) {
+                                            notice("Could not make ${member.name} Manager — try again.")
+                                        } else {
+                                            notice("Manager limit reached for Lv.${family.level} (max $maxManager).")
+                                        }
                                     }
                                 }
                             }
                             // Demote: Manager -> Admin, Admin -> Member.
                             if (member.role == FamilyRole.MANAGER && myRole == FamilyRole.OWNER) {
                                 MemberActionButton("Remove Manager") {
-                                    store.changeRole(member.id, FamilyRole.ADMIN)
-                                    notice("${member.name} is now Admin.")
+                                    scope.launch {
+                                        if (store.changeRoleOnServer(member.id, FamilyRole.ADMIN)) {
+                                            notice("${member.name} is now Admin.")
+                                        } else {
+                                            notice("Could not change ${member.name}'s role — try again.")
+                                        }
+                                    }
                                 }
                             }
                             if (member.role == FamilyRole.ADMIN) {
                                 MemberActionButton("Remove Admin") {
-                                    store.changeRole(member.id, FamilyRole.MEMBER)
-                                    notice("${member.name} is now Member.")
+                                    scope.launch {
+                                        if (store.changeRoleOnServer(member.id, FamilyRole.MEMBER)) {
+                                            notice("${member.name} is now Member.")
+                                        } else {
+                                            notice("Could not change ${member.name}'s role — try again.")
+                                        }
+                                    }
                                 }
                             }
                             MemberActionButton("Remove", danger = true) {
@@ -464,9 +542,14 @@ fun FamilyMembersScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        store.removeMember(toRemove.id)
+                        scope.launch {
+                            if (store.removeMemberOnServer(toRemove.id)) {
+                                notice("${toRemove.name} removed.")
+                            } else {
+                                notice("Could not remove ${toRemove.name} — try again.")
+                            }
+                        }
                         confirmRemove = null
-                        notice("${toRemove.name} removed.")
                     },
                 ) { Text("Remove", color = VybeDColors.Danger) }
             },
@@ -518,6 +601,7 @@ fun FamilyJoinRequestsScreen(
 ) {
     val myRole = family.myRole
     val canAct = myRole.rank >= FamilyRole.ADMIN.rank
+    val scope = rememberCoroutineScope()
 
     Column(modifier = Modifier.fillMaxSize()) {
         FamilySubHeader("Join requests (${family.joinRequests.size})", navGuard, onBack)
@@ -584,8 +668,12 @@ fun FamilyJoinRequestsScreen(
                                     .background(VybeDColors.Gold)
                                     .clickable {
                                         navGuard.tryNavigate {
-                                            if (store.acceptRequest(request.id)) {
-                                                notice("${request.name} joined the family.")
+                                            scope.launch {
+                                                if (store.resolveJoinRequestOnServer(request.id, true)) {
+                                                    notice("${request.name} joined the family.")
+                                                } else {
+                                                    notice("Could not accept — try again.")
+                                                }
                                             }
                                         }
                                     }
@@ -606,8 +694,13 @@ fun FamilyJoinRequestsScreen(
                                     .background(VybeDColors.Danger.copy(alpha = 0.18f))
                                     .clickable {
                                         navGuard.tryNavigate {
-                                            store.deleteRequest(request.id)
-                                            notice("Request from ${request.name} deleted.")
+                                            scope.launch {
+                                                if (store.resolveJoinRequestOnServer(request.id, false)) {
+                                                    notice("Request from ${request.name} deleted.")
+                                                } else {
+                                                    notice("Could not delete — try again.")
+                                                }
+                                            }
                                         }
                                     }
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -747,6 +840,12 @@ fun FamilyWalletScreen(
 ) {
     var recipient by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    // When connected, the transfer history comes from the server.
+    LaunchedEffect(family.id) {
+        if (store.hasApi) store.refreshTransfersFromServer()
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         FamilySubHeader("Family wallet", navGuard, onBack)
@@ -834,11 +933,13 @@ fun FamilyWalletScreen(
                                 amount == null || amount <= 0L -> notice("Enter an amount above 0.")
                                 amount > family.walletBalance -> notice("Not enough balance (${family.walletBalance} coins).")
                                 else -> {
-                                    if (store.sendCoins(recipient.trim(), amount)) {
-                                        amountText = ""
-                                        notice("Sent $amount coins to ${recipient.trim()}.")
-                                    } else {
-                                        notice("Could not send — check the amount.")
+                                    scope.launch {
+                                        if (store.sendCoinsOnServer(recipient.trim(), amount)) {
+                                            amountText = ""
+                                            notice("Sent $amount coins to ${recipient.trim()}.")
+                                        } else {
+                                            notice("Could not send — check the amount.")
+                                        }
                                     }
                                 }
                             }

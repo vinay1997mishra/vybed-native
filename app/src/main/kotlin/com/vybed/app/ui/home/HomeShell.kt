@@ -187,7 +187,16 @@ fun HomeShell(appState: AppState) {
                         NavigationBarItem(
                             selected = selectedTab == index,
                             onClick = {
-                                navGuard.tryNavigate { selectedTab = index }
+                                navGuard.tryNavigate {
+                                    // Dart _refreshMainTab: switching to
+                                    // Party / Discover reloads the rooms.
+                                    // Re-tapping the current tab does not.
+                                    val changed = selectedTab != index
+                                    selectedTab = index
+                                    if (changed && (index == 0 || index == 1)) {
+                                        partyViewModel.refresh()
+                                    }
+                                }
                             },
                             // Test tag for the Compose UI tests (VybeDAppTest):
                             // the tab label text also appears as a screen
@@ -316,6 +325,8 @@ fun HomeShell(appState: AppState) {
                     onRefresh = { partyViewModel.refresh() },
                     navGuard = navGuard,
                     onOpenRoom = { navGuard.tryNavigate { openRoom = it } },
+                    searchResults = partyState.searchResults,
+                    onSearch = { partyViewModel.search(it) },
                 )
                 2 -> FamilyScreen(
                     appState = appState,

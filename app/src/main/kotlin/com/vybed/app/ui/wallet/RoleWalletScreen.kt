@@ -47,6 +47,11 @@ import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
+import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.RoleWalletCredentialResponse
+import com.vybed.app.data.api.RoleWalletDetailResponse
+import com.vybed.app.data.api.RoleWalletTransferResponse
 
 /**
  * Role wallet detail — Phase 8 follow-up (Wallet gaps).
@@ -61,9 +66,27 @@ import androidx.activity.compose.BackHandler
  * prefs). The balance is 0 until the backend syncs it, and Send Coins
  * validates receiver/amount/credential locally, then says plainly that
  * the transfer needs the server — nothing is sent, nothing is faked.
+ *
+ * Batch 1e wiring (optional [backendApi] + [userId], default null =
+ * disconnected — everything above stays exactly as it was): opening
+ * the screen loads `roleWalletDetail` (server balance, credential-set
+ * flag, permanent ledger); setting/changing the credential calls
+ * `setRoleWalletCredential` (local format/confirm rules run first,
+ * the hash is stored locally only after the server accepts it); Send
+ * Coins calls `roleWalletCoinTransfer` after the same local
+ * validation (receiver, amount, credential, 5-fail → 15-min PIN
+ * lock) and refreshes the detail on success. A null/not-ok server
+ * answer keeps the last-known state and shows a generic error —
+ * no coins move, no credential changes.
  */
 @Composable
-fun RoleWalletScreen(type: RoleWalletType, navGuard: NavGuard, onBack: () -> Unit) {
+fun RoleWalletScreen(
+    type: RoleWalletType,
+    navGuard: NavGuard,
+    onBack: () -> Unit,
+    userId: String? = null,
+    backendApi: BackendApi? = null,
+) {
     BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { RoleWalletStore.get(context) }
@@ -71,6 +94,25 @@ fun RoleWalletScreen(type: RoleWalletType, navGuard: NavGuard, onBack: () -> Uni
     val credentialSet = credentialSetMap[type] == true
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    // Server detail (Batch 1e wiring): null = disconnected / no
+    // answer — the screen shows its local content unchanged.
+    var serverDetail by remember { mutableStateOf<RoleWalletDetailResponse?>(null) }
+
+    LaunchedEffect(backendApi, userId, type) {
+        if (backendApi == null || userId.isNullOrBlank()) return@LaunchedEffect
+        serverDetail = fetchRoleWalletDetail(backendApi, userId, type.key)
+    }
+
+    fun refreshDetail() {
+        if (backendApi == null || userId.isNullOrBlank()) return
+        scope.launch { serverDetail = fetchRoleWalletDetail(backendApi, userId, type.key) }
+    }
+
+    // Server values win when present; local values are the fallback.
+    val serverWallet = serverDetail?.wallet
+    val shownBalance = serverWallet?.balanceCoins ?: store.balance(type)
+    val shownCredentialSet = serverWallet?.credentialSet ?: credentialSet
 
     var showCredentialDialog by remember { mutableStateOf(false) }
     var showSendDialog by remember { mutableStateOf(false) }
@@ -82,15 +124,52 @@ fun RoleWalletScreen(type: RoleWalletType, navGuard: NavGuard, onBack: () -> Uni
     if (showCredentialDialog) {
         CredentialDialog(
             type = type,
-            credentialSet = credentialSet,
+            credentialSet = shownCredentialSet,
             onDismiss = { showCredentialDialog = false },
             onSave = { newCredential, confirmCredential, oldCredential ->
-                val saved = store.setCredential(type, newCredential, confirmCredential, oldCredential)
-                notice(
-                    if (saved) "Wallet credential saved (local only)."
-                    else "Credential could not be saved — check the current credential and the new one.",
-                )
-                if (saved) showCredentialDialog = false
+                if (backendApi != null && !userId.isNullOrBlank()) {
+                    scope.launch {
+                        // Local format/confirm rules run first (same
+                        // messages as the local path); the server
+                        // decides whether the old credential is right.
+                        val preError = when {
+                            !isValidCredential(type, newCredential) ->
+                                if (type.numericOnly) {
+                                    "PIN must be exactly 4 digits."
+                                } else {
+                                    "Credential must be 6–32 characters."
+                                }
+                            newCredential != confirmCredential ->
+                                "Credentials do not match."
+                            else -> null
+                        }
+                        if (preError != null) {
+                            notice(preError)
+                            return@launch
+                        }
+                        val saved = setRoleWalletCredentialOnServer(
+                            backendApi, userId, type.key, newCredential, oldCredential,
+                        )
+                        if (saved == null) {
+                            notice("Couldn't reach the server — credential unchanged.")
+                            return@launch
+                        }
+                        // Server accepted it: keep the local hash in
+                        // step so offline verify still works (the
+                        // server already checked the old credential).
+                        store.replaceCredential(type, newCredential)
+                        refreshDetail()
+                        notice("Wallet credential saved.")
+                        showCredentialDialog = false
+                    }
+                } else {
+                    val saved = store.setCredential(type, newCredential, confirmCredential, oldCredential)
+                    notice(
+                        if (saved) "Wallet credential saved (local only)."
+                        else "Credential could not be saved — check the current credential and the new one.",
+                    )
+                    if (saved) showCredentialDialog = false
+                }
             },
         )
     }
@@ -107,16 +186,39 @@ fun RoleWalletScreen(type: RoleWalletType, navGuard: NavGuard, onBack: () -> Uni
                     return@SendCoinsDialog
                 }
                 val error = validateSend(
-                    balance = store.balance(type),
+                    balance = shownBalance,
                     receiverId = receiverId,
                     amountText = amountText,
-                    credentialSet = credentialSet,
+                    credentialSet = shownCredentialSet,
                     credentialValid = store.verifyCredential(type, credential),
                 )
                 when {
                     error == "Not enough coins in this wallet." ->
                         notice("This wallet has no coins yet — balances come from the server.")
                     error != null -> notice(error)
+                    backendApi != null && !userId.isNullOrBlank() -> {
+                        scope.launch {
+                            val amount = amountText.trim().toLongOrNull() ?: 0L
+                            // Coin sellers send only to a normal
+                            // wallet; merchants pick normal/seller.
+                            val receiverWalletType = if (type == RoleWalletType.MERCHANT) {
+                                receiverWallet
+                            } else {
+                                null
+                            }
+                            val sent = transferRoleWalletCoinsOnServer(
+                                backendApi, userId, type.key, receiverId,
+                                receiverWalletType, amount, credential,
+                            )
+                            if (sent == null) {
+                                notice("Couldn't reach the server — no coins were sent.")
+                            } else {
+                                refreshDetail()
+                                notice("Sent ${"%,d".format(amount)} coins.")
+                                showSendDialog = false
+                            }
+                        }
+                    }
                     else -> {
                         // All local checks passed — the transfer itself is server-side.
                         notice(
@@ -186,21 +288,25 @@ fun RoleWalletScreen(type: RoleWalletType, navGuard: NavGuard, onBack: () -> Uni
                     fontSize = 13.sp,
                 )
                 Text(
-                    text = "🪙 ${"%,d".format(store.balance(type))}",
+                    text = "🪙 ${"%,d".format(shownBalance)}",
                     color = Color.White,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Black,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Balance comes from the server and appears after the backend connects.",
+                    text = if (serverDetail != null) {
+                        "Balance from the server."
+                    } else {
+                        "Balance comes from the server and appears after the backend connects."
+                    },
                     color = VybeDColors.Muted,
                     fontSize = 12.sp,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = if (credentialSet) "Credential set" else "No credential set",
-                    color = if (credentialSet) VybeDColors.Gold else VybeDColors.Muted,
+                    text = if (shownCredentialSet) "Credential set" else "No credential set",
+                    color = if (shownCredentialSet) VybeDColors.Gold else VybeDColors.Muted,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -210,7 +316,7 @@ fun RoleWalletScreen(type: RoleWalletType, navGuard: NavGuard, onBack: () -> Uni
             Button(
                 onClick = {
                     navGuard.tryNavigate {
-                        if (!credentialSet) {
+                        if (!shownCredentialSet) {
                             showCredentialDialog = true
                             notice("Set the wallet credential first.")
                         } else {
@@ -234,11 +340,59 @@ fun RoleWalletScreen(type: RoleWalletType, navGuard: NavGuard, onBack: () -> Uni
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = if (credentialSet) "Change wallet credential" else "Set wallet credential",
+                    text = if (shownCredentialSet) "Change wallet credential" else "Set wallet credential",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                 )
             }
+
+            // ---- Permanent ledger (Batch 1e wiring): server rows
+            // from `roleWalletDetail`. Hidden while disconnected or
+            // when the server did not answer. ----
+            val ledger = serverWallet?.transactions.orEmpty()
+            if (ledger.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "Ledger",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ledger.forEach { row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(VybeDColors.PurpleMid)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = row.kind ?: "Transfer",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                            )
+                            row.counterpartyPublicId?.let {
+                                Text(
+                                    text = "ID $it",
+                                    color = VybeDColors.Muted,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                        Text(
+                            text = "${if (row.coinAmount < 0L) "−" else "+"}${"%,d".format(kotlin.math.abs(row.coinAmount))} coins",
+                            color = if (row.coinAmount < 0L) VybeDColors.Danger else VybeDColors.Gold,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
@@ -416,4 +570,73 @@ private fun SendCoinsDialog(
         },
         containerColor = VybeDColors.PurpleMid,
     )
+}
+
+// ---------------------------------------------------------------------------
+// Batch 1e wiring helpers — suspend, JVM-testable (WalletWiringTest).
+// Null client = disconnected; null / not-ok / thrown = keep last-known
+// state (the helper returns null, never throws).
+// ---------------------------------------------------------------------------
+
+/** `GET /api/wallet/role-detail` — server balance, credential flag, ledger. */
+suspend fun fetchRoleWalletDetail(
+    api: BackendApi?,
+    userId: String?,
+    walletType: String,
+): RoleWalletDetailResponse? {
+    if (api == null || userId.isNullOrBlank()) return null
+    val response = runCatching { api.roleWalletDetail(userId, walletType) }.getOrNull()
+    return response?.takeIf { it.ok }
+}
+
+/**
+ * `POST /api/wallet/role-credential` — set/change a role-wallet
+ * credential. The caller must already have validated the new
+ * credential locally (4-digit PIN for coin sellers, 6–32 chars for
+ * merchants, confirm match); the server decides whether the old
+ * credential is right.
+ */
+suspend fun setRoleWalletCredentialOnServer(
+    api: BackendApi?,
+    userId: String?,
+    walletType: String,
+    credential: String,
+    oldCredential: String?,
+): RoleWalletCredentialResponse? {
+    if (api == null || userId.isNullOrBlank()) return null
+    val response = runCatching {
+        api.setRoleWalletCredential(userId, walletType, credential, oldCredential)
+    }.getOrNull()
+    return response?.takeIf { it.ok }
+}
+
+/**
+ * `POST /api/wallet/role-coins/transfer` — move coins out of a role
+ * wallet. Money call: a fresh idempotency key is generated per
+ * attempt by the API default; a retry of the same attempt must pass
+ * the SAME key. The caller must already have validated receiver,
+ * amount and credential locally (including the 5-fail → 15-min PIN
+ * lock).
+ */
+suspend fun transferRoleWalletCoinsOnServer(
+    api: BackendApi?,
+    userId: String?,
+    walletType: String,
+    receiverUserId: String,
+    receiverWalletType: String?,
+    coins: Long,
+    credential: String,
+): RoleWalletTransferResponse? {
+    if (api == null || userId.isNullOrBlank()) return null
+    val response = runCatching {
+        api.roleWalletCoinTransfer(
+            userId = userId,
+            walletType = walletType,
+            receiverUserId = receiverUserId,
+            receiverWalletType = receiverWalletType,
+            coins = coins,
+            credential = credential,
+        )
+    }.getOrNull()
+    return response?.takeIf { it.ok }
 }

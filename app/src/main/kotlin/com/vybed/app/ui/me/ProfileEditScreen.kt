@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.api.BackendApi
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
@@ -70,9 +71,22 @@ import androidx.activity.compose.BackHandler
  *   "vybed_local" prefs) + notice "Profile saved locally". Nothing is
  *   sent to any server.
  * - Cancel / back: discards edits and returns to Me.
+ *
+ * Batch 1e wiring (optional [backendApi], default null =
+ * disconnected — everything above stays exactly as it was): Save
+ * also pushes the profile to the server via
+ * [AppState.syncProfileToServer] (`saveUserProfile` +
+ * `setUserLanguage`). A failed push never undoes the local save —
+ * the notice then says the profile was saved on this phone and the
+ * server sync failed (generic text, never raw JSON).
  */
 @Composable
-fun ProfileEditScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+fun ProfileEditScreen(
+    appState: AppState,
+    navGuard: NavGuard,
+    onBack: () -> Unit,
+    backendApi: BackendApi? = null,
+) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -300,16 +314,43 @@ fun ProfileEditScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit
                             navGuard.tryNavigate {
                                 // LOCAL PLACEHOLDER — backend later: saves
                                 // to local prefs only, nothing is sent.
+                                val savedName = name.trim()
+                                val savedDob = dateOfBirth.trim()
+                                val savedCountryCode = COUNTRY_OPTIONS.firstOrNull { it.second == countryName }?.first
+                                    ?: COUNTRY_CODE_PLACEHOLDER
                                 appState.applyLocalProfile(
-                                    displayName = name.trim(),
-                                    dateOfBirth = dateOfBirth.trim(),
-                                    countryCode = COUNTRY_OPTIONS.firstOrNull { it.second == countryName }?.first
-                                        ?: COUNTRY_CODE_PLACEHOLDER,
+                                    displayName = savedName,
+                                    dateOfBirth = savedDob,
+                                    countryCode = savedCountryCode,
                                     countryName = countryName,
                                     gender = gender,
                                     language = language,
                                 )
-                                notice("Profile saved locally.")
+                                if (backendApi != null) {
+                                    // Batch 1e wiring: push to the
+                                    // server too; a failed push never
+                                    // undoes the local save above.
+                                    scope.launch {
+                                        val synced = appState.syncProfileToServer(
+                                            displayName = savedName,
+                                            dateOfBirth = savedDob,
+                                            countryCode = savedCountryCode,
+                                            countryName = countryName,
+                                            flagEmoji = null,
+                                            gender = gender,
+                                            language = language,
+                                        )
+                                        notice(
+                                            if (synced) {
+                                                "Profile saved."
+                                            } else {
+                                                "Profile saved on this phone — server sync failed."
+                                            },
+                                        )
+                                    }
+                                } else {
+                                    notice("Profile saved locally.")
+                                }
                             }
                         }
                         .padding(vertical = 14.dp),

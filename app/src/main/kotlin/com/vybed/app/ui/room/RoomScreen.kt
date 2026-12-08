@@ -339,6 +339,18 @@ fun RoomScreen(
         }
     }
 
+    // Batch 1a: a failed server call shows once as a small snackbar
+    // (friendly text from ServerErrorMap — never raw JSON). The
+    // local state is untouched (last-known kept); disconnected
+    // (no client) this never fires.
+    val serverError = uiState.serverError
+    LaunchedEffect(serverError) {
+        if (serverError != null) {
+            notice(serverError)
+            viewModel.dismissServerError()
+        }
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },

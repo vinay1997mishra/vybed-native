@@ -211,6 +211,21 @@ class RoleWalletStore(context: Context) {
     private fun storedHash(type: RoleWalletType): String? =
         prefs.getString(hashKey(type), null)
 
+    /**
+     * Stores [credential] as the new hash unconditionally (Batch 1e
+     * wiring — server path only: the server already checked the old
+     * credential). Used after `setRoleWalletCredential` succeeds so
+     * the local hash never goes stale when the server credential was
+     * set on another device. A successful replace also clears any
+     * PIN lockout, like [setCredential].
+     */
+    fun replaceCredential(type: RoleWalletType, credential: String) {
+        if (!isValidCredential(type, credential)) return
+        prefs.edit().putString(hashKey(type), sha256Hex(credential)).apply()
+        savePinAttemptState(type, PinAttemptState())
+        _credentialSet.value = _credentialSet.value + (type to true)
+    }
+
     /** Current PIN-attempt state for [type] (failures + lock-until). */
     fun pinAttemptState(type: RoleWalletType): PinAttemptState =
         PinAttemptState(

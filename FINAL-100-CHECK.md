@@ -441,3 +441,21 @@ Flutter bug (screenshot): Weekly Rewards page par raw JSON `{"ok":false,"error":
 **"Bas sab kuch work karna chahiye" rule (Mr. Wrong, 2026-12-08 ~15:52 IST — `~/MEMORY.md` me save):** is PR me sirf compile kaafi nahi — full unit suite CI par green hona chahiye (starting se), aur jo behavior raha hai (gift ledger record/filter/round-trip) uska proof `GiftHistoryStoreTest.kt` ke 7 tests hain. "PRESENT" sirf tab jab test/verification ke saath actually kaam karta ho.
 
 **Test counts ab: ~526+ unit `@Test`** (567+ − 34 TreasuryStore − 7 Manage/Treasury tests; 7 gift tests move hue, gaye nahi). UI tests 19 (unchanged). Full verification CI par; phone verification abhi bhi pending.
+
+## 21. Batch 1 — Wiring UI to ready-only BackendApi (function-match audit build, 2026-12-08 ~16:33 IST)
+
+**Kya hua:** Audit ka sabse bada pattern tha — native UI maujood hai par local-only, `BackendApi` ke ZERO call sites. Batch 1 me 5 areas (Room, Party/Discover, Message, Family/CP/Social, Wallet/Login/Me) ek saath wire kiye — ek hi PR, ek baar me ek pull.
+
+**Contract:** har ViewModel/Store optional `BackendApi?` (default `null` = disconnected). Null → local behavior byte-for-byte same. Client attach ho to matching method call hoti hai; null/`ok=false`/throw → last-known state + plain-words error, kabhi raw JSON nahi. **Koi live connection nahi** — UI me `BackendApiImpl` construct nahi hota; `HomeShell` abhi bhi default `null` pass karta hai.
+
+**Wired: 126 wirings, 124 distinct methods (221 me se).** Room ~31 (full refreshRoom fan-out 15 endpoints + seats/chat/kick/ban/admin/BGM/Lucky/pouch/rocket), Party/Discover 8, Message 21 (inbox/thread/envelopes/send/mute/delete/incoming-call + push-sync dedup), Family/CP/Feedback 36, Wallet/Login/Me 30. **No billing call** — Recharge "Coming Soon".
+
+**Tests: 199 naye `@Test` (grep verify), repo total ab 737.** Har test null-client parity + sahi method/args + null/error → last-known state prove karta hai.
+
+**NOT wired (chhupaya nahi):** voice-token mint (koi call site nahi — voice/connect batch), `sendGift` (money call, connect-time review), join/leave/deleteRoom/follow/kick-status/report (koi owning call site nahi), reset-password complete (endpoint Flutter me bhi nahi), welcome-pack claim (endpoint nahi), CP request send (picker me real ids nahi), Top Families UI (file is batch me nahi thi).
+
+**Audit update:** `FUNCTION-MATCH-AUDIT.md` — interface count 222 → 221 (correction, parse verify) + Batch 1 section (wired methods + counts + not-wired list). Row-level PARTIAL → PRESENT flips is PR me nahi kiye — CI green ke baad verification pass me per-row mapping ke saath honge.
+
+**Tech debt:** do `FakeBackendApi` copies (`data/api` + `ui/wallet`) — alag packages, koi clash nahi, consolidate karna hai.
+
+**Regression rule lagoo:** sirf intended files change hui (30 modified + 12 naye files, `git diff --stat` se verify); `BackendApi.kt`, `RoomOwnerPanel.kt`, `VybeDMessagingService.kt` untouched; Treasury wapas nahi aaya; "Saaky" 0. Full test suite CI par; fail ho to fix karke FULL suite starting se dobara.
