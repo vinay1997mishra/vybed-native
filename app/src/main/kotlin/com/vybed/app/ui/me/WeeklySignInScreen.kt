@@ -142,7 +142,7 @@ fun WeeklySignInScreen(
     }
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = VybeDColors.PurpleDeep,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(

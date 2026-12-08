@@ -1,6 +1,7 @@
 package com.vybed.app.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -529,7 +530,14 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
             // the 48h window needs the server summary).
             when (launchStep) {
                 HomeLaunchStep.WEEKLY_SIGN_IN -> {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    // Opaque + touch-blocking: the sheet must not let
+                    // the home screen show/take taps through it.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(VybeDColors.PurpleDeep)
+                            .clickable(enabled = true, onClick = {}),
+                    ) {
                         WeeklySignInScreen(
                             appState = appState,
                             navGuard = navGuard,
@@ -579,7 +587,13 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
                     )
                 }
                 HomeLaunchStep.WELCOME_PACK -> {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    // Opaque + touch-blocking (same as Weekly above).
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(VybeDColors.PurpleDeep)
+                            .clickable(enabled = true, onClick = {}),
+                    ) {
                         WelcomePackScreen(
                             appState = appState,
                             navGuard = navGuard,
