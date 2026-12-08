@@ -554,6 +554,7 @@ fun RoomScreen(
                         RoomSheet.SETTINGS -> RoomSettingsSheet(
                             viewModel = viewModel,
                             initialSection = settingsSection,
+                            onNotice = ::notice,
                             onClose = ::closeSheet,
                         )
                         RoomSheet.OWNER_PANEL -> RoomOwnerPanel(

@@ -41,6 +41,7 @@ import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Backpack screen — LOCAL ONLY.
@@ -59,6 +60,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun BackpackScreen(navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current

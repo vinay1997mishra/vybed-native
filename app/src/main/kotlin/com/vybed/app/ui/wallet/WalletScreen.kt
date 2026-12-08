@@ -49,6 +49,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Wallet detail screen — LOCAL ONLY.
@@ -70,6 +71,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun WalletScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 

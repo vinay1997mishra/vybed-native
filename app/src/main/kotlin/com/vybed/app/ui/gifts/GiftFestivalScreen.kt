@@ -56,6 +56,7 @@ import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.party.placeholderRooms
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Gift Festival screen — LOCAL ONLY.
@@ -74,6 +75,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun GiftFestivalScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 

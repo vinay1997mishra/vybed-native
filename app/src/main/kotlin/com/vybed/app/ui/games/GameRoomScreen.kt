@@ -54,6 +54,7 @@ import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.gifts.allGifts
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+import androidx.activity.compose.BackHandler
 
 /**
  * Shared game room — Phase 6, LOCAL ONLY.
@@ -94,6 +95,14 @@ fun GameRoomScreen(
     var ludoPlayers by remember { mutableStateOf<Int?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     val coins by appState.coins.collectAsState()
+
+    BackHandler {
+        when {
+            showGifts -> showGifts = false
+            showGame -> showGame = false
+            else -> onBack()
+        }
+    }
 
     val gameConfig = when (room.gameKey) {
         "girls-party" -> GIRLS_PARTY_CONFIG

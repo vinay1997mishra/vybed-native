@@ -126,8 +126,6 @@ data class RoomUiState(
     val lockedSeats: Set<Int>,
     val seatRequests: List<String>,
     val seatInvites: List<String>,
-    // Room Owner Panel (local only) — true after the owner deletes the room.
-    val roomDeleted: Boolean,
     // Lucky Number game (local only) — FINAL design:
     // only owner/admin start; Price Free/10k/20k/30k/50k + Range
     // 1-9/10-99/100-999 + Participate AUTO 10; one floating panel
@@ -345,8 +343,8 @@ class RoomViewModel(
             giftCombo = 0,
             lastGiftName = null,
             bgmPlaying = false,
-            bgmMuted = false,
-            bgmVolume = 0.7f,
+            bgmMuted = appState.bgmMuted.value,
+            bgmVolume = appState.bgmVolume.value,
             bgmRepeat = BgmRepeat.OFF,
             bgmTrackIndex = 0,
             bgmBroadcast = false,
@@ -363,7 +361,6 @@ class RoomViewModel(
             lockedSeats = emptySet(),
             seatRequests = PLACEHOLDER_SEAT_REQUESTERS,
             seatInvites = emptyList(),
-            roomDeleted = false,
             luckyPrice = 0,
             luckyRange = "1-9",
             luckyJoinedIds = emptySet(),
@@ -610,7 +607,9 @@ class RoomViewModel(
     }
 
     fun setBgmVolume(volume: Float) {
-        _uiState.update { it.copy(bgmVolume = volume.coerceIn(0f, 1f)) }
+        val safe = volume.coerceIn(0f, 1f)
+        _uiState.update { it.copy(bgmVolume = safe) }
+        appState.setBgmVolume(safe)
     }
 
     fun cycleBgmRepeat() {
@@ -626,7 +625,9 @@ class RoomViewModel(
     }
 
     fun toggleBgmMute() {
-        _uiState.update { it.copy(bgmMuted = !it.bgmMuted) }
+        val next = !_uiState.value.bgmMuted
+        _uiState.update { it.copy(bgmMuted = next) }
+        appState.setBgmMuted(next)
     }
 
     fun toggleBgmBroadcast() {
@@ -716,8 +717,14 @@ class RoomViewModel(
         _uiState.update { it.copy(themeId = themeId) }
     }
 
-    fun setVipOnlyLevel(level: Int) {
-        _uiState.update { it.copy(vipOnlyLevel = level.coerceIn(0, 18)) }
+    fun setVipOnlyLevel(level: Int): Boolean {
+        val coerced = level.coerceIn(0, 18)
+        // Dart rule (same as the create-room sheet): only VIP10+ can
+        // mark a room VIP-only. Turning it off (0) is always allowed.
+        // Returns false when the caller may not set it — no change.
+        if (coerced > 0 && !canMakeVipOnly(appState.vipLevel.value)) return false
+        _uiState.update { it.copy(vipOnlyLevel = coerced) }
+        return true
     }
 
     fun setAnnouncement(text: String) {
@@ -745,12 +752,18 @@ class RoomViewModel(
         get() = isRoomOwnerId(myUserId, room.ownerUserId) ||
             room.ownerUserId.startsWith("user_")
 
-    /** Kick a user off their seat locally (removes them from the grid). */
-    fun kickUser(userId: String) {
+    /**
+     * Kick a user off their seat locally (removes them from the grid).
+     * Owner-or-admin ONLY ([canManageRoom]) — a guest may never kick
+     * anyone. Returns false when the caller may not kick — no change.
+     */
+    fun kickUser(userId: String): Boolean {
+        if (!canManageRoom(isRoomOwner, myUserId in _uiState.value.adminUserIds)) return false
         _uiState.update {
             it.copy(seatedUserIds = it.seatedUserIds - userId)
         }
         addSystemMessage("A guest was removed from their seat (local only).")
+        return true
     }
 
     /**
@@ -789,9 +802,9 @@ class RoomViewModel(
      * "User khud apne room delete hi kar sakta" + "Room owner panel
      * se hi delete ho sakta hai" — only the room owner deletes their
      * OWN room, and only from the owner panel; a non-owner never even
-     * sees the option). Local-only: marks the room deleted so the
-     * screen leaves it; the server-side delete syncs when the backend
-     * connects. Returns false when the caller is not the owner.
+     * sees the option). Local-only: the panel leaves via its
+     * `onRoomDeleted` callback; the server-side delete syncs when the
+     * backend connects. Returns false when the caller is not the owner.
      *
      * NOTE — supersedes the 2026-11-20 note ("only the platform owner
      * deletes rooms, app must NOT offer it"): Mr. Wrong's 2026-12-08
@@ -800,13 +813,17 @@ class RoomViewModel(
      */
     fun deleteRoom(): Boolean {
         if (!isRoomOwner) return false
-        _uiState.update { it.copy(roomDeleted = true) }
         addSystemMessage("Room deleted (local only).")
         return true
     }
 
-    /** Mute / unmute a seated user locally. */
-    fun toggleMuteUser(userId: String) {
+    /**
+     * Mute / unmute a seated user locally. Owner-or-admin ONLY
+     * ([canManageRoom]). Returns false when the caller may not mute —
+     * no change.
+     */
+    fun toggleMuteUser(userId: String): Boolean {
+        if (!canManageRoom(isRoomOwner, myUserId in _uiState.value.adminUserIds)) return false
         _uiState.update {
             if (userId in it.mutedUserIds) {
                 it.copy(mutedUserIds = it.mutedUserIds - userId)
@@ -814,10 +831,16 @@ class RoomViewModel(
                 it.copy(mutedUserIds = it.mutedUserIds + userId)
             }
         }
+        return true
     }
 
-    /** Make / remove a local room admin. */
-    fun toggleAdmin(userId: String) {
+    /**
+     * Make / remove a local room admin. Owner-or-admin ONLY
+     * ([canManageRoom]). Returns false when the caller may not change
+     * admins — no change.
+     */
+    fun toggleAdmin(userId: String): Boolean {
+        if (!canManageRoom(isRoomOwner, myUserId in _uiState.value.adminUserIds)) return false
         _uiState.update {
             if (userId in it.adminUserIds) {
                 it.copy(adminUserIds = it.adminUserIds - userId)
@@ -825,6 +848,7 @@ class RoomViewModel(
                 it.copy(adminUserIds = it.adminUserIds + userId)
             }
         }
+        return true
     }
 
     /** Lock / unlock a seat index locally. */
@@ -1303,6 +1327,9 @@ fun canClearChat(isOwner: Boolean, isAdmin: Boolean): Boolean = isOwner || isAdm
 
 /** Room settings + seat management are owner-or-admin (same gate as chat-clear). */
 fun canManageRoom(isOwner: Boolean, isAdmin: Boolean): Boolean = isOwner || isAdmin
+
+/** VIP-only rooms need VIP10+ (Dart rule — same gate as the create-room sheet). */
+fun canMakeVipOnly(vipLevel: Int): Boolean = vipLevel >= 10
 
 /** Pure ban add (set semantics — banning twice is a no-op). */
 fun banUserIds(banned: Set<String>, userId: String): Set<String> = banned + userId

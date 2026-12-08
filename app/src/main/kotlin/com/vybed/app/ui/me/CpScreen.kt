@@ -48,6 +48,7 @@ import com.vybed.app.ui.store.CosmeticsStore
 import com.vybed.app.ui.store.StoreCatalog
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * CP Nest — LOCAL ONLY (Phase 4, page 4 of 4; request/respond + heartbeat
@@ -80,6 +81,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
     val cpStore = remember { CpStore.get(context) }

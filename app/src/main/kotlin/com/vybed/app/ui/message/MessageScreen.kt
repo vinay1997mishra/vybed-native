@@ -77,6 +77,7 @@ import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Message tab — DM inbox + chat (Dart `messages_screen.dart` and
@@ -469,6 +470,7 @@ private fun UserPickerScreen(
     onBack: () -> Unit,
     onPick: (DmConversation) -> Unit,
 ) {
+    BackHandler { onBack() }
     var query by remember { mutableStateOf("") }
     val filtered = remember(query, users) {
         if (query.isBlank()) users
@@ -561,6 +563,7 @@ private fun OfficialFeedScreen(
     onBack: () -> Unit,
     onOpen: (OfficialMessage) -> Unit,
 ) {
+    BackHandler { onBack() }
     val open = openMessageId?.let { id -> messages.firstOrNull { it.id == id } }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -651,6 +654,7 @@ private fun ChatScreen(
     onBack: () -> Unit,
     onNotice: (String) -> Unit,
 ) {
+    BackHandler { onBack() }
     var draft by remember { mutableStateOf("") }
     var showGiftSheet by remember { mutableStateOf(false) }
     var showEnvelopeSheet by remember { mutableStateOf(false) }

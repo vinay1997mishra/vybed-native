@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+import androidx.activity.compose.BackHandler
 
 /**
  * CP Ranking screen — Phase 8 follow-up (Social gaps).
@@ -54,6 +55,7 @@ import com.vybed.app.ui.theme.VybeDColors
  */
 @Composable
 fun CpRankingScreen(navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     var tab by remember { mutableStateOf(0) }
     val entries: List<CpRankingEntry> = remember { emptyList() }
     val nowMillis = System.currentTimeMillis()

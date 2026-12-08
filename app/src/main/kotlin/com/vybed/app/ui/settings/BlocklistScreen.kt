@@ -42,6 +42,7 @@ import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Blocklist screen — Phase 8 follow-up (Settings gaps).
@@ -55,6 +56,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun BlocklistScreen(navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { BlocklistStore.get(context) }
     val entries by store.entries.collectAsState()

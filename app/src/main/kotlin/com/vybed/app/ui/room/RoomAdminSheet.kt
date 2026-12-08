@@ -41,11 +41,12 @@ import com.vybed.app.ui.theme.VybeDColors
  * Room admin sheet — Phase 3 part B, LOCAL ONLY.
  *
  * Opens when another seated user's seat is tapped: a profile popover
- * with actions. Send gift, View profile (local info), Kick,
- * Mute, Make admin, Block — all local state only. (Ban lives ONLY in
- * the Room Owner Panel, never here.) Kick removes the guest
- * from the seats grid locally; Block adds the user to the local
- * blocklist (Settings → Blocklist to unblock).
+ * with actions. Send gift, View profile (local info only — name, UID,
+ * role, mic; no invented level/follower numbers), Kick, Mute,
+ * Make admin, Block — all local state only. Kick / Mute / Make admin
+ * are owner-or-admin ONLY ([canManageRoom], enforced in the
+ * ViewModel); a guest tapping one gets a denial notice.
+ * (Ban lives ONLY in the Room Owner Panel, never here.)
  */
 @Composable
 fun RoomAdminSheet(
@@ -128,8 +129,9 @@ fun RoomAdminSheet(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(text = "Name: $userName", color = Color.White, fontSize = 13.sp)
                 Text(text = "UID: $userId", color = Color.White, fontSize = 13.sp)
-                Text(text = "Level: LV.2", color = Color.White, fontSize = 13.sp)
-                Text(text = "Followers: 12  •  Fans: 34", color = Color.White, fontSize = 13.sp)
+                // Only real local data is shown here: name, UID, role
+                // (header) and mic state. No level / follower / fan
+                // numbers — none are known locally for another user.
                 Text(text = "Mic: ${if (isMuted) "muted" else "on"} (local)", color = Color.White, fontSize = 13.sp)
             }
             Spacer(modifier = Modifier.height(16.dp))
@@ -166,9 +168,12 @@ fun RoomAdminSheet(
             // stays here.
             OutlinedButton(
                 onClick = {
-                    viewModel.kickUser(userId)
-                    onNotice("$userName was removed from their seat (local only).")
-                    onClose()
+                    if (viewModel.kickUser(userId)) {
+                        onNotice("$userName was removed from their seat (local only).")
+                        onClose()
+                    } else {
+                        onNotice("Only the room owner or an admin can kick guests.")
+                    }
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -178,8 +183,11 @@ fun RoomAdminSheet(
             Row(modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = {
-                        viewModel.toggleMuteUser(userId)
-                        onNotice(if (isMuted) "$userName unmuted (local only)." else "$userName muted (local only).")
+                        if (viewModel.toggleMuteUser(userId)) {
+                            onNotice(if (isMuted) "$userName unmuted (local only)." else "$userName muted (local only).")
+                        } else {
+                            onNotice("Only the room owner or an admin can mute guests.")
+                        }
                     },
                     modifier = Modifier.weight(1f),
                 ) {
@@ -192,8 +200,11 @@ fun RoomAdminSheet(
                 Spacer(modifier = Modifier.width(8.dp))
                 OutlinedButton(
                     onClick = {
-                        viewModel.toggleAdmin(userId)
-                        onNotice(if (isAdmin) "$userName is no longer an admin (local only)." else "$userName is now an admin (local only).")
+                        if (viewModel.toggleAdmin(userId)) {
+                            onNotice(if (isAdmin) "$userName is no longer an admin (local only)." else "$userName is now an admin (local only).")
+                        } else {
+                            onNotice("Only the room owner or an admin can change admins.")
+                        }
                     },
                     modifier = Modifier.weight(1f),
                 ) {

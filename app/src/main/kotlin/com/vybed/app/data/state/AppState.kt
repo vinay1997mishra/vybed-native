@@ -49,6 +49,8 @@ class AppState(context: Context) {
         private const val KEY_COINS = "coins"
         private const val KEY_DIAMONDS = "diamonds"
         private const val KEY_VIP_LEVEL = "vip_level"
+        private const val KEY_BGM_VOLUME = "bgm_volume"
+        private const val KEY_BGM_MUTED = "bgm_muted"
         private const val KEY_WALLET_TX = "wallet_tx_v1"
 
         /** Local demo balance, $1 = 8,000,000 coins scale. Local only. */
@@ -238,6 +240,31 @@ class AppState(context: Context) {
         val safe = level.coerceIn(0, 18)
         _vipLevel.value = safe
         prefs.edit().putInt(KEY_VIP_LEVEL, safe).apply()
+    }
+
+    private val _bgmVolume = MutableStateFlow(
+        prefs.getFloat(KEY_BGM_VOLUME, 0.7f).coerceIn(0f, 1f),
+    )
+    /** BGM volume 0.0–1.0, persisted across restarts (Part C, G13). */
+    val bgmVolume: StateFlow<Float> = _bgmVolume.asStateFlow()
+
+    private val _bgmMuted = MutableStateFlow(
+        prefs.getBoolean(KEY_BGM_MUTED, false),
+    )
+    /** BGM muted, persisted across restarts (Part C, G13). */
+    val bgmMuted: StateFlow<Boolean> = _bgmMuted.asStateFlow()
+
+    /** Sets the BGM volume (persisted). */
+    fun setBgmVolume(volume: Float) {
+        val safe = volume.coerceIn(0f, 1f)
+        _bgmVolume.value = safe
+        prefs.edit().putFloat(KEY_BGM_VOLUME, safe).apply()
+    }
+
+    /** Sets the BGM mute state (persisted). */
+    fun setBgmMuted(muted: Boolean) {
+        _bgmMuted.value = muted
+        prefs.edit().putBoolean(KEY_BGM_MUTED, muted).apply()
     }
 
     private val _avatarKey = MutableStateFlow<String?>(null)

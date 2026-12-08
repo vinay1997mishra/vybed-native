@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+import androidx.activity.compose.BackHandler
 
 /**
  * Visitors screen — Phase 8 follow-up (Social gaps).
@@ -49,6 +50,7 @@ import com.vybed.app.ui.theme.VybeDColors
  */
 @Composable
 fun VisitorsScreen(navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { VisitorStore.get(context) }
     val entries by store.entries.collectAsState()

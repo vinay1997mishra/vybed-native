@@ -35,6 +35,7 @@ import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.placeholderRooms
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /** Words in [text] (blank = 0). Pure, unit-testable. */
 fun sayHiWordCount(text: String): Int {
@@ -54,6 +55,7 @@ fun sayHiWordCount(text: String): Int {
  */
 @Composable
 fun SayHiScreen(navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }

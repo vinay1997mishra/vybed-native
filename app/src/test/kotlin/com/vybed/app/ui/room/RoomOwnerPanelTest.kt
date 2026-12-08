@@ -53,6 +53,14 @@ class RoomOwnerPanelTest {
     }
 
     @Test
+    fun canMakeVipOnly_vip10PlusOnly() {
+        assertFalse(canMakeVipOnly(0))
+        assertFalse(canMakeVipOnly(9))
+        assertTrue(canMakeVipOnly(10))
+        assertTrue(canMakeVipOnly(18))
+    }
+
+    @Test
     fun banUserIds_addsAndIsIdempotent() {
         val once = banUserIds(emptySet(), "user_9")
         assertEquals(setOf("user_9"), once)

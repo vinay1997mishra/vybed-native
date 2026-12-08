@@ -186,18 +186,30 @@ class MessageStore(context: Context) {
     private val _state = MutableStateFlow(load())
     val state: StateFlow<MessageState> = _state.asStateFlow()
 
+    init {
+        // First run: persist the seed. This lives in `init`, NOT in
+        // `load()` — `load()` runs as the argument of the `_state`
+        // initializer above, so `_state` is still null there and a
+        // `save()` call from inside `load()` would NPE on first run
+        // (same fix as NotificationStore).
+        if (prefs.getString(KEY_MESSAGE_JSON, null) == null) {
+            save(_state.value)
+        }
+    }
+
     private fun load(): MessageState {
         val raw = prefs.getString(KEY_MESSAGE_JSON, null)
         val saved = raw?.let { runCatching { json.decodeFromString<MessageState>(it) }.getOrNull() }
         if (saved != null) return saved
         // First run: seed the placeholder inbox + official feed.
+        // Pure — no save() here (see `init` above).
         val conversations = seedConversations()
         val messages = conversations.associate { it.id to seedMessages(it.id) }
         return MessageState(
             conversations = conversations,
             messages = messages,
             official = seedOfficialMessages(),
-        ).also { save(it) }
+        )
     }
 
     private fun save(state: MessageState) {

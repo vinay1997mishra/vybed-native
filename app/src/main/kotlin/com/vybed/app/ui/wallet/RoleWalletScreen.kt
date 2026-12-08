@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Role wallet detail — Phase 8 follow-up (Wallet gaps).
@@ -63,6 +64,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun RoleWalletScreen(type: RoleWalletType, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { RoleWalletStore.get(context) }
     val credentialSetMap by store.credentialSet.collectAsState()

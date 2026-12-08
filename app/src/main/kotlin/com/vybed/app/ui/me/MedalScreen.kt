@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+import androidx.activity.compose.BackHandler
 
 /**
  * Medal of Honor — LOCAL ONLY (Phase 4, page 4 of 4).
@@ -47,6 +48,7 @@ import com.vybed.app.ui.theme.VybeDColors
  */
 @Composable
 fun MedalScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val vipLevel by appState.vipLevel.collectAsState()
     var detail by remember { mutableStateOf<MedalDetail?>(null) }
 
@@ -139,6 +141,7 @@ private fun MedalRow(title: String, subtitle: String, owned: Boolean, onClick: (
 
 @Composable
 private fun MedalDetailScreen(detail: MedalDetail, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     Scaffold(containerColor = Color.Transparent) { padding ->
         Column(
             modifier = Modifier

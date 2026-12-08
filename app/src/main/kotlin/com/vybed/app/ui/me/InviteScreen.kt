@@ -41,6 +41,7 @@ import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Invite & Share — LOCAL ONLY (Phase 4, page 4 of 4).
@@ -59,6 +60,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun InviteScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }

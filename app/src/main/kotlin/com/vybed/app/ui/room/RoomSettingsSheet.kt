@@ -70,6 +70,7 @@ val RoomModes: List<String> = listOf(
 fun RoomSettingsSheet(
     viewModel: RoomViewModel,
     initialSection: RoomSettingsSection = RoomSettingsSection.GENERAL,
+    onNotice: (String) -> Unit = {},
     onClose: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -320,8 +321,16 @@ fun RoomSettingsSheet(
         stepperRow(
             label = "Minimum VIP level",
             valueText = if (uiState.vipOnlyLevel == 0) "Off" else "VIP ${uiState.vipOnlyLevel}+",
-            onDecrease = { viewModel.setVipOnlyLevel(uiState.vipOnlyLevel - 1) },
-            onIncrease = { viewModel.setVipOnlyLevel(uiState.vipOnlyLevel + 1) },
+            onDecrease = {
+                if (!viewModel.setVipOnlyLevel(uiState.vipOnlyLevel - 1)) {
+                    onNotice("VIP-only rooms need VIP10+.")
+                }
+            },
+            onIncrease = {
+                if (!viewModel.setVipOnlyLevel(uiState.vipOnlyLevel + 1)) {
+                    onNotice("VIP-only rooms need VIP10+.")
+                }
+            },
             decreaseEnabled = uiState.vipOnlyLevel > 0,
             increaseEnabled = uiState.vipOnlyLevel < 18,
         )

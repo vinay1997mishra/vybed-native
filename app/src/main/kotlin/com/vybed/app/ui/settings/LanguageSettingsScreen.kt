@@ -41,6 +41,7 @@ import com.vybed.app.ui.login.SupportedLanguages
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * The Flutter app's supported languages — one source: the login
@@ -69,6 +70,7 @@ object AppLanguages {
  */
 @Composable
 fun LanguageSettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val currentLanguage by appState.language.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()

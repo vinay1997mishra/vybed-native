@@ -39,6 +39,7 @@ import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Bind Account screen — Phase 8 follow-up (Settings gaps).
@@ -53,6 +54,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun BindAccountScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val userId by appState.userId.collectAsState()
     val provider by appState.authProvider.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }

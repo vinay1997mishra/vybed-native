@@ -99,11 +99,12 @@ Total diff vs main `653e1fa`: **25 files, +875 / −91** (24 files code/tests + 
 ## 6. PR — CI / merge status
 
 - Branch `final-100-check` (main `653e1fa` se)
-- PR: (link added after creation) — "update"
-- CI runs: (added as they happen)
-- Merge: (added after merge)
-- Main CI after merge: (added after merge)
-- Remote + local branch deleted after merge; local main synced.
+- PR: [#38](https://github.com/vinay1997mishra/vybed-native/pull/38) — "update", 25 files, +875 / −91
+- CI run 47991740274 (head `fac0fb3c`) — **SUCCESS** (pull_request)
+- Merge: **PR #38 merged**, merge commit `bac55018da9c97a11e635fa85482ff909ff0b04f`
+- Main CI after merge: run 47992839119 (head `bac55018`) — **SUCCESS** (push) — Build debug APK ✅, unit tests ✅, Upload debug APK ✅ (APK-PEHLE satisfied)
+- Remote branch `final-100-check` deleted (204). Local branch deleted; local main synced (`bac5501`, tree = merge tree).
+- §6 ka ye update local file me hai — agle phase ki PR me jayega (Phase 3/4/5/6/7 pattern).
 
 ## 7. Final verdict (honest)
 
@@ -117,3 +118,46 @@ every PARTIAL names its exact gap, and every gap is either backend-later
 named item in §5 above. **What this check does NOT claim:** phone
 behaviour, release APK, FCM delivery, or anything live — those need a
 device, a keystore decision, and the backend connect order.
+
+## 8. Part C — mini-pages / popups audit fixes (branch `notif-panel`, 2026-12-08)
+
+**Audit base:** `MINI-PAGES-POPUPS-AUDIT.md` (untracked in this PR) — full
+re-check of every mini-page, popup, page and button against main
+`bac5501` (PR #38 merged). Verdicts at that base: **mini-pages 34 —
+26 ✅ / 7 ⚠️ / 1 ❌** (the ❌ is the notification panel, missing at
+HEAD; the working-tree implementation of it is commit `a0b9bfe` on
+this branch, NOT re-built here); **popups 24 — 22 ✅ / 2 ⚠️ / 0 ❌**;
+**pages 47 — 44 ✅ / 3 ⚠️ / 0 ❌**. The notification panel itself was
+already built (bell + 62% sheet + store + 8 tests) and is committed
+as `a0b9bfe` on this branch — this section covers only the Part C gap
+fixes on top of it (G2–G4, G8, G10, G13, G15 + the MessageStore NPE).
+
+### Fixed in this PR
+
+| Gap | Fix | Evidence |
+|---|---|---|
+| G2 (P0) system-back exits the app from ~30 sub-screens | `BackHandler { onBack() }` wired to the existing header-back lambda in 41 screens + 1 About page (42 total): all Settings sub-screens, ProfileEdit, Wallet + Festival/Backpack/Diamonds/Role wallets, Store + detail/bag, VIP + level/support/catalogue/detail/Say-Hi, IdLevel, Invite, Medal + detail, UniqueId, CP + ranking, Visitors, Reward Records, Weekly sign-in, Welcome pack, Feedback, Message chat/picker/official feed, BettingGame (Girls/Greedy/Fruit all delegate to it), Ludo chooser/board, Game Rooms, Game Room (closes gift/game overlays first), Games hub (sheet-only). ProfileEdit closes its picker dialog first. | `SettingsScreen.kt`, `ProfileEditScreen.kt`, `WalletScreen.kt`, `StoreScreen.kt`, `VipScreen.kt`, `VipCatalogScreen.kt`, `MessageScreen.kt`, `BettingGame.kt`, `LocalLudoScreen.kt`, `GameRoomsScreen.kt`, `GameRoomScreen.kt`, `GamesScreen.kt` (+ 14 more files) |
+| G3 (P0) RoomAdminSheet kick/mute/make-admin ungated | `kickUser` / `toggleMuteUser` / `toggleAdmin` now return Boolean and refuse non-managers via the same `canManageRoom` (owner‖admin) gate `clearChat`/ban/delete use; the sheet shows a denial notice on refused tap (same pattern as the BGM STOP gate). Fake profile stats removed — "Level: LV.2 / Followers 12 / Fans 34" are gone; the profile shows only real local data (name, UID, role, mic). | `RoomViewModel.kt:760` (kick), `:825` (mute), `:842` (admin), `RoomAdminSheet.kt:128` (stats removed), `:169-206` (gated buttons) |
+| G4 (P1) VIP-only gate missing in Room Settings | `setVipOnlyLevel` now returns Boolean and refuses any level > 0 below VIP10 (pure rule `canMakeVipOnly = vipLevel >= 10`, same as the create-room sheet); turning it off (0) stays allowed. The settings sheet shows "VIP-only rooms need VIP10+." on refusal via a new `onNotice` channel wired to the room snackbar. | `RoomViewModel.kt:720-727`, `:1332`, `RoomSettingsSheet.kt:321-335`, `RoomScreen.kt:554-559` |
+| MessageStore NPE (fresh-install crash) | `load()` no longer calls `save()` — the first-run seed persist moved into an `init` block, the same fix already in `NotificationStore`. Checked the same `MutableStateFlow(load())` pattern in `GameResultsStore` (its `load()` never saves — safe) and `GameRoomStore` (its `load()` saves prefs only, never the flow — safe); no fix needed there. The other `load()` stores (Visitor/CP/Blocklist/Backpack/CustomGift) never call `save()` from `load()` either. | `MessageData.kt:186-212` |
+| G8 (P2) Settings About notice-only | Real small About page: app name VybeD, version local 1.0.0, local-build note, rows to Language + Terms & Privacy. Clear cache now actually clears the Coil image cache (memory + disk) and the HTTP response cache, with a notice only for the result. | `SettingsScreen.kt:220` (About row), `:259-278` (`clearLocalCaches`), `:280+` (AboutScreen) |
+| G13 (P2) BGM volume/mute not persisted | Volume + mute saved to SharedPreferences `vybed_local` on every change (`AppState.setBgmVolume` / `setBgmMuted`, keys `bgm_volume` / `bgm_muted`) and restored into the ViewModel's initial state, which the BGM panel already applies to the player on open. | `AppState.kt` (`KEY_BGM_VOLUME`, `KEY_BGM_MUTED`, `setBgmVolume`, `setBgmMuted`), `RoomViewModel.kt:346-347,609-631` |
+| G15 (P3) dead `roomDeleted` state | Removed — grep proved zero reads (only the declaration, the init and the write existed). `deleteRoom()` still returns owner-only Boolean; the panel still leaves via `onRoomDeleted`. | `RoomViewModel.kt` (field, init and write removed) |
+| G10 (P2) Games hub inner sheets | Lucky/Pouch/Rocket custom overlay converted to a real `ModalBottomSheet` (`onDismissRequest = { open = null }`) — swipe-down + scrim-tap + system-back close only the sheet. The sheet content composables are unchanged (they are plain content, already hosted in a real sheet by RoomScreen). A sheet-only `BackHandler` is kept as belt-and-braces. | `GamesScreen.kt:98,223-247` |
+
+### Left (deliberately, per the task)
+
+- **G5** H5 `example.com` placeholders, **G6** sample gift ranking, **G7** gift `assetKey` images, **G9** camera/photo upload, **G11** invite bind, **G12** Wishing Well entry, **G14** hardcoded flags/levels (except the RoomAdminSheet fake stats fixed above) — backend-later by Mr. Wrong's order, or out of scope for this PR.
+- **G16** docs-only — covered by this section.
+- No new notice-only buttons were added; every new button does something real (About opens a page, Clear cache clears caches, gated mod buttons act or deny with a notice).
+
+### Corrected test counts (re-counted in this PR)
+
+- **At audit base `bac5501`: 318 unit `@Test` (33 tracked files) and 12 UI `@Test`** — FINAL-100 §1 #20's "304 / 5" is stale (this is audit gap G16).
+- **On this branch now: 330 unit `@Test` and 19 UI `@Test`** — branch base adds the 8 NotificationStore unit tests; this PR adds 4 unit tests (`canMakeVipOnly` + 3 MessageStore seed tests) and 7 instrumented tests (3 MessageStore first-run: no-crash + seed + persisted; 4 RoomAdminGate: guest-refused / owner-allowed / VIP10 gate / BGM persist). Unit tests run on CI; instrumented tests are compile-checked on CI and execute on a device/emulator (`connectedDebugAndroidTest`), like the other androidTests.
+
+### Verification (this PR, local)
+
+- Brace/paren/bracket balance checked on all 42 touched files — 0 unbalanced.
+- `Saaky` in `app/src`: 0. No new Retrofit/OkHttp. No `BackendApi(` calls from UI. No `roomDeleted` references left.
+- Full verification is CI (coordinator assembles + PRs; this branch was NOT pushed and no PR was created).

@@ -38,10 +38,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Context
+import android.net.http.HttpResponseCache
+import androidx.compose.ui.platform.LocalContext
+import coil.Coil
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Settings screen — LOCAL ONLY (LOCAL PLACEHOLDER — backend later).
@@ -58,18 +63,23 @@ import kotlinx.coroutines.launch
  *   Flutter 8-language list, saved locally via [AppState.language].
  * - Terms & Privacy row — opens [TermsPrivacyScreen] (Phase 8, local
  *   summary; the full text ships with the server-backed app).
- * - Clear cache row — local only, tap = notice "Cache cleared (local)".
- * - About row — app name "VybeD", version local "1.0.0".
+ * - Clear cache row — local only, actually clears the Coil image
+ *   cache (memory + disk) and the HTTP response cache, then a notice.
+ * - About row — opens [AboutScreen]: app name "VybeD", version local
+ *   "1.0.0", local-build note, links to Language + Terms & Privacy.
  * - Sign out button — real: calls [AppState.signOut()] (contract).
  */
 @Composable
 fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val currentLanguage by appState.language.collectAsState()
 
     // Phase 8: local sub-screens (MeScreen pattern) — "language" /
-    // "terms" / "bind" / "blocklist" / null (Settings itself). Back sets it to null.
+    // "terms" / "bind" / "blocklist" / "about" / null (Settings itself).
+    // Back sets it to null.
     var openScreen by remember { mutableStateOf<String?>(null) }
     when (openScreen) {
         "language" -> {
@@ -86,6 +96,14 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
         }
         "blocklist" -> {
             BlocklistScreen(navGuard) { openScreen = null }
+            return
+        }
+        "about" -> {
+            AboutScreen(
+                navGuard = navGuard,
+                onBack = { openScreen = null },
+                onOpenScreen = { openScreen = it },
+            )
             return
         }
     }
@@ -179,13 +197,17 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                 },
             )
 
-            // ---- Clear cache row (local only) ----
+            // ---- Clear cache row (local only, actually clears) ----
             SettingsRow(
                 title = "Clear cache",
-                value = "Local only",
+                value = "Image + web cache (local)",
                 onClick = {
                     navGuard.tryNavigate {
-                        notice("Cache cleared (local).")
+                        if (clearLocalCaches(context)) {
+                            notice("Cache cleared (local).")
+                        } else {
+                            notice("Cache could not be cleared.")
+                        }
                     }
                 },
             )
@@ -195,9 +217,7 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                 title = "About",
                 value = "VybeD $APP_VERSION_LOCAL",
                 onClick = {
-                    navGuard.tryNavigate {
-                        notice("VybeD $APP_VERSION_LOCAL (local build).")
-                    }
+                    navGuard.tryNavigate { openScreen = "about" }
                 },
             )
 
@@ -230,6 +250,100 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
 
 /** Local app version — no build-version API wired yet. */
 private const val APP_VERSION_LOCAL: String = "1.0.0"
+
+/**
+ * Actually clears the local caches: the Coil image cache (memory +
+ * disk — avatars, gift and store images) and the HTTP response cache
+ * the SVGA parser uses. Returns false only when both clears fail.
+ */
+private fun clearLocalCaches(context: Context): Boolean {
+    var cleared = false
+    runCatching {
+        val loader = Coil.imageLoader(context)
+        loader.memoryCache?.clear()
+        loader.diskCache?.clear()
+        cleared = true
+    }
+    runCatching {
+        HttpResponseCache.getInstalled()?.delete()
+        cleared = true
+    }
+    return cleared
+}
+
+/**
+ * About page (Part C, G8) — a real small page instead of a snackbar:
+ * app name, local version, local-build note, and rows to the
+ * Language + Terms & Privacy screens that already live in Settings.
+ */
+@Composable
+private fun AboutScreen(
+    navGuard: NavGuard,
+    onBack: () -> Unit,
+    onOpenScreen: (String) -> Unit,
+) {
+    BackHandler { onBack() }
+    Scaffold(containerColor = Color.Transparent) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { navGuard.tryNavigate { onBack() } }) {
+                    Icon(
+                        imageVector = Icons.Default.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Color.White,
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "About",
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Black,
+                )
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                text = "VybeD",
+                color = VybeDColors.Gold,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Black,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Version $APP_VERSION_LOCAL (local build)",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Local build — no backend connected yet. Your profile, " +
+                    "coins, gifts and chats live only on this phone and are " +
+                    "never sent anywhere.",
+                color = VybeDColors.Muted,
+                fontSize = 13.sp,
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            SettingsRow(
+                title = "Language",
+                value = "App language",
+                onClick = { navGuard.tryNavigate { onOpenScreen("language") } },
+            )
+            SettingsRow(
+                title = "Terms & Privacy",
+                value = "Local summary",
+                onClick = { navGuard.tryNavigate { onOpenScreen("terms") } },
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
 
 @Composable
 private fun ToggleRow(

@@ -54,6 +54,7 @@ import com.vybed.app.ui.room.RoomTheme
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Native Store — Phase 7, Part 3 (LOCAL ONLY, no backend, no billing).
@@ -75,6 +76,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun StoreScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { CosmeticsStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -339,6 +341,7 @@ private fun StoreItemDetailScreen(
     notice: (String) -> Unit,
     onBack: () -> Unit,
 ) {
+    BackHandler { onBack() }
     val owned by store.owned.collectAsState()
     val equipped by store.equipped.collectAsState()
     val isOwned = owned.any { it.itemId == item.id && !it.isExpired() }
@@ -520,6 +523,7 @@ private fun StoreItemDetailScreen(
  */
 @Composable
 fun BagScreen(store: CosmeticsStore, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val owned by store.owned.collectAsState()
     val equipped by store.equipped.collectAsState()
     var now by remember { mutableStateOf(System.currentTimeMillis()) }

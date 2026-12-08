@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
+import androidx.activity.compose.BackHandler
 
 /** One bettable choice on a betting-game board. */
 data class BetChoice(
@@ -101,6 +102,7 @@ fun BettingGameScreen(
     appState: AppState,
     onBack: () -> Unit,
 ) {
+    BackHandler { onBack() }
     Column(
         modifier = Modifier
             .fillMaxSize()
