@@ -25,6 +25,35 @@ jobs:
         with:
           name: debug-apk
           path: app/build/outputs/apk/debug/*.apk
+      - name: Publish debug APK to rolling GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$apk"
+          if ! gh release view native-latest >/dev/null 2>&1; then
+            gh release create native-latest --title "update" --notes "Rolling latest native debug APK build from main. Asset is replaced on each successful build."
+          fi
+          cp "$apk" "$RUNNER_TEMP/VybeDNative-debug.apk"
+          uploaded=false
+          for attempt in 1 2 3; do
+            echo "Release APK upload attempt $attempt/3"
+            if gh release upload native-latest "$RUNNER_TEMP/VybeDNative-debug.apk" --clobber; then
+              uploaded=true
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
+          done
+          if [ "$uploaded" != true ]; then
+            echo "Existing release asset could not be replaced; recreating rolling Release."
+            release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/native-latest" --jq .id)"
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id"
+            gh release create native-latest --title "update" --notes "Rolling latest native debug APK build from main. Asset is replaced on each successful build."
+            gh release upload native-latest "$RUNNER_TEMP/VybeDNative-debug.apk" --clobber
+          fi
 
   # Compose UI tests (Phase 8 follow-up, §5 #20): the first real UI
   # tests in this repo. They need a device to EXECUTE, so this job
@@ -57,3 +86,4 @@ jobs:
           java-version: "17"
       - name: Compile UI tests (no emulator on hosted runners)
         run: ./gradlew assembleDebugAndroidTest --stacktrace
+
