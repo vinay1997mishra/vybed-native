@@ -85,6 +85,7 @@ import com.vybed.app.ui.gifts.giftItemForOwned
 import com.vybed.app.ui.gifts.giftsForCategory
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
+import com.vybed.app.ui.settings.BlocklistStore
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -127,7 +128,17 @@ fun MessageScreen(
     voiceController: VoiceController? = null,
 ) {
     val context = LocalContext.current
-    val store = remember(api, userId) { MessageStore(context, api, userId) }
+    val store = remember(api, userId) {
+        MessageStore(
+            context,
+            api,
+            userId,
+            // Global Block gap e: a DM to a blocked user is refused
+            // before sending (the store surfaces "You can't message
+            // this user" via takeLastError, like a server refusal).
+            isUserBlocked = { BlocklistStore.get(context).isBlocked(it) },
+        )
+    }
     val state by store.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()

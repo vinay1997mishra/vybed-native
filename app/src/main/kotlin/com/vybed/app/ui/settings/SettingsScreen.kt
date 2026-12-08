@@ -78,6 +78,7 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val currentLanguage by appState.language.collectAsState()
+    val myUserId by appState.userId.collectAsState()
 
     // Phase 8: local sub-screens (MeScreen pattern) — "language" /
     // "terms" / "bind" / "blocklist" / "about" / null (Settings itself).
@@ -101,7 +102,12 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             return
         }
         "blocklist" -> {
-            BlocklistScreen(navGuard) { openScreen = null }
+            BlocklistScreen(
+                navGuard,
+                onBack = { openScreen = null },
+                backendApi = appState.backendApi(),
+                myUserId = myUserId,
+            )
             return
         }
         // Batch 2: 1-to-1 call settings (mute all / ringtone).

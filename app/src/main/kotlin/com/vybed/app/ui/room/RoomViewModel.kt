@@ -35,6 +35,7 @@ import com.vybed.app.ui.games.resolveDraw
 import com.vybed.app.ui.gifts.GiftItem
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.party.withOwnerId
+import com.vybed.app.ui.settings.BlocklistStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -158,6 +159,15 @@ data class RoomUiState(
     val counterValue: Int,
     // Seat admin (local only).
     val bannedUserIds: Set<String>,
+    /**
+     * Timed kicks (2hrs / 24hrs / 7days): user id -> kick expiry
+     * (epoch millis). Local only, this room session — same posture
+     * as [bannedUserIds]: the server kick (`removeRoomMember`,
+     * ban = false) removes the member row, and while the kick is
+     * unexpired [tryTakeSeat] / [sitDown] refuse and the members
+     * refresh never re-seats the user ([filterKickedSeats]).
+     */
+    val timedKickedUntilMillis: Map<String, Long> = emptyMap(),
     val mutedUserIds: Set<String>,
     val adminUserIds: Set<String>,
     val lockedSeats: Set<Int>,
@@ -446,11 +456,14 @@ internal fun normalizeThemeId(themeId: String): String =
  * A vehicle entry effect to show in the room ([EntryEffectOverlay]):
  * who entered and on which vehicle. Id is monotonic like the gift
  * effect id, for the same reason (same-millisecond entries).
+ * [userId] lets the room hide the effect when the entrant is on my
+ * blocklist (Global Block gap d) — null for legacy local calls.
  */
 data class EntryEffect(
     val userName: String,
     val vehicleEmoji: String,
     val id: Long,
+    val userId: String? = null,
 )
 
 /** Placeholder seat-requesters (local only, SeatManageSheet). */
@@ -593,7 +606,7 @@ class RoomViewModel(
      * effects are blocked (Basic Tools -> Block effects), and when
      * there is no vehicle to ride (below VIP5 with nothing equipped).
      */
-    fun showEntryEffect(userName: String, vehicleEmoji: String) {
+    fun showEntryEffect(userName: String, vehicleEmoji: String, userId: String? = null) {
         if (vehicleEmoji.isBlank()) return
         val state = _uiState.value
         if (state.blockEntryEffects || state.blockVehicleEffects) return
@@ -601,6 +614,7 @@ class RoomViewModel(
             userName = userName,
             vehicleEmoji = vehicleEmoji,
             id = GiftEffectIds.next(),
+            userId = userId,
         )
     }
 
@@ -897,11 +911,13 @@ class RoomViewModel(
 
     /**
      * Sit down locally: my id joins the seated set. No server call.
-     * A banned user cannot sit back down — [canSitDown] refuses.
-     * Returns false when banned (the caller shows a notice).
+     * A banned user cannot sit back down — [canSitDown] refuses —
+     * and neither can a user whose timed kick has not expired yet.
+     * Returns false when banned / kicked (the caller shows a notice).
      */
     fun sitDown(): Boolean {
-        if (!canSitDown(_uiState.value.bannedUserIds, myUserId)) return false
+        val state = _uiState.value
+        if (!canSitDown(state.bannedUserIds, myUserId, state.timedKickedUntilMillis, System.currentTimeMillis())) return false
         _uiState.update { it.copy(seatedUserIds = it.seatedUserIds + myUserId) }
         return true
     }
@@ -925,6 +941,8 @@ class RoomViewModel(
             bannedUserIds = state.bannedUserIds,
             userId = myUserId,
             alreadySeated = myUserId in state.seatedUserIds,
+            timedKickedUntilMillis = state.timedKickedUntilMillis,
+            nowMillis = System.currentTimeMillis(),
         )
         if (result == SeatJoinResult.OK) {
             _uiState.update { it.copy(seatedUserIds = it.seatedUserIds + myUserId) }
@@ -1673,16 +1691,61 @@ class RoomViewModel(
             room.ownerUserId.startsWith("user_")
 
     /**
-     * Kick a user off their seat locally (removes them from the grid).
-     * Owner-or-admin ONLY ([canManageRoom]) — a guest may never kick
-     * anyone. Returns false when the caller may not kick — no change.
+     * Kick a user off their seat (no duration = 2hrs, the shortest
+     * kick). Prefer [kickUser] with an explicit [KickDuration] — the
+     * room admin sheet asks the duration in a popup.
      */
-    fun kickUser(userId: String): Boolean {
+    fun kickUser(userId: String): Boolean = kickUser(userId, KickDuration.HOURS_2)
+
+    /**
+     * Kick a user off their seat for a [duration] (VybeD kick popup:
+     * 2hrs / 24hrs / 7days / Permanent). Owner-or-admin ONLY
+     * ([canManageRoom]) — a guest may never kick anyone. Returns
+     * false when the caller may not kick — no change.
+     *
+     * - Timed (2hrs / 24hrs / 7days): removed from the seat grid +
+     *   the expiry is recorded in [RoomUiState.timedKickedUntilMillis]
+     *   (local only, this room session — same posture as the ban
+     *   list); until it expires the user cannot sit back down
+     *   ([sitDown] / [tryTakeSeat] refuse, the members refresh never
+     *   re-seats them). Server gets `removeRoomMember(ban = false)`
+     *   (Flutter `_removeRoomMember`, ban = false).
+     * - Permanent: a ROOM ban, not a plain kick — removed from the
+     *   seat grid + added to [RoomUiState.bannedUserIds], server gets
+     *   `removeRoomMember(ban = true)`. The user stays blocked from
+     *   THIS room only until the owner removes them from the Room
+     *   Blacklist ([unbanUser]). Unlike [banUser] (owner-panel-only,
+     *   owner-only), a Permanent kick is a kick action, so it is open
+     *   to admins too — un-banning stays owner-only.
+     */
+    fun kickUser(userId: String, duration: KickDuration): Boolean {
         if (!canManageRoom(isRoomOwner, myUserId in _uiState.value.adminUserIds)) return false
-        _uiState.update {
-            it.copy(seatedUserIds = it.seatedUserIds - userId)
+        if (duration == KickDuration.PERMANENT) {
+            _uiState.update {
+                it.copy(
+                    seatedUserIds = it.seatedUserIds - userId,
+                    bannedUserIds = banUserIds(it.bannedUserIds, userId),
+                )
+            }
+            addSystemMessage("A guest was permanently kicked from this room.")
+            // Server kick with ban (Flutter `_removeRoomMember`, ban = true).
+            launchServerCall { api ->
+                syncRemoveRoomMember(api, room.id, myUserId, userId, ban = true)
+            }
+            return true
         }
-        addSystemMessage("A guest was removed from their seat (local only).")
+        val until = kickUntilMillis(duration, System.currentTimeMillis()) ?: return false
+        _uiState.update {
+            it.copy(
+                seatedUserIds = it.seatedUserIds - userId,
+                timedKickedUntilMillis = applyTimedKick(
+                    it.timedKickedUntilMillis,
+                    userId,
+                    until,
+                ),
+            )
+        }
+        addSystemMessage("A guest was kicked for ${duration.label}.")
         // Server kick (Flutter `_removeRoomMember`, ban = false).
         launchServerCall { api ->
             syncRemoveRoomMember(api, room.id, myUserId, userId, ban = false)
@@ -1727,6 +1790,47 @@ class RoomViewModel(
             syncUnblockRoomMember(api, room.id, userId)
         }
         return true
+    }
+
+    /**
+     * Global Block — server sync half (gap c). The LOCAL half is the
+     * [BlocklistStore] write, done by the caller (room admin sheet /
+     * profile) before this call; this only fires `POST /api/social/block`
+     * when a client is attached — disconnected it launches nothing
+     * and the local block still stands. A failed server call shows
+     * the mapped error; the local block is NOT reverted (offline
+     * blocks sync on the next load via [refreshBlocklist]).
+     */
+    fun setUserBlocked(userId: String, blocked: Boolean) {
+        if (userId.isBlank()) return
+        launchServerCall { api ->
+            syncSetUserBlocked(api, myUserId, userId, blocked)
+        }
+    }
+
+    /**
+     * Follow server sync, for the Block action (gap a): blocking
+     * someone also unfollows them server-side — the profile keeps
+     * its own local follow state, the room admin sheet has no follow
+     * state at all, so both go through here.
+     */
+    fun setUserFollowed(userId: String, following: Boolean) {
+        if (userId.isBlank()) return
+        launchServerCall { api ->
+            syncSetUserFollowed(api, myUserId, userId, following)
+        }
+    }
+
+    /**
+     * Global Block — server load half (gap b). Pulls the server
+     * blocklist into [store] (union with the local list — an offline
+     * block is never dropped by a load). Called when a room opens;
+     * disconnected it does nothing.
+     */
+    fun refreshBlocklist(store: BlocklistStore) {
+        launchServer { api ->
+            runCatching { store.refreshFromServer(api, myUserId) }
+        }
     }
 
     /**
@@ -2740,6 +2844,58 @@ fun isUserBanned(banned: Set<String>, userId: String): Boolean = userId in banne
 /** A banned user cannot sit down / come back into the room. */
 fun canSitDown(banned: Set<String>, userId: String): Boolean = userId !in banned
 
+/** A banned user — or a user whose timed kick has not expired yet — cannot sit down. */
+fun canSitDown(
+    banned: Set<String>,
+    userId: String,
+    timedKicks: Map<String, Long>,
+    nowMillis: Long,
+): Boolean = userId !in banned && !isKickActive(timedKicks, userId, nowMillis)
+
+/**
+ * Kick durations (VybeD kick popup: 2hrs / 24hrs / 7days /
+ * Permanent). [millis] is the kick length; null = Permanent (a room
+ * ban, not a timed kick — no expiry).
+ */
+enum class KickDuration(val label: String, val millis: Long?) {
+    HOURS_2("2hrs", 2L * 60L * 60L * 1000L),
+    HOURS_24("24hrs", 24L * 60L * 60L * 1000L),
+    DAYS_7("7days", 7L * 24L * 60L * 60L * 1000L),
+    PERMANENT("Permanent", null),
+}
+
+/** Kick expiry for [duration] from [nowMillis]; null for Permanent. */
+fun kickUntilMillis(duration: KickDuration, nowMillis: Long): Long? =
+    duration.millis?.let { nowMillis + it }
+
+/** Records a timed kick (re-kicking refreshes the expiry). */
+fun applyTimedKick(
+    kicks: Map<String, Long>,
+    userId: String,
+    untilMillis: Long,
+): Map<String, Long> = kicks + (userId to untilMillis)
+
+/** Drops expired timed kicks (expiry <= now). */
+fun pruneExpiredKicks(kicks: Map<String, Long>, nowMillis: Long): Map<String, Long> =
+    kicks.filterValues { it > nowMillis }
+
+/** True when [userId] has a timed kick that has not expired yet. */
+fun isKickActive(kicks: Map<String, Long>, userId: String, nowMillis: Long): Boolean =
+    (kicks[userId] ?: 0L) > nowMillis
+
+/**
+ * Seats a members refresh may show: banned users and users with an
+ * unexpired timed kick are dropped, so a refresh can never re-seat
+ * someone who was kicked or banned.
+ */
+fun filterKickedSeats(
+    seated: Set<String>,
+    banned: Set<String>,
+    timedKicks: Map<String, Long>,
+    nowMillis: Long,
+): Set<String> =
+    seated.filter { it !in banned && !isKickActive(timedKicks, it, nowMillis) }.toSet()
+
 // ---------------------------------------------------------------------------
 // Batch 1a — server wiring: testable core (pure JVM, no Android runtime)
 // ---------------------------------------------------------------------------
@@ -2997,6 +3153,34 @@ internal suspend fun syncUnblockRoomMember(
 ): RoomCallResult =
     syncRoomCall(api) { it.unblockRoomMember(roomId, targetUserId) }
 
+/** Global Block — `POST /api/social/block` (block / unblock). */
+internal suspend fun syncSetUserBlocked(
+    api: BackendApi?,
+    userId: String,
+    targetUserId: String,
+    blocked: Boolean,
+): RoomCallResult =
+    syncRoomResult(
+        api = api,
+        call = { it.setUserBlocked(userId, targetUserId, blocked) },
+        isOk = { it.ok },
+        errorOf = { it.error },
+    )
+
+/** Global follow — `POST /api/social/follow` (follow / unfollow). */
+internal suspend fun syncSetUserFollowed(
+    api: BackendApi?,
+    userId: String,
+    targetUserId: String,
+    following: Boolean,
+): RoomCallResult =
+    syncRoomResult(
+        api = api,
+        call = { it.setUserFollow(userId, targetUserId, following) },
+        isOk = { it.ok },
+        errorOf = { it.error },
+    )
+
 /** Flutter BGM broadcast — `POST /api/rooms/:id/bgm` (metadata only). */
 internal suspend fun syncBroadcastBgm(
     api: BackendApi?,
@@ -3131,10 +3315,17 @@ internal fun RoomUiState.withMembersApplied(
     return copy(
         // Seated = a seat index, or the room owner (seat 0 by
         // convention — the owner row may carry no seat index).
-        seatedUserIds = response.members
-            .filter { it.seatIndex != null || it.isOwner }
-            .map { it.userId }
-            .toSet(),
+        // Banned / timed-kicked users are dropped: a refresh can
+        // never re-seat someone who was kicked or banned.
+        seatedUserIds = filterKickedSeats(
+            seated = response.members
+                .filter { it.seatIndex != null || it.isOwner }
+                .map { it.userId }
+                .toSet(),
+            banned = bannedUserIds,
+            timedKicks = timedKickedUntilMillis,
+            nowMillis = System.currentTimeMillis(),
+        ),
         adminUserIds = response.members.filter { it.isAdmin }.map { it.userId }.toSet(),
         mutedUserIds = response.members.filter { it.micMuted }.map { it.userId }.toSet(),
         chatBannedUserIds = response.members.filter { it.chatBanned }.map { it.userId }.toSet(),
@@ -3203,6 +3394,10 @@ internal fun RoomUiState.withMessagesApplied(
                 senderName = row.displayName?.takeIf { it.isNotBlank() } ?: "Guest",
                 text = row.text,
                 isMine = row.userId == myUserId,
+                // Sender id drives the blocked-user chat filter
+                // (Global Block gap d) — without it a blocked user's
+                // server lines could never be hidden.
+                senderId = row.userId,
             )
         },
     )
@@ -3233,6 +3428,10 @@ internal fun RoomUiState.withGiftEventsApplied(
                 senderName = "",
                 text = "${event.senderName ?: "Someone"} sent a gift x${event.count}",
                 isSystem = true,
+                // Sender id drives the blocked-user chat filter
+                // (Global Block gap d) — a blocked user's gift line
+                // is hidden like their chat lines.
+                senderId = event.senderUserId,
             )
         }
     return copy(

@@ -78,6 +78,12 @@ enum class SeatJoinResult {
     OK,
     /** The user is banned from this room. */
     BANNED,
+    /**
+     * The user was kicked for a while (2hrs / 24hrs / 7days) and the
+     * kick has not expired yet — same refusal as a ban, told apart
+     * so the notice can say "kicked" instead of "banned".
+     */
+    KICKED,
     /** The user is already seated — tap their own seat to stand up. */
     ALREADY_SEATED,
     /** That seat index already has someone on it. */
@@ -92,8 +98,9 @@ enum class SeatJoinResult {
  * Pure seat-availability check (JVM-testable, no ViewModel needed):
  * an empty seat always joins ([OK]); only a locked seat or a full
  * room refuses with [SeatJoinResult.LOCKED] / [SeatJoinResult.FULL].
- * Check order is deliberate: banned beats everything, then
- * already-seated, then out-of-range/full, then occupied, then locked.
+ * Check order is deliberate: banned beats everything, then an
+ * unexpired timed kick, then already-seated, then out-of-range/full,
+ * then occupied, then locked.
  * A FULL room refuses every seat with FULL — even an index that
  * looks occupied — because there is no free seat left to take.
  */
@@ -105,8 +112,11 @@ fun seatJoinResult(
     bannedUserIds: Set<String>,
     userId: String,
     alreadySeated: Boolean,
+    timedKickedUntilMillis: Map<String, Long> = emptyMap(),
+    nowMillis: Long = System.currentTimeMillis(),
 ): SeatJoinResult = when {
     userId in bannedUserIds -> SeatJoinResult.BANNED
+    isKickActive(timedKickedUntilMillis, userId, nowMillis) -> SeatJoinResult.KICKED
     alreadySeated -> SeatJoinResult.ALREADY_SEATED
     seatIndex < 0 || seatIndex >= seatCount -> SeatJoinResult.FULL
     seatedCount >= seatCount -> SeatJoinResult.FULL
@@ -124,6 +134,8 @@ fun canTakeSeat(
     bannedUserIds: Set<String>,
     userId: String,
     alreadySeated: Boolean,
+    timedKickedUntilMillis: Map<String, Long> = emptyMap(),
+    nowMillis: Long = System.currentTimeMillis(),
 ): Boolean = seatJoinResult(
     seatIndex = seatIndex,
     seatedCount = seatedCount,
@@ -132,4 +144,6 @@ fun canTakeSeat(
     bannedUserIds = bannedUserIds,
     userId = userId,
     alreadySeated = alreadySeated,
+    timedKickedUntilMillis = timedKickedUntilMillis,
+    nowMillis = nowMillis,
 ) == SeatJoinResult.OK

@@ -1,5 +1,6 @@
 package com.vybed.app.ui.settings
 
+import com.vybed.app.data.api.SocialUserRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,5 +70,51 @@ class BlocklistStoreTest {
         assertEquals(listOf("u1", "u3"), next.map { it.userId })
         assertEquals(entries, unblockEntry(entries, "nobody"))
         assertTrue(unblockEntry(entries, "u1").none { it.userId == "u1" })
+    }
+
+    @Test
+    fun mergeBlockedEntries_localWinsAndAddsServerOnly() {
+        val local = listOf(entry("u1", 1000L), entry("u2", 3000L))
+        val server = listOf(
+            BlockedUser(userId = "u2", displayName = "Server Name", publicId = "u2", blockedAtMillis = 9999L),
+            BlockedUser(userId = "u3", displayName = "Three", publicId = "u3", blockedAtMillis = 2000L),
+        )
+        val merged = mergeBlockedEntries(local, server)
+        assertEquals(listOf("u2", "u3", "u1"), merged.map { it.userId })
+        // Local row wins on conflict: local name + timestamp kept.
+        assertEquals("User u2", merged[0].displayName)
+        assertEquals(3000L, merged[0].blockedAtMillis)
+    }
+
+    @Test
+    fun mergeBlockedEntries_serverOnlyRowsSortLast() {
+        val merged = mergeBlockedEntries(
+            emptyList(),
+            listOf(BlockedUser(userId = "u9", displayName = "Nine", publicId = "u9", blockedAtMillis = 0L)),
+        )
+        assertEquals(listOf("u9"), merged.map { it.userId })
+    }
+
+    @Test
+    fun blockedUserFromRow_usesExistingTimestampAndName() {
+        val row = SocialUserRow(id = "u9", userId = "u9", displayName = "Nine", publicId = "p9")
+        val fresh = blockedUserFromRow(row, null)
+        assertEquals("u9", fresh.userId)
+        assertEquals("Nine", fresh.displayName)
+        assertEquals("p9", fresh.publicId)
+        assertEquals(0L, fresh.blockedAtMillis)
+        // An existing local row keeps its name + timestamp.
+        val kept = blockedUserFromRow(row, entry("u9", 4242L))
+        assertEquals("User u9", kept.displayName)
+        assertEquals(4242L, kept.blockedAtMillis)
+    }
+
+    @Test
+    fun blockedUserFromRow_blankUserIdFallsBackToId() {
+        val row = SocialUserRow(id = "u7", userId = "", displayName = null, publicId = null)
+        val parsed = blockedUserFromRow(row, null)
+        assertEquals("u7", parsed.userId)
+        assertEquals("VybeD User", parsed.displayName)
+        assertEquals("u7", parsed.publicId)
     }
 }

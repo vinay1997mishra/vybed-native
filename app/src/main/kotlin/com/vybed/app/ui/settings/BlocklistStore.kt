@@ -1,6 +1,8 @@
 package com.vybed.app.ui.settings
 
 import android.content.Context
+import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.SocialUserRow
 import com.vybed.app.data.jsonLongField
 import com.vybed.app.data.jsonStringField
 import com.vybed.app.data.jsonEscape
@@ -17,14 +19,19 @@ import kotlinx.coroutines.flow.asStateFlow
  * a list of blocked users (avatar, display name, public ID) with an
  * Unblock button per row; tapping a row opens that user's profile.
  * The Flutter list comes from `backend.blockedUsers` — here the store is
- * local (SharedPreferences, same "vybed_local" file as [GiftFavorites]):
- * blocking happens from the room admin sheet, unblocking happens here.
- * Server sync of the list is backend later.
+ * local (SharedPreferences, same "vybed_local" file as [GiftFavorites])
+ * with a server sync on top: blocking / unblocking fire
+ * `POST /api/social/block` when connected, and opening a profile or a
+ * room pulls `GET /api/social/blocked` into the local list
+ * ([refreshFromServer] — union, so an offline block is never dropped
+ * by a load). The store stays the one local source of truth every
+ * screen reads ([entries]).
  *
  * Pure list ops ([parseBlocklist], [serializeBlocklist], [blockEntry],
- * [unblockEntry]) are JVM-testable; the [BlocklistStore] class only wraps
- * them around prefs. JSON goes through the shared [com.vybed.app.data]
- * helpers (hand-written pure Kotlin — `org.json` is a stub in unit tests).
+ * [unblockEntry], [mergeBlockedEntries]) are JVM-testable; the
+ * [BlocklistStore] class only wraps them around prefs. JSON goes through
+ * the shared [com.vybed.app.data] helpers (hand-written pure Kotlin —
+ * `org.json` is a stub in unit tests).
  */
 
 /** One blocked user. [blockedAtMillis] is epoch millis, newest first. */
@@ -88,6 +95,39 @@ fun unblockEntry(entries: List<BlockedUser>, userId: String): List<BlockedUser> 
     entries.filter { it.userId != userId }
 
 /**
+ * Merges a server blocklist into the local one (union, newest first).
+ * The LOCAL row wins on a conflict (it carries the display name and
+ * the timestamp the server never sends); server-only rows are added
+ * with their stored timestamp (0 when unknown, so they sort last).
+ * One user, one row.
+ */
+fun mergeBlockedEntries(
+    local: List<BlockedUser>,
+    server: List<BlockedUser>,
+): List<BlockedUser> {
+    val byId = local.associateBy { it.userId }.toMutableMap()
+    for (entry in server) byId.putIfAbsent(entry.userId, entry)
+    return byId.values.sortedByDescending { it.blockedAtMillis }
+        .let { dedupeByUserId(it) { entry -> entry.userId } }
+}
+
+/** One server blocklist row -> a [BlockedUser] (local row wins on conflict). */
+fun blockedUserFromRow(row: SocialUserRow, existing: BlockedUser?): BlockedUser {
+    val id = row.userId.ifBlank { row.id }.trim()
+    return BlockedUser(
+        // Local wins: the name/public id the user was blocked under
+        // stay until unblocked; the server row only fills in users
+        // this device never blocked (fresh name + id from the server).
+        userId = id,
+        displayName = existing?.displayName
+            ?: row.displayName?.trim().orEmpty().ifEmpty { "VybeD User" },
+        publicId = existing?.publicId
+            ?: row.publicId?.trim().orEmpty().ifEmpty { id },
+        blockedAtMillis = existing?.blockedAtMillis ?: 0L,
+    )
+}
+
+/**
  * Prefs-backed blocklist. Same pattern as [GiftFavorites]: one singleton
  * per process, one StateFlow source of truth, JSON in "vybed_local".
  */
@@ -141,4 +181,39 @@ class BlocklistStore(context: Context) {
 
     fun isBlocked(userId: String): Boolean =
         _entries.value.any { it.userId == userId }
+
+    /**
+     * Pulls the server blocklist (`GET /api/social/blocked`) into the
+     * local list ([mergeBlockedEntries] — union, local rows win).
+     * Returns false when the server could not be reached or answered
+     * `ok == false` (the local list is left untouched). Called when a
+     * profile or a room opens, so the block state on screen is the
+     * server's, not just what this device remembers.
+     */
+    suspend fun refreshFromServer(api: BackendApi, myUserId: String): Boolean {
+        val response = runCatching { api.blockedUsers(myUserId) }.getOrNull()
+            ?: return false
+        if (!response.ok) return false
+        val server = response.blocked.mapNotNull { row ->
+            val entry = blockedUserFromRow(row, _entries.value.firstOrNull {
+                it.userId == row.userId.ifBlank { row.id }.trim()
+            })
+            entry.takeIf { it.userId.isNotEmpty() }
+        }
+        val next = mergeBlockedEntries(_entries.value, server)
+        if (next != _entries.value) {
+            _entries.value = next
+            save(next)
+        }
+        return true
+    }
+
+    /** Merges server rows into the local list (same rule as [refreshFromServer]). */
+    fun mergeServerBlocked(server: List<BlockedUser>) {
+        val next = mergeBlockedEntries(_entries.value, server)
+        if (next != _entries.value) {
+            _entries.value = next
+            save(next)
+        }
+    }
 }

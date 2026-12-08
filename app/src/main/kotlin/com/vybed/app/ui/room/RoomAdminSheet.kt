@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,8 +35,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.vybed.app.ui.settings.BlocklistStore
 import com.vybed.app.ui.components.UserAvatar
+import com.vybed.app.ui.me.FriendsStore
+import com.vybed.app.ui.settings.BlocklistStore
 import com.vybed.app.ui.theme.VybeDColors
 
 /**
@@ -47,6 +50,14 @@ import com.vybed.app.ui.theme.VybeDColors
  * are owner-or-admin ONLY ([canManageRoom], enforced in the
  * ViewModel); a guest tapping one gets a denial notice.
  * (Ban lives ONLY in the Room Owner Panel, never here.)
+ *
+ * Kick opens a duration popup — 2hrs / 24hrs / 7days / Permanent
+ * (VybeD parity). Permanent is a room ban: the user stays blocked
+ * from THIS room until the owner removes them from the Room
+ * Blacklist. Block is the GLOBAL block: it also unfollows the user
+ * and removes the friend row, and syncs to the server when connected
+ * ([RoomViewModel.setUserBlocked]); blocked users are unblocked from
+ * Settings → Blocklist.
  */
 @Composable
 fun RoomAdminSheet(
@@ -60,6 +71,7 @@ fun RoomAdminSheet(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showProfile by remember { mutableStateOf(false) }
+    var showKickPicker by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val isMe = userId == viewModel.myUserId
     val isMuted = userId in uiState.mutedUserIds
@@ -178,18 +190,10 @@ fun RoomAdminSheet(
         }
         if (!isMe && !isOwner) {
             Spacer(modifier = Modifier.height(8.dp))
-            // Ban lives ONLY in the Room Owner Panel now (Mr. Wrong,
-            // 2026-12-08) — never in this per-user admin sheet. Kick
-            // stays here.
+            // Kick opens the duration popup (2hrs / 24hrs / 7days /
+            // Permanent) instead of kicking instantly — VybeD parity.
             OutlinedButton(
-                onClick = {
-                    if (viewModel.kickUser(userId)) {
-                        onNotice("$userName was removed from their seat (local only).")
-                        onClose()
-                    } else {
-                        onNotice("Only the room owner or an admin can kick guests.")
-                    }
-                },
+                onClick = { showKickPicker = true },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Kick", color = VybeDColors.Danger, fontWeight = FontWeight.Bold)
@@ -230,16 +234,21 @@ fun RoomAdminSheet(
                     )
                 }
             }
-            // ---- Block (Phase 8 follow-up): local blocklist, same row
-            // style as Kick. Blocked users can be unblocked from
-            // Settings → Blocklist. Server-side blocking is backend later.
+            // ---- Block (Phase 8 follow-up): global blocklist, same row
+            // style as Kick. Blocking also unfollows the user and
+            // removes the friend row (gap a), and syncs to the server
+            // when connected (gap c). Blocked users can be unblocked
+            // from Settings → Blocklist.
             if (!isMe && !isOwner) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = {
                             BlocklistStore.get(context).block(userId, userName, userId)
-                            onNotice("$userName was blocked (local only).")
+                            FriendsStore(context).removeFriend(userId)
+                            viewModel.setUserBlocked(userId, true)
+                            viewModel.setUserFollowed(userId, false)
+                            onNotice("$userName was blocked.")
                             onClose()
                         },
                         modifier = Modifier.weight(1f),
@@ -260,6 +269,64 @@ fun RoomAdminSheet(
                 .align(Alignment.End)
                 .clickable { onClose() }
                 .padding(6.dp),
+        )
+    }
+
+    // ---- Kick duration popup (VybeD parity: 2hrs / 24hrs / 7days /
+    // Permanent). Permanent is a room ban — the notice says where to
+    // undo it (Room Blacklist), so nobody has to guess.
+    if (showKickPicker) {
+        AlertDialog(
+            onDismissRequest = { showKickPicker = false },
+            title = { Text("Kick $userName?") },
+            text = {
+                Column {
+                    Text(
+                        text = "How long should $userName stay out of this room?",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    KickDuration.entries.forEach { duration ->
+                        TextButton(
+                            onClick = {
+                                if (viewModel.kickUser(userId, duration)) {
+                                    onNotice(
+                                        if (duration == KickDuration.PERMANENT) {
+                                            "$userName was permanently kicked from this room. Unblock them from the Room Blacklist to let them back in."
+                                        } else {
+                                            "$userName was kicked for ${duration.label}."
+                                        },
+                                    )
+                                    showKickPicker = false
+                                    onClose()
+                                } else {
+                                    onNotice("Only the room owner or an admin can kick guests.")
+                                    showKickPicker = false
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = duration.label,
+                                color = if (duration == KickDuration.PERMANENT) {
+                                    VybeDColors.Danger
+                                } else {
+                                    VybeDColors.Gold
+                                },
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showKickPicker = false }) {
+                    Text("Cancel", color = Color.White)
+                }
+            },
         )
     }
 }

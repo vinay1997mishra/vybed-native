@@ -27,6 +27,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.api.BackendApi
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.profile.PublicProfileHost
@@ -54,18 +56,33 @@ import androidx.activity.compose.BackHandler
  * Flutter parity (`screens/settings_function_screens.dart`, BlocklistScreen):
  * blocked users as rows (avatar initial, display name, public ID) with an
  * Unblock button each; empty state "No blocked users". Blocking happens
- * from the room admin sheet; this screen only lists + unblocks (local
- * store — server sync is backend later). Rows are keyed by user id so
- * unblocking never reuses the wrong row.
+ * from the room admin sheet or a profile; this screen only lists +
+ * unblocks. Unblocking removes the local row AND syncs to the server
+ * (`POST /api/social/block`) when [backendApi] is attached; opening
+ * the screen pulls the server list in ([BlocklistStore.refreshFromServer]).
+ * Rows are keyed by user id so unblocking never reuses the wrong row.
  */
 @Composable
-fun BlocklistScreen(navGuard: NavGuard, onBack: () -> Unit) {
+fun BlocklistScreen(
+    navGuard: NavGuard,
+    onBack: () -> Unit,
+    backendApi: BackendApi? = null,
+    myUserId: String? = null,
+) {
     BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { BlocklistStore.get(context) }
     val entries by store.entries.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    // Server load (gap b): the list on screen is the server's, not
+    // just what this device remembers. Disconnected: local only.
+    LaunchedEffect(backendApi, myUserId) {
+        if (backendApi != null && !myUserId.isNullOrBlank()) {
+            runCatching { store.refreshFromServer(backendApi, myUserId) }
+        }
+    }
 
     // Batch 2: tapping a row opens the user's public profile.
     var openProfile by remember { mutableStateOf<BlockedUser?>(null) }
@@ -159,7 +176,20 @@ fun BlocklistScreen(navGuard: NavGuard, onBack: () -> Unit) {
                                 onClick = {
                                     navGuard.tryNavigate {
                                         store.unblock(entry.userId)
-                                        notice("${entry.displayName} unblocked (local only).")
+                                        // Server sync (gap c): the
+                                        // unblock must reach the server
+                                        // too, or the next load brings
+                                        // the user back.
+                                        val api = backendApi
+                                        val uid = myUserId
+                                        if (api != null && !uid.isNullOrBlank()) {
+                                            scope.launch {
+                                                runCatching {
+                                                    api.setUserBlocked(uid, entry.userId, false)
+                                                }
+                                            }
+                                        }
+                                        notice("${entry.displayName} unblocked.")
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(
@@ -182,6 +212,8 @@ fun BlocklistScreen(navGuard: NavGuard, onBack: () -> Unit) {
                 displayName = entry.displayName,
                 publicId = entry.publicId,
                 navGuard = navGuard,
+                backendApi = backendApi,
+                myUserId = myUserId,
                 onBack = { openProfile = null },
             )
         }

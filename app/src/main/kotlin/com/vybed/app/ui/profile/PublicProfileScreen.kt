@@ -44,13 +44,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import com.vybed.app.data.api.BackendApi
 import com.vybed.app.data.api.UserProfile
 import kotlinx.coroutines.launch
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.cp.cpProgress
 import com.vybed.app.ui.cp.cpTargetForLevel
+import com.vybed.app.ui.me.FriendsStore
 import com.vybed.app.ui.navigation.NavGuard
+import com.vybed.app.ui.settings.BlocklistStore
 import com.vybed.app.ui.theme.VybeDColors
 
 /**
@@ -580,7 +583,12 @@ private fun ReportReasonDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) 
  * server profile when connected (`userProfile`, Batch 1 wiring) and
  * otherwise shows a locally-built profile — the screen is never
  * blank. Follow/block toggle locally and call the server when
- * connected. Chat opens via [onOpenChat] with the user id.
+ * connected. Block state loads from the shared [BlocklistStore]
+ * (local first, then the server list when connected), and blocking
+ * also writes the store, unfollows the user and removes the friend
+ * row — so the block shows up in Settings → Blocklist and the
+ * follow/friend are gone everywhere, not just on this toggle.
+ * Chat opens via [onOpenChat] with the user id.
  */
 @Composable
 fun PublicProfileHost(
@@ -596,11 +604,22 @@ fun PublicProfileHost(
     onOpenRoom: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var data by remember(userId) { mutableStateOf<PublicProfileData?>(null) }
     var following by remember(userId) { mutableStateOf(false) }
     var blocked by remember(userId) { mutableStateOf(false) }
 
     LaunchedEffect(userId, backendApi) {
+        // Block state load (gap b): the local store first (instant),
+        // then the server list when connected — the toggle must show
+        // the true state, not just what this device remembers.
+        val store = BlocklistStore.get(context)
+        blocked = store.isBlocked(userId)
+        val uid = myUserId
+        if (backendApi != null && !uid.isNullOrBlank()) {
+            runCatching { store.refreshFromServer(backendApi, uid) }
+            blocked = store.isBlocked(userId)
+        }
         val fetched = backendApi?.let {
             runCatching { it.userProfile(userId) }.getOrNull()
                 ?.takeIf { r -> r.ok }?.user
@@ -641,9 +660,26 @@ fun PublicProfileHost(
         onBlockToggle = {
             blocked = !blocked
             val uid = myUserId
+            val store = BlocklistStore.get(context)
+            if (blocked) {
+                // Gap a: blocking also unfollows the user and removes
+                // the friend row — here and on the server.
+                following = false
+                FriendsStore(context).removeFriend(userId)
+                store.block(
+                    userId,
+                    current.profile.displayName ?: "VybeD User",
+                    current.profile.publicId ?: userId,
+                )
+            } else {
+                store.unblock(userId)
+            }
             if (backendApi != null && !uid.isNullOrBlank()) {
                 scope.launch {
                     runCatching { backendApi.setUserBlocked(uid, userId, blocked) }
+                    if (blocked) {
+                        runCatching { backendApi.setUserFollow(uid, userId, false) }
+                    }
                 }
             }
         },
