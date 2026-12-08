@@ -156,7 +156,9 @@ class TreasuryStoreTest {
         // Newest first: the withdraw (t=2000) comes before the send (t=1000).
         assertEquals(TreasuryDirection.WITHDRAW, afterWithdraw.history[0].direction)
         assertEquals(500L, afterWithdraw.history[0].amount)
-        assertEquals(10_500L, afterWithdraw.history[0].treasuryBalanceAfter)
+        // Treasury was 8,000 after the send, so +500 withdraw = 8,500
+        // (not 10,500 — the funded 10,000 minus the 2,000 send).
+        assertEquals(8_500L, afterWithdraw.history[0].treasuryBalanceAfter)
         assertEquals(TreasuryDirection.SEND, afterWithdraw.history[1].direction)
         assertEquals(2_000L, afterWithdraw.history[1].amount)
         assertEquals(8_000L, afterWithdraw.history[1].treasuryBalanceAfter)

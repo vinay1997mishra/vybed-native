@@ -22,7 +22,7 @@ package com.vybed.app.ui.room
  */
 
 /**
- * Normalizes a user id for COMPARISON (not display): digits only,
+ * Normalizes a user id for COMPARISON (not display): spaces removed,
  * leading zeros stripped — Tinni's `normalizePublicIdInput` rule
  * (public_user_id.dart): "07654001", "0765 4001" and "7654001" are
  * the same user; the display-padded form "09100001" is the stored
@@ -34,7 +34,11 @@ package com.vybed.app.ui.room
  * different users, and merging them would be wrong.
  */
 fun normalizeUserId(id: String): String {
-    val digits = id.filter { it.isDigit() }
+    // Spaces out, leading zeros off — but every other character is
+    // kept: dropping non-digits would merge distinct users ("a" and
+    // "b" would both become ""), which breaks the ONE id, ONE row
+    // rule. Numeric ids behave exactly as before.
+    val digits = id.filter { it != ' ' }
     return digits.trimStart('0')
 }
 
@@ -90,6 +94,8 @@ enum class SeatJoinResult {
  * room refuses with [SeatJoinResult.LOCKED] / [SeatJoinResult.FULL].
  * Check order is deliberate: banned beats everything, then
  * already-seated, then out-of-range/full, then occupied, then locked.
+ * A FULL room refuses every seat with FULL — even an index that
+ * looks occupied — because there is no free seat left to take.
  */
 fun seatJoinResult(
     seatIndex: Int,
@@ -103,9 +109,9 @@ fun seatJoinResult(
     userId in bannedUserIds -> SeatJoinResult.BANNED
     alreadySeated -> SeatJoinResult.ALREADY_SEATED
     seatIndex < 0 || seatIndex >= seatCount -> SeatJoinResult.FULL
+    seatedCount >= seatCount -> SeatJoinResult.FULL
     seatIndex < seatedCount -> SeatJoinResult.OCCUPIED
     seatIndex in lockedSeats -> SeatJoinResult.LOCKED
-    seatedCount >= seatCount -> SeatJoinResult.FULL
     else -> SeatJoinResult.OK
 }
 
