@@ -90,7 +90,7 @@ class UserDedupTest {
 
     @Test
     fun dedupe_emptyListStaysEmpty() {
-        assertEquals(emptyList<User>(), dedupeByUserId(emptyList()) { it.id })
+        assertEquals(emptyList<User>(), dedupeByUserId(emptyList<User>()) { it.id })
     }
 
     @Test

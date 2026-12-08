@@ -4,6 +4,7 @@ import com.vybed.app.data.state.isValidOwnerId
 import com.vybed.app.data.state.normalizeOwnerId
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.party.syncRoomOwnerId
+import com.vybed.app.ui.party.withOwnerId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
