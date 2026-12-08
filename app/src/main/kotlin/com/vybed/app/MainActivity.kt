@@ -206,7 +206,16 @@ class MainActivity : ComponentActivity() {
 
     /** FCM token, or null if fetching it failed. */
     fun getPushToken(onToken: (String?) -> Unit) {
-        FirebaseMessaging.getInstance().token
+        val messaging = try {
+            FirebaseMessaging.getInstance()
+        } catch (e: IllegalStateException) {
+            // Firebase is not initialized in this build (no
+            // google-services.json): push is unavailable, but the
+            // app must still start. Report a null token.
+            onToken(null)
+            return
+        }
+        messaging.token
             .addOnCompleteListener { task ->
                 if (task.isSuccessful) {
                     onToken(task.result)
