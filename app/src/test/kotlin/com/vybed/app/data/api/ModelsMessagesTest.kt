@@ -358,14 +358,16 @@ class ModelsMessagesTest {
             VybeDJson.encodeToString(SetCallMuteSettingsRequest("u1", false, "gentle")),
         )
         // RegisterPushDeviceRequest: device_key omitted when unknown
-        // (the Worker falls back to the x-device-id header).
+        // (the Worker falls back to the x-device-id header). Note the
+        // key order: device_key is last in this model (see the model
+        // doc) — the Worker reads the body by key.
         assertEquals(
             """{"user_id":"u1","token":"fcm-token-abc","platform":"android","enabled":true}""",
-            VybeDJson.encodeToString(RegisterPushDeviceRequest("u1", "fcm-token-abc", "android", null, true)),
+            VybeDJson.encodeToString(RegisterPushDeviceRequest("u1", "fcm-token-abc", "android", true)),
         )
         assertEquals(
-            """{"user_id":"u1","token":"fcm-token-abc","platform":"android","device_key":"dev-1","enabled":false}""",
-            VybeDJson.encodeToString(RegisterPushDeviceRequest("u1", "fcm-token-abc", "android", "dev-1", false)),
+            """{"user_id":"u1","token":"fcm-token-abc","platform":"android","enabled":false,"device_key":"dev-1"}""",
+            VybeDJson.encodeToString(RegisterPushDeviceRequest("u1", "fcm-token-abc", "android", false, "dev-1")),
         )
         // PushPreferencesRequest: exact Dart body.
         assertEquals(

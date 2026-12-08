@@ -679,6 +679,11 @@ data class MutedCallUsersResponse(
  * `x-device-id` header (which the client interceptor always sends
  * from the device-key provider) when the body omits it. `enabled`
  * false DELETES the token row instead of upserting it.
+ *
+ * Field order is deliberate: `device_key` is LAST so a null is
+ * omitted by the encoder (same shape as `BindInvitationCodeRequest`
+ * in §2.5); the Worker reads the body by key, so the order differs
+ * from the Dart map literal without changing the request.
  */
 @Serializable
 data class RegisterPushDeviceRequest(
@@ -687,11 +692,11 @@ data class RegisterPushDeviceRequest(
     @SerialName("token")
     val token: String,
     @SerialName("platform")
-    val platform: String = "android",
-    @SerialName("device_key")
-    val deviceKey: String? = null,
+    val platform: String,
     @SerialName("enabled")
     val enabled: Boolean,
+    @SerialName("device_key")
+    val deviceKey: String? = null,
 )
 
 /**

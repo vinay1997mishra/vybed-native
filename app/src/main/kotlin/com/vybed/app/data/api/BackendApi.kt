@@ -1762,7 +1762,7 @@ internal class BackendApiImpl(
         safeCall { service.mutedCallUsers(userId) }
 
     override suspend fun registerPushDevice(userId: String, token: String, enabled: Boolean, deviceKey: String?): PushDeviceResponse? =
-        safeCall { service.registerPushDevice(RegisterPushDeviceRequest(userId, token, "android", deviceKey, enabled)) }
+        safeCall { service.registerPushDevice(RegisterPushDeviceRequest(userId, token, "android", enabled, deviceKey)) }
 
     override suspend fun setMessagePushEnabled(userId: String, enabled: Boolean): PushPreferencesResponse? =
         safeCall { service.setMessagePushEnabled(PushPreferencesRequest(userId, enabled)) }
