@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
  * title, balance, lock action (set/change credential), Send Coins form.
  * The credential dialog mirrors Flutter: new credential + confirm, and
  * the current credential first when one is already set. Coin sellers use
- * a 4-digit numeric PIN; merchants use free text (max 32).
+ * a 4-digit numeric PIN; merchants use free text (6–32 chars).
  *
  * LOCAL SCOPE: credential set/change/verify are real (SHA-256 hash in
  * prefs). The balance is 0 until the backend syncs it, and Send Coins

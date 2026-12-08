@@ -13,7 +13,8 @@ import java.security.MessageDigest
  * + `screens/wallet_screen.dart`): two wallet types, shown only when the
  * user's server role is `merchant` or `coin_seller`:
  *
- * - Merchant Wallet — credential is free text (max 32 chars).
+ * - Merchant Wallet — credential is free text (6–32 chars, Worker
+ *   `role-credential` rule).
  * - Coin Seller Wallet — credential is a 4-digit numeric PIN.
  *
  * Each has a balance, a credential (set/change with confirm + old
@@ -71,13 +72,15 @@ fun sha256Hex(input: String): String {
 
 /**
  * Pure rule: is [credential] acceptable for [type]?
- * Merchant: 1–32 chars of anything. Coin seller: exactly 4 digits.
+ * Merchant: 6–32 chars of anything (Worker `role-credential` rule:
+ * `credential.length >= 6 && credential.length <= 32`, else 400
+ * `merchant_credential_invalid`). Coin seller: exactly 4 digits.
  */
 fun isValidCredential(type: RoleWalletType, credential: String): Boolean =
     if (type.numericOnly) {
         credential.length == type.maxLength && credential.all { it.isDigit() }
     } else {
-        credential.isNotEmpty() && credential.length <= type.maxLength
+        credential.length in 6..type.maxLength
     }
 
 /**

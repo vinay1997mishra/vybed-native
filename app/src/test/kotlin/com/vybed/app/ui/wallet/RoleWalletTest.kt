@@ -33,8 +33,10 @@ class RoleWalletTest {
     }
 
     @Test
-    fun isValidCredential_merchantIsFreeTextUpTo32() {
-        assertTrue(isValidCredential(RoleWalletType.MERCHANT, "x"))
+    fun isValidCredential_merchantIs6To32Chars() {
+        assertFalse(isValidCredential(RoleWalletType.MERCHANT, "x"))
+        assertFalse(isValidCredential(RoleWalletType.MERCHANT, "abcde"))
+        assertTrue(isValidCredential(RoleWalletType.MERCHANT, "abcdef"))
         assertTrue(isValidCredential(RoleWalletType.MERCHANT, "my secret phrase 123"))
         assertTrue(isValidCredential(RoleWalletType.MERCHANT, "a".repeat(32)))
         assertFalse(isValidCredential(RoleWalletType.MERCHANT, ""))
