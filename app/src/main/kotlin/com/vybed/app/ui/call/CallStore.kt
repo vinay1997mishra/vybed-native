@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * 1-to-1 direct-call state (Batch 2, §3.3, LOCAL ONLY).
  *
  * Three StateFlow holders, all pure transitions — no backend, no
- * socket, no Agora, nothing leaves the phone:
+ * socket, no LiveKit yet, nothing leaves the phone:
  * - [CallStore] — the active/outgoing call behind `DirectCallScreen`
  *   (state machine IDLE → RINGING → CONNECTED → ENDED).
  * - [IncomingCallStore] — the incoming-call dialog holder behind
@@ -26,10 +26,10 @@ import kotlinx.coroutines.flow.asStateFlow
  * and feeds the result into [CallStore.onServerState]; call
  * `BackendApi.startDirectCall` / `respondDirectCall` / `endDirectCall`
  * around [CallStore.startOutgoing] / [IncomingCallStore.accept] /
- * [IncomingCallStore.decline] / [CallStore.endCall]; join the Agora
- * `call-<id>` channel and call [CallStore.markVoiceJoined] /
- * [CallStore.markVoiceFailed]. Until then every transition here runs
- * on local state only.
+ * [IncomingCallStore.decline] / [CallStore.endCall]; join the LiveKit
+ * `call-<id>` room (token `POST /api/livekit/token` se) and call
+ * [CallStore.markVoiceJoined] / [CallStore.markVoiceFailed]. Until
+ * then every transition here runs on local state only.
  */
 
 // ---------------------------------------------------------------------------

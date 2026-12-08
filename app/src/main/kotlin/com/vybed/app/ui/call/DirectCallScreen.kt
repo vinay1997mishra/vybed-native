@@ -50,7 +50,7 @@ import kotlinx.coroutines.delay
  *   fallback — never emoji), where Flutter shows a generic person
  *   glow icon (`TinniGlowIcon`).
  *
- * LOCAL ONLY: no live voice, no token, no Agora join. The screen
+ * LOCAL ONLY: no live voice, no token, no LiveKit join yet. The screen
  * runs the [CallStore] state machine on local transitions: it starts
  * RINGING (or CONNECTED + "Connecting…" when `initialState` is
  * `active`), mic/speaker toggle local state, End ends locally and

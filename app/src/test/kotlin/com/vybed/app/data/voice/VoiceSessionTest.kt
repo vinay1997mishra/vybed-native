@@ -6,11 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Voice session tests (Agora ready-only — pure logic, no Android
- * runtime, no engine, no network):
+ * Voice session tests (LiveKit — pure logic, no Android runtime,
+ * no engine, no network):
  *
- * - [nextVoiceState]: the Flutter `RtcConnectionState` machine.
- * - [canJoinVoice]: incomplete credentials never join.
+ * - [nextVoiceState]: the voice connection state machine.
+ * - [canJoinVoice]: khaali token se join ki koshish nahi hoti.
  * - [speakingUids] / [speakingLevels]: volume threshold.
  * - [renewalDelaySeconds]: 90 s before expiry, clamped [30, 3500].
  */
@@ -59,15 +59,11 @@ class VoiceSessionTest {
     }
 
     @Test
-    fun canJoinVoice_needsCompleteCredentials() {
-        assertTrue(
-            canJoinVoice(AgoraVoiceCredentials("app", "room-1", "tok")),
-        )
+    fun canJoinVoice_needsLiveKitToken() {
+        assertTrue(canJoinVoice("tok-xyz"))
         assertFalse(canJoinVoice(null))
-        assertFalse(canJoinVoice(AgoraVoiceCredentials("", "room-1", "tok")))
-        assertFalse(canJoinVoice(AgoraVoiceCredentials("app", "", "tok")))
-        assertFalse(canJoinVoice(AgoraVoiceCredentials("app", "room-1", "")))
-        assertFalse(canJoinVoice(AgoraVoiceCredentials("  ", "room-1", "tok")))
+        assertFalse(canJoinVoice(""))
+        assertFalse(canJoinVoice("   "))
     }
 
     @Test
