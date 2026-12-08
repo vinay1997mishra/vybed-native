@@ -268,7 +268,7 @@ fun InviteScreen(
                             scope.launch {
                                 val bound = bindInvitationCodeOnServer(backendApi, userId, joinCode.trim())
                                 if (bound == null) {
-                                    notice("Couldn't reach the server — code not bound.")
+                                    notice("Connection failed — code not bound.")
                                 } else {
                                     val reward = bound.binding?.fixedRewardCoins
                                     joinCode = ""
@@ -362,7 +362,7 @@ fun InviteScreen(
                                         backendApi, userId, providerId.trim(), dollars * 100L,
                                     )
                                     if (withdrawn == null) {
-                                        notice("Couldn't reach the server — nothing withdrawn.")
+                                        notice("Connection failed — nothing withdrawn.")
                                     } else {
                                         amountText = ""
                                         providerId = ""

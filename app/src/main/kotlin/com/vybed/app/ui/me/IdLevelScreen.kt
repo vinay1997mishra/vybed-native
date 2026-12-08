@@ -228,7 +228,7 @@ fun IdLevelScreen(
                                                     backendApi, userId, rewardLevel,
                                                 )
                                                 if (claimedOnServer == null) {
-                                                    notice("Couldn't reach the server — nothing claimed.")
+                                                    notice("Connection failed — nothing claimed.")
                                                 } else {
                                                     // Mirror the server
                                                     // claim locally and

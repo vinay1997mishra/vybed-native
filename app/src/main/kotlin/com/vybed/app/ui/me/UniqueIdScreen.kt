@@ -275,7 +275,7 @@ fun UniqueIdScreen(
                                                     backendApi, userId, item.publicId,
                                                 )
                                                 if (result == null) {
-                                                    notice("Couldn't reach the server — nothing bought.")
+                                                    notice("Connection failed — nothing bought.")
                                                 } else {
                                                     // Flutter parity:
                                                     // apply the returned
