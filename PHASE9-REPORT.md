@@ -71,7 +71,7 @@ literals in the app, ~190 routes handled in the Worker).
 | 2.4 Gifts / store / cosmetics / VIP | giftCatalog, + send gift, custom gifts, unique IDs, store/cosmetics, VIP | ✅ PR #30 (19 methods; send gift with fresh idempotency key per attempt, custom gifts GET + POST — POST still 403 `owner_panel_required` on the Worker, unique-ID catalog/purchase, cosmetics catalog/purchase/equip/unequip, VIP status/daily-reward/preferences/unique-id/say-hi/support-tickets). Recharge providers + Play Billing packs/verify stay in §2.5 (recharge). |
 | 2.5 Wallet / coins / diamonds / rewards | wallet, + ledger, transfers, role wallets, recharge | ✅ PR #31 (17 methods; ledger histories, diamond convert (multiple-of-5), role wallets + PIN flows, coin-seller transfer, recharge providers, Play Billing packs/verify — verify-before-consume, weekly sign-in, Mine tasks, invite summary/bind/withdraw with fresh idempotency keys). Welcome pack has no endpoint — derived from VIP status `grant_source == 'welcome_pack'`, already covered by §2.4 `vipStatus`. |
 | 2.6 Messages / DM / calls | — | ✅ PR #32 (25 methods; inbox, thread, send DM (text/pic), conversation delete-for-me, message mute/unmute + muted list, official messages, activity feed + read receipts, red envelopes list/send/claim, direct calls start/incoming/respond/status/end, call mute-settings/mute-user/unmute-user/muted-users, FCM push device + preferences). Red-envelope send is a money call with NO idempotency key (Dart parity — the Worker reads none on this route, so a retry creates a second envelope; claim is safe via `duplicate: true`). Direct calls bill 400,000 coins/minute from the caller, first minute at accept. |
-| 2.7 Games | — | ❌ NOT BUILT — later PR |
+| 2.7 Games | — | ✅ PR #34 (32 methods; Fruit/Greedy rounds + my-bets + history + bets, Ludo state/roll/move/leave/reset, Lucky Game create/get/join/cancel/start/draw, single Lucky Number draw + events, Lucky Pouch get/create/claim, game rooms list/create/get/join/tap/leave/messages/send. Girls Party has NO endpoints of its own — it IS fruit-party; rocket launch has NO endpoint — the reward is already in §2.3; bet/pouch `request_id` is the Worker dedup key, defaulting to a fresh `ApiClient.newIdempotencyKey`, retry must reuse the same key; single Lucky Number draw + Lucky Game start have NO idempotency — a retry re-draws / re-cuts (Dart parity, Worker reads no key); Lucky Game 5% owner share goes to `creator_user_id`, not the room owner) |
 | 2.8 Family | — | ❌ NOT BUILT — later PR |
 | 2.9 CP / misc / support | — | ❌ NOT BUILT — later PR |
 
@@ -139,8 +139,25 @@ Unit tests only (no network, no MockWebServer):
   (ringtones) + muted call users / push device + preferences decode +
   request body encoding.
 
-**Count: 233 unit tests** (147 after PR #26 + 14 foundation in PR #27 +
-9 users in PR #28 + 14 rooms-core in PR #29 + 14 gifts in PR #30 + 16 wallet in PR #31 + 19 messages in PR #32). Full suite green on GitHub CI on every PR + every
+- `ModelsGamesTest` (20, PR #34): Fruit Party round (settled round +
+  timers + config) / my-bets (numeric-string amounts) / history
+  (weighted + lucky-11 gold with 4 bonus fruits) / bet (full state +
+  `betting_locked` with nested state) / Greedy Girl round (30 s
+  betting) / my-bets / history (food only — no lucky fields) / bet
+  (compact success + duplicate + `insufficient_coins` with full
+  nested state) / Ludo state (tokens, players, 0/1 mic, movable) /
+  Ludo errors (`not_your_turn` nested state, 2P spectator, leave
+  ok-only, owner-only reset, table full) / Lucky Game (joining +
+  finished winner + pot, draw number, all error codes incl.
+  `lucky_game_draw_closed` with resolved game) / Lucky Number single
+  draw (event + events list) / Lucky Pouch (open pouch `claimed`
+  0/1, create + duplicate, claim + re-claim duplicate) / game rooms
+  (list + detail + members, join + already-joined, tap, messages +
+  send + `content_blocked`) / `games_disabled` 403 on every game
+  route / empty-object defaults + request body encoding.
+
+**Count: 253 unit tests** (147 after PR #26 + 14 foundation in PR #27 +
+9 users in PR #28 + 14 rooms-core in PR #29 + 14 gifts in PR #30 + 16 wallet in PR #31 + 19 messages in PR #32 + 20 games in PR #34). Full suite green on GitHub CI on every PR + every
 main run.
 
 ## §5 — Direct-connect design (so connect works in one go)
@@ -173,7 +190,8 @@ keys, session hook — all in place now.
 | #30 | `phase9-gifts` | Gifts / store / cosmetics / VIP (§2.4): `ModelsGifts.kt` (all shapes verified against Worker handlers + Dart call sites; `createCustomGift` documented — Worker always returns 403 `owner_panel_required`; `purchaseCosmetic` sends no idempotency key, Dart parity) + 19 methods in interface/service/impl + `ModelsGiftsTest` (14 tests) | _ | _ |
 | #31 | `phase9-wallet` | Wallet / coins / diamonds / rewards (§2.5): `ModelsWallet.kt` (all shapes verified against Worker handlers + Dart call sites; `verifyPlayPurchase` sends camelCase `productId`/`purchaseToken` — the one Dart-parity quirk; diamond convert needs a multiple of 5 at 0.6; weekly sign-in rewards are the 2026-12-06 values 1m/700k/1m/1.2m/1m/1.4m/2m, not the older 70k/90k values in AUDIT §2.5; a same-day weekly re-claim returns ok + `duplicate: true`, never the `already_claimed_today` error the Dart client maps; welcome pack has no endpoint — derived from VIP status `grant_source`) + 17 methods in interface/service/impl + `ModelsWalletTest` (16 tests) | _ | _ |
 | #32 | `phase9-messages` | Messages / DM / calls (§2.6): `ModelsMessages.kt` (all shapes verified against Worker handlers + Dart call sites; red-envelope send is a money call with NO idempotency key — Dart parity, the Worker reads none on this route, so a retry creates a second envelope and cuts coins again; claim is safe via `duplicate: true`; direct calls bill 400,000 coins/minute from the caller, first minute at accept, `required_coins: 400000` on `insufficient_coins`; thread is 20 rows for non-VIP, up to 2000 inside the VIP retention window; conversation delete is delete-for-me only and persistent) + 25 methods in interface/service/impl + `ModelsMessagesTest` (19 tests) | _ | _ |
-| #33 | `phase9-ci-heap` | CI heap fix (no app code): `gradle.properties` Gradle daemon heap 1024m → 3072m, Kotlin daemon heap 768m → 2048m. Main CI run 47965971812 (PR #32 merge) failed 4× on `compileDebugKotlin` `OutOfMemoryError: Java heap space` (34-min GC-thrash builds) — reruns do not fix a heap limit; this is the root-cause fix. PR CI proves it (its build runs with the new heap). | _ | _ |
+| #33 | `phase9-ci-heap` | CI heap fix (no app code): `gradle.properties` Gradle daemon heap 1024m → 3072m, Kotlin daemon heap 768m → 2048m. Main CI run 47965971812 (PR #32 merge) failed 4× on `compileDebugKotlin` `OutOfMemoryError: Java heap space` (34-min GC-thrash builds) — reruns do not fix a heap limit; this is the root-cause fix. PR CI run 47974262853 SUCCESS (build ~6 min) → merged (`d905e85c`); main CI run 47975069584 SUCCESS — Build debug APK ✅, unit tests ✅, Upload debug APK ✅. APK-PEHLE satisfied again. | _ | _ |
+| #34 | `phase9-games` | Games (§2.7): `ModelsGames.kt` (all shapes verified against Worker handlers + Dart call sites; Girls Party has no endpoints — it IS fruit-party; rocket launch has no endpoint — reward already in §2.3; bet/pouch `request_id` is the Worker dedup key, default fresh `ApiClient.newIdempotencyKey`; single Lucky Number draw + Lucky Game start have no idempotency — retry re-draws/re-cuts, Dart parity; Lucky Game 5% owner share goes to `creator_user_id`; Greedy bet sends `compact_response: true`, success is compact, errors carry full state; Ludo GET also joins the table, first joiner sets the mode) + 32 methods in interface/service/impl + `ModelsGamesTest` (20 tests) | _ | _ |
 
 ## §7 — Blockers / honest limits
 

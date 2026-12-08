@@ -697,6 +697,166 @@ interface BackendApi {
 
     /** `POST /api/push/preferences` — message push on/off (default true when never set). */
     suspend fun setMessagePushEnabled(userId: String, enabled: Boolean): PushPreferencesResponse?
+
+    // -- Games (Phase 9, group §2.7) ------------------------------------------
+
+    /** `GET /api/games/fruit-party/round` — live round + timer + config (3 s poll). */
+    suspend fun fruitPartyRound(): FruitPartyRoundResponse?
+
+    /** `GET /api/games/fruit-party/my-bets` — own bets this round + today's winnings. */
+    suspend fun fruitPartyMyBets(): FruitPartyMyBetsResponse?
+
+    /** `GET /api/games/fruit-party/history` — last 7 settled results. */
+    suspend fun fruitPartyHistory(): FruitPartyHistoryResponse?
+
+    /**
+     * `POST /api/games/fruit-party/bet` — place a bet. Money call:
+     * a fresh `requestId` is generated per attempt by default (the
+     * Worker's dedup key — see [FruitPartyBetRequest]); a retry of
+     * the same attempt must pass the SAME key so the server returns
+     * the accepted bet instead of placing a second one. `amount`
+     * must be one of the config bet amounts.
+     */
+    suspend fun fruitPartyBet(
+        userId: String,
+        fruitKey: String,
+        amount: Long,
+        requestId: String = ApiClient.newIdempotencyKey(),
+    ): FruitPartyBetResponse?
+
+    /** `GET /api/games/greedy-girl/round` — live round + timer + config (3 s poll). */
+    suspend fun greedyGirlRound(): GreedyGirlRoundResponse?
+
+    /** `GET /api/games/greedy-girl/my-bets` — own bets this round + today's winnings. */
+    suspend fun greedyGirlMyBets(): GreedyGirlMyBetsResponse?
+
+    /** `GET /api/games/greedy-girl/history` — last 7 settled results. */
+    suspend fun greedyGirlHistory(): GreedyGirlHistoryResponse?
+
+    /**
+     * `POST /api/games/greedy-girl/bet` — place a bet (Dart sends
+     * `compact_response: true`, so success is the compact shape).
+     * Money call: same `requestId` dedup rule as [fruitPartyBet].
+     */
+    suspend fun greedyGirlBet(
+        userId: String,
+        foodKey: String,
+        amount: Long,
+        requestId: String = ApiClient.newIdempotencyKey(),
+    ): GreedyGirlBetResponse?
+
+    /**
+     * `GET /api/rooms/:id/ludo` — Ludo state; also JOINS the table.
+     * The first joiner sets the mode (`playerCount` 2/4,
+     * `colorPair` red-yellow/blue-green); later joiners' params are
+     * ignored. 5 s poll.
+     */
+    suspend fun ludoState(roomId: String, playerCount: Int? = null, colorPair: String? = null): LudoStateResponse?
+
+    /** `POST /api/rooms/:id/ludo/roll` — roll the die (own turn only). */
+    suspend fun ludoRoll(roomId: String): LudoStateResponse?
+
+    /** `POST /api/rooms/:id/ludo/move` — move a token (0–3). */
+    suspend fun ludoMove(roomId: String, tokenIndex: Int): LudoStateResponse?
+
+    /** `POST /api/rooms/:id/ludo/leave` — leave the table (returns ok only). */
+    suspend fun ludoLeave(roomId: String): LudoStateResponse?
+
+    /** `POST /api/rooms/:id/ludo/reset` — reset the table (room owner only, keeps the mode). */
+    suspend fun ludoReset(roomId: String): LudoStateResponse?
+
+    /**
+     * `POST /api/rooms/:id/lucky-game` — create a Lucky Number
+     * multiplayer game (owner/admin only). `price` Free/10,000/
+     * 200,000/300,000/500,000; `range` 1-9/10-99/100-999.
+     */
+    suspend fun createLuckyGame(roomId: String, price: Long, range: String): LuckyGameResponse?
+
+    /** `GET /api/rooms/:id/lucky-game` — current active game + players, or null. */
+    suspend fun getLuckyGame(roomId: String): LuckyGameResponse?
+
+    /** `POST .../lucky-game/:gameId/join` — tap a seat (0–9) to join. */
+    suspend fun joinLuckyGame(roomId: String, gameId: String, seatIndex: Int): LuckyGameResponse?
+
+    /** `POST .../lucky-game/:gameId/cancel` — creator cancels (joining only). */
+    suspend fun cancelLuckyGame(roomId: String, gameId: String): LuckyGameResponse?
+
+    /**
+     * `POST .../lucky-game/:gameId/start` — creator starts: wallet
+     * re-check drops anyone who spent the fee, then coins are cut.
+     * Needs 2+ kept players. No idempotency (Dart parity).
+     */
+    suspend fun startLuckyGame(roomId: String, gameId: String): LuckyGameResponse?
+
+    /** `POST .../lucky-game/:gameId/draw` — draw your number (120 s window; highest wins). */
+    suspend fun drawLuckyGame(roomId: String, gameId: String): LuckyGameResponse?
+
+    /**
+     * `POST /api/rooms/:id/lucky-number` — single Lucky Number draw.
+     * Price is cut before the draw. No idempotency: a retry draws a
+     * second number and cuts again (Dart parity — the Worker reads
+     * no key on this route).
+     */
+    suspend fun drawRoomLuckyNumber(roomId: String, price: Long = 0L, range: String = "10-99"): LuckyNumberDrawResponse?
+
+    /**
+     * `GET /api/rooms/:id/lucky-number` — last 50 draw events. NOTE:
+     * Dart never calls this GET (the draw POST returns the same
+     * list); ported for group completeness.
+     */
+    suspend fun luckyNumberEvents(roomId: String): LuckyNumberEventsResponse?
+
+    /** `GET /api/rooms/:id/lucky-pouch` — the open pouch, or null. */
+    suspend fun roomLuckyPouch(roomId: String): LuckyPouchResponse?
+
+    /**
+     * `POST /api/rooms/:id/lucky-pouch` — create a pouch (coins cut
+     * at create). Money call: a fresh `requestId` is generated per
+     * attempt by default (the Worker's dedup key); a retry must pass
+     * the SAME key. `totalCoins`/`slots` must be an allowed pair.
+     */
+    suspend fun createRoomLuckyPouch(
+        roomId: String,
+        userId: String,
+        totalCoins: Long,
+        slots: Int,
+        requestId: String = ApiClient.newIdempotencyKey(),
+    ): CreateLuckyPouchResponse?
+
+    /**
+     * `POST /api/rooms/:id/lucky-pouch/claim` — claim a random share.
+     * Safe to retry: a re-claim returns the same amount with
+     * `duplicate: true`.
+     */
+    suspend fun claimRoomLuckyPouch(roomId: String, userId: String): ClaimLuckyPouchResponse?
+
+    /** `GET /api/game-rooms?user_id=` — standalone game rooms (max 100). */
+    suspend fun gameRooms(userId: String): GameRoomsResponse?
+
+    /** `POST /api/game-rooms` — create a game room (creator takes seat 0). */
+    suspend fun createGameRoom(userId: String, name: String): CreateGameRoomResponse?
+
+    /** `GET /api/game-rooms/:id?user_id=` — one game room + members. */
+    suspend fun gameRoom(roomId: String, userId: String): GameRoomResponse?
+
+    /** `POST /api/game-rooms/:id/join` — join (max 15 members). */
+    suspend fun joinGameRoom(roomId: String, userId: String): JoinGameRoomResponse?
+
+    /** `POST /api/game-rooms/:id/tap` — +1 shared score (members only). */
+    suspend fun tapGameRoom(roomId: String, userId: String): TapGameRoomResponse?
+
+    /** `POST /api/game-rooms/:id/leave` — leave (also drops the Ludo seat). */
+    suspend fun leaveGameRoom(roomId: String, userId: String): OkResponse?
+
+    /** `GET /api/game-rooms/:id/messages?user_id=` — game-room chat (latest 100, oldest first). */
+    suspend fun gameRoomMessages(roomId: String, userId: String): GameRoomMessagesResponse?
+
+    /**
+     * `POST /api/game-rooms/:id/messages` — send a game-room
+     * message. Returns the error body too: `content_blocked` (+
+     * `category`). Null = no response reached the app.
+     */
+    suspend fun sendGameRoomMessage(roomId: String, userId: String, text: String): SendGameRoomMessageResponse?
 }
 
 /**
@@ -1193,6 +1353,127 @@ internal interface BackendService {
 
     @POST("/api/push/preferences")
     suspend fun setMessagePushEnabled(@Body body: PushPreferencesRequest): Response<PushPreferencesResponse>
+
+    // -- Games (Phase 9, group §2.7) ------------------------------------------
+
+    @GET("/api/games/fruit-party/round")
+    suspend fun fruitPartyRound(): Response<FruitPartyRoundResponse>
+
+    @GET("/api/games/fruit-party/my-bets")
+    suspend fun fruitPartyMyBets(): Response<FruitPartyMyBetsResponse>
+
+    @GET("/api/games/fruit-party/history")
+    suspend fun fruitPartyHistory(): Response<FruitPartyHistoryResponse>
+
+    @POST("/api/games/fruit-party/bet")
+    suspend fun fruitPartyBet(@Body body: FruitPartyBetRequest): Response<FruitPartyBetResponse>
+
+    @GET("/api/games/greedy-girl/round")
+    suspend fun greedyGirlRound(): Response<GreedyGirlRoundResponse>
+
+    @GET("/api/games/greedy-girl/my-bets")
+    suspend fun greedyGirlMyBets(): Response<GreedyGirlMyBetsResponse>
+
+    @GET("/api/games/greedy-girl/history")
+    suspend fun greedyGirlHistory(): Response<GreedyGirlHistoryResponse>
+
+    @POST("/api/games/greedy-girl/bet")
+    suspend fun greedyGirlBet(@Body body: GreedyGirlBetRequest): Response<GreedyGirlBetResponse>
+
+    @GET("/api/rooms/{id}/ludo")
+    suspend fun ludoState(
+        @Path("id") roomId: String,
+        @Query("player_count") playerCount: Int?,
+        @Query("color_pair") colorPair: String?,
+    ): Response<LudoStateResponse>
+
+    @POST("/api/rooms/{id}/ludo/roll")
+    suspend fun ludoRoll(@Path("id") roomId: String): Response<LudoStateResponse>
+
+    @POST("/api/rooms/{id}/ludo/move")
+    suspend fun ludoMove(@Path("id") roomId: String, @Body body: LudoMoveRequest): Response<LudoStateResponse>
+
+    @POST("/api/rooms/{id}/ludo/leave")
+    suspend fun ludoLeave(@Path("id") roomId: String): Response<LudoStateResponse>
+
+    @POST("/api/rooms/{id}/ludo/reset")
+    suspend fun ludoReset(@Path("id") roomId: String): Response<LudoStateResponse>
+
+    @POST("/api/rooms/{id}/lucky-game")
+    suspend fun createLuckyGame(@Path("id") roomId: String, @Body body: CreateLuckyGameRequest): Response<LuckyGameResponse>
+
+    @GET("/api/rooms/{id}/lucky-game")
+    suspend fun getLuckyGame(@Path("id") roomId: String): Response<LuckyGameResponse>
+
+    @POST("/api/rooms/{id}/lucky-game/{gameId}/join")
+    suspend fun joinLuckyGame(
+        @Path("id") roomId: String,
+        @Path("gameId") gameId: String,
+        @Body body: JoinLuckyGameRequest,
+    ): Response<LuckyGameResponse>
+
+    @POST("/api/rooms/{id}/lucky-game/{gameId}/cancel")
+    suspend fun cancelLuckyGame(
+        @Path("id") roomId: String,
+        @Path("gameId") gameId: String,
+    ): Response<LuckyGameResponse>
+
+    @POST("/api/rooms/{id}/lucky-game/{gameId}/start")
+    suspend fun startLuckyGame(
+        @Path("id") roomId: String,
+        @Path("gameId") gameId: String,
+    ): Response<LuckyGameResponse>
+
+    @POST("/api/rooms/{id}/lucky-game/{gameId}/draw")
+    suspend fun drawLuckyGame(
+        @Path("id") roomId: String,
+        @Path("gameId") gameId: String,
+    ): Response<LuckyGameResponse>
+
+    @POST("/api/rooms/{id}/lucky-number")
+    suspend fun drawRoomLuckyNumber(@Path("id") roomId: String, @Body body: DrawLuckyNumberRequest): Response<LuckyNumberDrawResponse>
+
+    @GET("/api/rooms/{id}/lucky-number")
+    suspend fun luckyNumberEvents(@Path("id") roomId: String): Response<LuckyNumberEventsResponse>
+
+    @GET("/api/rooms/{id}/lucky-pouch")
+    suspend fun roomLuckyPouch(@Path("id") roomId: String): Response<LuckyPouchResponse>
+
+    @POST("/api/rooms/{id}/lucky-pouch")
+    suspend fun createRoomLuckyPouch(@Path("id") roomId: String, @Body body: CreateLuckyPouchRequest): Response<CreateLuckyPouchResponse>
+
+    @POST("/api/rooms/{id}/lucky-pouch/claim")
+    suspend fun claimRoomLuckyPouch(@Path("id") roomId: String, @Body body: ClaimLuckyPouchRequest): Response<ClaimLuckyPouchResponse>
+
+    @GET("/api/game-rooms")
+    suspend fun gameRooms(@Query("user_id") userId: String): Response<GameRoomsResponse>
+
+    @POST("/api/game-rooms")
+    suspend fun createGameRoom(@Body body: CreateGameRoomRequest): Response<CreateGameRoomResponse>
+
+    @GET("/api/game-rooms/{id}")
+    suspend fun gameRoom(
+        @Path("id") roomId: String,
+        @Query("user_id") userId: String,
+    ): Response<GameRoomResponse>
+
+    @POST("/api/game-rooms/{id}/join")
+    suspend fun joinGameRoom(@Path("id") roomId: String, @Body body: GameRoomMemberRequest): Response<JoinGameRoomResponse>
+
+    @POST("/api/game-rooms/{id}/tap")
+    suspend fun tapGameRoom(@Path("id") roomId: String, @Body body: GameRoomMemberRequest): Response<TapGameRoomResponse>
+
+    @POST("/api/game-rooms/{id}/leave")
+    suspend fun leaveGameRoom(@Path("id") roomId: String, @Body body: GameRoomMemberRequest): Response<OkResponse>
+
+    @GET("/api/game-rooms/{id}/messages")
+    suspend fun gameRoomMessages(
+        @Path("id") roomId: String,
+        @Query("user_id") userId: String,
+    ): Response<GameRoomMessagesResponse>
+
+    @POST("/api/game-rooms/{id}/messages")
+    suspend fun sendGameRoomMessage(@Path("id") roomId: String, @Body body: SendGameRoomMessageRequest): Response<SendGameRoomMessageResponse>
 }
 
 /**
@@ -1766,6 +2047,123 @@ internal class BackendApiImpl(
 
     override suspend fun setMessagePushEnabled(userId: String, enabled: Boolean): PushPreferencesResponse? =
         safeCall { service.setMessagePushEnabled(PushPreferencesRequest(userId, enabled)) }
+
+    // -- Games (Phase 9, group §2.7) ------------------------------------------
+
+    override suspend fun fruitPartyRound(): FruitPartyRoundResponse? =
+        safeCall { service.fruitPartyRound() }
+
+    override suspend fun fruitPartyMyBets(): FruitPartyMyBetsResponse? =
+        safeCall { service.fruitPartyMyBets() }
+
+    override suspend fun fruitPartyHistory(): FruitPartyHistoryResponse? =
+        safeCall { service.fruitPartyHistory() }
+
+    override suspend fun fruitPartyBet(
+        userId: String,
+        fruitKey: String,
+        amount: Long,
+        requestId: String,
+    ): FruitPartyBetResponse? = safeCall {
+        service.fruitPartyBet(FruitPartyBetRequest(userId, fruitKey, amount, requestId))
+    }
+
+    override suspend fun greedyGirlRound(): GreedyGirlRoundResponse? =
+        safeCall { service.greedyGirlRound() }
+
+    override suspend fun greedyGirlMyBets(): GreedyGirlMyBetsResponse? =
+        safeCall { service.greedyGirlMyBets() }
+
+    override suspend fun greedyGirlHistory(): GreedyGirlHistoryResponse? =
+        safeCall { service.greedyGirlHistory() }
+
+    override suspend fun greedyGirlBet(
+        userId: String,
+        foodKey: String,
+        amount: Long,
+        requestId: String,
+    ): GreedyGirlBetResponse? = safeCall {
+        service.greedyGirlBet(GreedyGirlBetRequest(userId, foodKey, amount, requestId))
+    }
+
+    override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? =
+        safeCall { service.ludoState(roomId, playerCount, colorPair) }
+
+    override suspend fun ludoRoll(roomId: String): LudoStateResponse? =
+        safeCall { service.ludoRoll(roomId) }
+
+    override suspend fun ludoMove(roomId: String, tokenIndex: Int): LudoStateResponse? =
+        safeCall { service.ludoMove(roomId, LudoMoveRequest(tokenIndex)) }
+
+    override suspend fun ludoLeave(roomId: String): LudoStateResponse? =
+        safeCall { service.ludoLeave(roomId) }
+
+    override suspend fun ludoReset(roomId: String): LudoStateResponse? =
+        safeCall { service.ludoReset(roomId) }
+
+    override suspend fun createLuckyGame(roomId: String, price: Long, range: String): LuckyGameResponse? =
+        safeCall { service.createLuckyGame(roomId, CreateLuckyGameRequest(price, range)) }
+
+    override suspend fun getLuckyGame(roomId: String): LuckyGameResponse? =
+        safeCall { service.getLuckyGame(roomId) }
+
+    override suspend fun joinLuckyGame(roomId: String, gameId: String, seatIndex: Int): LuckyGameResponse? =
+        safeCall { service.joinLuckyGame(roomId, gameId, JoinLuckyGameRequest(seatIndex)) }
+
+    override suspend fun cancelLuckyGame(roomId: String, gameId: String): LuckyGameResponse? =
+        safeCall { service.cancelLuckyGame(roomId, gameId) }
+
+    override suspend fun startLuckyGame(roomId: String, gameId: String): LuckyGameResponse? =
+        safeCall { service.startLuckyGame(roomId, gameId) }
+
+    override suspend fun drawLuckyGame(roomId: String, gameId: String): LuckyGameResponse? =
+        safeCall { service.drawLuckyGame(roomId, gameId) }
+
+    override suspend fun drawRoomLuckyNumber(roomId: String, price: Long, range: String): LuckyNumberDrawResponse? =
+        safeCall { service.drawRoomLuckyNumber(roomId, DrawLuckyNumberRequest(price, range)) }
+
+    override suspend fun luckyNumberEvents(roomId: String): LuckyNumberEventsResponse? =
+        safeCall { service.luckyNumberEvents(roomId) }
+
+    override suspend fun roomLuckyPouch(roomId: String): LuckyPouchResponse? =
+        safeCall { service.roomLuckyPouch(roomId) }
+
+    override suspend fun createRoomLuckyPouch(
+        roomId: String,
+        userId: String,
+        totalCoins: Long,
+        slots: Int,
+        requestId: String,
+    ): CreateLuckyPouchResponse? = safeCall {
+        service.createRoomLuckyPouch(roomId, CreateLuckyPouchRequest(userId, totalCoins, slots, requestId))
+    }
+
+    override suspend fun claimRoomLuckyPouch(roomId: String, userId: String): ClaimLuckyPouchResponse? =
+        safeCall { service.claimRoomLuckyPouch(roomId, ClaimLuckyPouchRequest(userId)) }
+
+    override suspend fun gameRooms(userId: String): GameRoomsResponse? =
+        safeCall { service.gameRooms(userId) }
+
+    override suspend fun createGameRoom(userId: String, name: String): CreateGameRoomResponse? =
+        safeCall { service.createGameRoom(CreateGameRoomRequest(userId, name)) }
+
+    override suspend fun gameRoom(roomId: String, userId: String): GameRoomResponse? =
+        safeCall { service.gameRoom(roomId, userId) }
+
+    override suspend fun joinGameRoom(roomId: String, userId: String): JoinGameRoomResponse? =
+        safeCall { service.joinGameRoom(roomId, GameRoomMemberRequest(userId)) }
+
+    override suspend fun tapGameRoom(roomId: String, userId: String): TapGameRoomResponse? =
+        safeCall { service.tapGameRoom(roomId, GameRoomMemberRequest(userId)) }
+
+    override suspend fun leaveGameRoom(roomId: String, userId: String): OkResponse? =
+        safeCall { service.leaveGameRoom(roomId, GameRoomMemberRequest(userId)) }
+
+    override suspend fun gameRoomMessages(roomId: String, userId: String): GameRoomMessagesResponse? =
+        safeCall { service.gameRoomMessages(roomId, userId) }
+
+    override suspend fun sendGameRoomMessage(roomId: String, userId: String, text: String): SendGameRoomMessageResponse? =
+        safeCall { service.sendGameRoomMessage(roomId, SendGameRoomMessageRequest(userId, text)) }
 }
 
 /**
