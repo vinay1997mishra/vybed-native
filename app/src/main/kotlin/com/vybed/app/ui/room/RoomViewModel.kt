@@ -483,9 +483,10 @@ class RoomViewModel(
         // client is attached. Disconnected (null) this is a no-op —
         // refreshRoom() returns immediately, local state untouched.
         refreshRoom()
-        // Welcome-owner row (Flutter `_applyWelcomeOwner`): the room
-        // opens with the owner's welcome row, exactly once.
-        applyWelcomeOwnerRow()
+        // Welcome-owner row is applied in the _uiState initializer
+        // (RoomUiState.withWelcomeOwnerApplied): it must NOT run here —
+        // _uiState is declared below this init block, so calling it
+        // here touched a null flow and crashed every room entry (NPE).
     }
 
     /** True when a server client is attached (connect-time only). */
@@ -881,7 +882,11 @@ class RoomViewModel(
                 ),
             ),
             reported = false,
-        ),
+            // Welcome-owner row (Flutter `_applyWelcomeOwner`): the
+            // room opens with the owner's welcome row, exactly once.
+            // Applied here in the initializer — _uiState exists now,
+            // unlike in init {} above (NPE fix, 2026-12-08).
+        ).withWelcomeOwnerApplied(room.ownerName, room.ownerUserId),
     )
     val uiState: StateFlow<RoomUiState> = _uiState.asStateFlow()
 
