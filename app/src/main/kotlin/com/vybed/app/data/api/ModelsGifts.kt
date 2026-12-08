@@ -66,6 +66,12 @@ object FlexibleDoubleSerializer : KSerializer<Double> {
  * (owner override + VIP discount — VIP8-13 10%, VIP14-17 20%, VIP18
  * 30% off), so `coin_cost` here is the listed price and the debited
  * amount is `gift_total_cost` in the response.
+ *
+ * `count` is REQUIRED here (no `= 1` default): `VybeDJson` leaves
+ * `encodeDefaults` at its `false` default, so a default-valued field
+ * would be dropped from the body — but Dart always sends `count`
+ * (default 1). The interface keeps the `count = 1` default and passes
+ * it explicitly, exactly like the other request models.
  */
 @Serializable
 data class SendGiftRequest(
@@ -80,7 +86,7 @@ data class SendGiftRequest(
     @SerialName("coin_cost")
     val coinCost: Long,
     @SerialName("count")
-    val count: Int = 1,
+    val count: Int,
     @SerialName("idempotency_key")
     val idempotencyKey: String,
 )
