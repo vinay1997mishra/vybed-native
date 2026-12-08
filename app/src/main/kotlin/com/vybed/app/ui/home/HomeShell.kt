@@ -245,6 +245,7 @@ fun HomeShell(appState: AppState) {
                             if (it.ownerUserId == oldId || it.id == oldId) it.withOwnerId(newId) else it
                         }
                     },
+                    onRoomDeleted = { partyViewModel.removeRoom(it) },
                 )
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {

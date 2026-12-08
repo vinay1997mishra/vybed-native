@@ -47,22 +47,73 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * SENT-gift sizes — 2.0x the old sizes, FINAL (2026-12-08).
- * Small gift: 120dp -> 240dp, emoji 64 -> 128. Big gift: 180dp ->
- * 360dp, emoji 96 -> 192. Applies ONLY to gifts being sent (this
- * overlay: SVGA / video / emoji-circle alike). The gift BOX tiles
- * in [GiftPanel] are NOT touched and stay exactly as they are.
+ * SENT-gift display scale — EXACT factors, FINAL (Mr. Wrong,
+ * 2026-12-08 ~14:53 IST, consolidated check item 9).
+ *
+ * A sent gift is bigger than its gift-box tile, and a BIG gift is
+ * exactly 2.0x a small gift — on BOTH render paths:
+ * - SVGA: big 1.488 / small 0.744 (1.488 / 0.744 = 2.0)
+ * - static (emoji circle / video): big 1.24 / small 0.62 (1.24 / 0.62 = 2.0)
+ * (SVGA is 1.2x the static size within each class: 1.488 = 1.24 x 1.2,
+ * 0.744 = 0.62 x 1.2.)
+ *
+ * ONE place: every factor lives in the four constants below, and
+ * [giftDisplayScale] is the single rule that picks one — the overlay
+ * animations, the sizes and the tests all read it, never a hardcoded
+ * copy. Change a factor here and every sent gift follows.
+ *
+ * Scale AND size are consistent (ratio 2.0x): there is a SINGLE base
+ * box ([SENT_GIFT_BASE_SIZE] = 240.dp) and a SINGLE base emoji size
+ * for big and small alike — the factor alone differentiates them, so
+ * the displayed size is base x factor and the big/small displayed
+ * ratio is exactly the factor ratio (2.0x). The old split sizes
+ * (small 240dp / big 360dp, ratio 1.5x) are superseded: with a
+ * separate 1.5x size ratio the effective ratio would have been
+ * 1.5 x 2.0 = 3.0x, not the ordered 2.0x. Effective sizes now:
+ * small static 148.8dp, small SVGA 178.56dp, big static 297.6dp,
+ * big SVGA 357.12dp (big SVGA stays ~the old 360dp).
+ *
+ * Applies ONLY to gifts being sent (this overlay: SVGA / video /
+ * emoji-circle alike). The gift BOX tiles in [GiftPanel] are NOT
+ * touched and stay exactly as they are.
  */
-internal val SENT_GIFT_SMALL_SIZE = 240.dp
-internal const val SENT_GIFT_SMALL_EMOJI = 128
-internal val SENT_GIFT_BIG_SIZE = 360.dp
-internal const val SENT_GIFT_BIG_EMOJI = 192
+internal const val GIFT_SCALE_BIG_SVGA: Float = 1.488f
+internal const val GIFT_SCALE_BIG_STATIC: Float = 1.24f
+internal const val GIFT_SCALE_SMALL_SVGA: Float = 0.744f
+internal const val GIFT_SCALE_SMALL_STATIC: Float = 0.62f
+
+/** Single base box for the sent-gift visual (big and small alike). */
+internal val SENT_GIFT_BASE_SIZE = 240.dp
+
+/** Single base emoji size inside the static circle (scaled by the factor). */
+internal const val SENT_GIFT_BASE_EMOJI = 128
+
+/**
+ * Pure rule: the exact display scale for a sent gift.
+ * Big = price strictly OVER [BIG_GIFT_COIN_THRESHOLD] (200,000);
+ * SVGA = [shouldPlaySvga] (SVGA file AND unit price >= 20,000).
+ * Anything that is not SVGA — emoji circle or video — is "static".
+ */
+internal fun giftDisplayScale(coinCost: Long, svgaKey: String): Float {
+    val isBig = isBigGift(coinCost)
+    val isSvga = shouldPlaySvga(svgaKey, coinCost)
+    return when {
+        isBig && isSvga -> GIFT_SCALE_BIG_SVGA
+        isBig -> GIFT_SCALE_BIG_STATIC
+        isSvga -> GIFT_SCALE_SMALL_SVGA
+        else -> GIFT_SCALE_SMALL_STATIC
+    }
+}
+
+/** Effective displayed size of a sent gift: base box x exact factor. */
+internal fun sentGiftDisplaySize(coinCost: Long, svgaKey: String): androidx.compose.ui.unit.Dp =
+    SENT_GIFT_BASE_SIZE * giftDisplayScale(coinCost, svgaKey)
 
 /**
  * BIG-gift threshold — FINAL (Mr. Wrong, 2026-12-08 ~13:21 IST:
  * "200k se upar wala"): a gift whose price is OVER 200,000 coins is a
- * BIG gift and gets the big display (360dp + full-screen gold glow,
- * ~2s). 200,000 or less is a normal gift: mid-screen pause, then it
+ * BIG gift and gets the big display (240dp base x 1.488 = 357.12dp
+ * SVGA / x 1.24 = 297.6dp static, full-screen gold glow, ~2s). 200,000 or less is a normal gift: mid-screen pause, then it
  * flies up-right toward the receiver DP and fades. Category-agnostic —
  * Normal, Lucky, CP, any gift: ONLY the price decides, never the
  * category. Single source of truth — change the threshold here only.
@@ -246,7 +297,13 @@ private fun SmallGiftEffect(
     combo: Int,
     onDone: () -> Unit,
 ) {
-    val scale = remember(effect.id) { Animatable(0.6f) }
+    // Exact display factor for this gift (item 9): the pop-in
+    // Animatable below animates IN factor units — it rests at
+    // [displayScale], so the gift on screen is base x factor. The
+    // 0.6 / 1.15 / 0.5 literals are only the pop-in SHAPE (relative
+    // overshoot, then fly-away shrink), never absolute sizes.
+    val displayScale = giftDisplayScale(effect.gift.coinCost, effect.gift.svgaKey)
+    val scale = remember(effect.id) { Animatable(0.6f * displayScale) }
     val alpha = remember(effect.id) { Animatable(1f) }
     // Two float animatables instead of Animatable<Offset>: avoids the
     // Offset.VectorConverter import (unresolved in this Compose version).
@@ -255,13 +312,13 @@ private fun SmallGiftEffect(
 
     LaunchedEffect(effect.id) {
         // Pop in with a gold glow, hold ~600ms, then fly up-right + fade.
-        scale.animateTo(1.15f, tween(durationMillis = 250))
-        scale.animateTo(1f, tween(durationMillis = 100))
+        scale.animateTo(1.15f * displayScale, tween(durationMillis = 250))
+        scale.animateTo(displayScale, tween(durationMillis = 100))
         delay(250)
         launch { offsetX.animateTo(140f, tween(durationMillis = 300)) }
         launch { offsetY.animateTo(-340f, tween(durationMillis = 300)) }
         launch { alpha.animateTo(0f, tween(durationMillis = 300)) }
-        launch { scale.animateTo(0.5f, tween(durationMillis = 300)) }
+        launch { scale.animateTo(0.5f * displayScale, tween(durationMillis = 300)) }
         delay(300)
         onDone()
     }
@@ -281,7 +338,7 @@ private fun SmallGiftEffect(
         ) {
             BigSentCount(combo = combo, fontSize = 72.sp)
             Spacer(modifier = Modifier.height(4.dp))
-            GiftVisual(effect = effect, size = SENT_GIFT_SMALL_SIZE, emojiSize = SENT_GIFT_SMALL_EMOJI)
+            GiftVisual(effect = effect, size = SENT_GIFT_BASE_SIZE, emojiSize = SENT_GIFT_BASE_EMOJI)
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = effect.gift.name,
@@ -326,11 +383,16 @@ private fun BigGiftEffect(
     combo: Int,
     onDone: () -> Unit,
 ) {
-    val scale = remember(effect.id) { Animatable(0.7f) }
+    // Exact display factor for this gift (item 9): the spring below
+    // rests at [displayScale], so the gift on screen is base x factor.
+    // The 0.7 literal is only the spring's start (relative), never an
+    // absolute size.
+    val displayScale = giftDisplayScale(effect.gift.coinCost, effect.gift.svgaKey)
+    val scale = remember(effect.id) { Animatable(0.7f * displayScale) }
     val glow = remember(effect.id) { Animatable(0f) }
 
     LaunchedEffect(effect.id) {
-        launch { scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
+        launch { scale.animateTo(displayScale, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
         launch { glow.animateTo(1f, tween(durationMillis = 400)) }
         delay(2000)
         onDone()
@@ -358,7 +420,7 @@ private fun BigGiftEffect(
         ) {
             BigSentCount(combo = combo, fontSize = 84.sp)
             Spacer(modifier = Modifier.height(8.dp))
-            GiftVisual(effect = effect, size = SENT_GIFT_BIG_SIZE, emojiSize = SENT_GIFT_BIG_EMOJI)
+            GiftVisual(effect = effect, size = SENT_GIFT_BASE_SIZE, emojiSize = SENT_GIFT_BASE_EMOJI)
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = effect.gift.name,

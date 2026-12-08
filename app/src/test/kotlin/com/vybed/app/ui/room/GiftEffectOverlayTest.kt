@@ -1,5 +1,6 @@
 package com.vybed.app.ui.room
 
+import androidx.compose.ui.unit.dp
 import com.vybed.app.ui.gifts.GiftItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,5 +83,103 @@ class GiftEffectOverlayTest {
         assertFalse(isBigGift(gift("cp", 200_000L).coinCost))
         assertTrue(isBigGift(gift("luxury", 1_000_000L).coinCost))
         assertFalse(isBigGift(gift("gift_box", 50_000L).coinCost))
+    }
+
+    // ---- Exact display scale factors (item 9, 2026-12-08 ~14:53 IST) ----
+    //
+    // FINAL: big gift SVGA x1.488 / static x1.24, small gift SVGA
+    // x0.744 / static x0.62 — big/small = 2.0x on both paths. One
+    // place: the four GIFT_SCALE_* constants + [giftDisplayScale].
+
+    private val svgaKey = "gifts/svga/rose.svga"
+
+    @Test
+    fun scaleFactors_areExact() {
+        assertEquals(1.488f, GIFT_SCALE_BIG_SVGA, 0.0001f)
+        assertEquals(1.24f, GIFT_SCALE_BIG_STATIC, 0.0001f)
+        assertEquals(0.744f, GIFT_SCALE_SMALL_SVGA, 0.0001f)
+        assertEquals(0.62f, GIFT_SCALE_SMALL_STATIC, 0.0001f)
+    }
+
+    @Test
+    fun scale_bigGift_svga1488_static124() {
+        assertEquals(1.488f, giftDisplayScale(250_000L, svgaKey), 0.0001f)
+        assertEquals(1.488f, giftDisplayScale(200_001L, svgaKey), 0.0001f)
+        assertEquals(1.24f, giftDisplayScale(250_000L, ""), 0.0001f)
+        assertEquals(1.24f, giftDisplayScale(200_001L, ""), 0.0001f)
+    }
+
+    @Test
+    fun scale_smallGift_svga0744_static062() {
+        assertEquals(0.744f, giftDisplayScale(100_000L, svgaKey), 0.0001f)
+        assertEquals(0.744f, giftDisplayScale(200_000L, svgaKey), 0.0001f)
+        assertEquals(0.62f, giftDisplayScale(100_000L, ""), 0.0001f)
+        assertEquals(0.62f, giftDisplayScale(200_000L, ""), 0.0001f)
+    }
+
+    @Test
+    fun scale_boundary_200000Small_200001Big_bothPaths() {
+        // The boundary comes from the ONE threshold constant
+        // ([BIG_GIFT_COIN_THRESHOLD] = 200,000) — the scale rule
+        // never hardcodes its own 200k.
+        assertEquals(0.744f, giftDisplayScale(BIG_GIFT_COIN_THRESHOLD, svgaKey), 0.0001f)
+        assertEquals(0.62f, giftDisplayScale(BIG_GIFT_COIN_THRESHOLD, ""), 0.0001f)
+        assertEquals(1.488f, giftDisplayScale(BIG_GIFT_COIN_THRESHOLD + 1, svgaKey), 0.0001f)
+        assertEquals(1.24f, giftDisplayScale(BIG_GIFT_COIN_THRESHOLD + 1, ""), 0.0001f)
+    }
+
+    @Test
+    fun scale_belowSvgaGate_isStaticEvenWithKey() {
+        // SVGA plays only at unit price >= 20,000: a cheap gift with
+        // an SVGA file still renders static (0.62), never 0.744.
+        assertEquals(0.62f, giftDisplayScale(100L, svgaKey), 0.0001f)
+        assertEquals(0.62f, giftDisplayScale(19_999L, svgaKey), 0.0001f)
+        assertEquals(0.744f, giftDisplayScale(20_000L, svgaKey), 0.0001f)
+    }
+
+    @Test
+    fun scale_ratio_bigOverSmall_isExactlyTwo_bothPaths() {
+        assertEquals(2.0f, GIFT_SCALE_BIG_SVGA / GIFT_SCALE_SMALL_SVGA, 0.001f)
+        assertEquals(2.0f, GIFT_SCALE_BIG_STATIC / GIFT_SCALE_SMALL_STATIC, 0.001f)
+        assertEquals(
+            2.0f,
+            giftDisplayScale(250_000L, svgaKey) / giftDisplayScale(100_000L, svgaKey),
+            0.001f,
+        )
+        assertEquals(
+            2.0f,
+            giftDisplayScale(250_000L, "") / giftDisplayScale(100_000L, ""),
+            0.001f,
+        )
+    }
+
+    @Test
+    fun scale_svgaIs1Point2xStatic_withinEachClass() {
+        assertEquals(1.2f, GIFT_SCALE_BIG_SVGA / GIFT_SCALE_BIG_STATIC, 0.001f)
+        assertEquals(1.2f, GIFT_SCALE_SMALL_SVGA / GIFT_SCALE_SMALL_STATIC, 0.001f)
+    }
+
+    @Test
+    fun displaySize_base240_timesFactor() {
+        // Single base box (240dp) x exact factor — big/small
+        // displayed ratio is exactly 2.0x, not 1.5x x 2.0x = 3.0x.
+        assertEquals(240.dp, SENT_GIFT_BASE_SIZE)
+        assertEquals(128, SENT_GIFT_BASE_EMOJI)
+        assertEquals(357.12f, sentGiftDisplaySize(250_000L, svgaKey).value, 0.01f)
+        assertEquals(297.6f, sentGiftDisplaySize(250_000L, "").value, 0.01f)
+        assertEquals(178.56f, sentGiftDisplaySize(100_000L, svgaKey).value, 0.01f)
+        assertEquals(148.8f, sentGiftDisplaySize(100_000L, "").value, 0.01f)
+        assertEquals(
+            2.0f,
+            sentGiftDisplaySize(250_000L, svgaKey).value /
+                sentGiftDisplaySize(100_000L, svgaKey).value,
+            0.001f,
+        )
+        assertEquals(
+            2.0f,
+            sentGiftDisplaySize(250_000L, "").value /
+                sentGiftDisplaySize(100_000L, "").value,
+            0.001f,
+        )
     }
 }

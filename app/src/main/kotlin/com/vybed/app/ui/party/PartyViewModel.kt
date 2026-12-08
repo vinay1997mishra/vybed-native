@@ -196,6 +196,27 @@ class PartyViewModel(
         _uiState.update { it.copy(rooms = rooms, myRooms = updated.toList()) }
     }
 
+    /**
+     * Removes a deleted room so a later refresh can never resurrect
+     * it (ghost-room guard, Mr. Wrong, 2026-12-08 — FINAL): deleting
+     * only added a chat line and left [createdRooms] untouched, so
+     * the next [refresh] rebuilt the list from it and the deleted
+     * room reappeared in Party + Mine, re-enterable. Called by
+     * HomeShell via RoomScreen's onRoomDeleted — only the owner can
+     * delete (RoomOwnerPanel gates it). No-op for an unknown id.
+     */
+    fun removeRoom(roomId: String) {
+        val updated = dropRoomById(createdRooms, roomId)
+        if (updated == createdRooms) return
+        createdRooms.clear()
+        createdRooms.addAll(updated)
+        val myId = appState.userId.value
+        val rooms = (updated + placeholderRooms())
+            .filter { it.id.isNotBlank() }
+            .filter { it.online > 0 || it.ownerUserId == myId }
+        _uiState.update { it.copy(rooms = rooms, myRooms = updated.toList()) }
+    }
+
     companion object {
         fun factory(appState: AppState): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

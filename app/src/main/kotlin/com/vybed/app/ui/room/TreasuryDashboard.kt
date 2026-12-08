@@ -36,6 +36,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.components.UserAvatar
+import com.vybed.app.ui.message.DmMessage
 import com.vybed.app.ui.theme.VybeDColors
 
 /**
@@ -98,6 +99,17 @@ fun TreasuryDashboard(
     myWalletBalance: Long = 0L,
     /** Fund the Treasury from the owner's wallet — amount text in, error text out (null = ok). */
     onFundTreasury: ((String) -> String?)? = null,
+    /**
+     * DM history for a managed user, by (userId, displayName).
+     * Coordinator wires it from MessageStore — local placeholder
+     * conversations are keyed by NAME (seed ids are "dm_<name>"),
+     * so the lookup is by display name for now; at backend connect
+     * this becomes a userId lookup (server conversations carry the
+     * user id). Empty when the user has no local DM thread.
+     */
+    dmMessagesFor: (userId: String, displayName: String) -> List<DmMessage> = { _, _ -> emptyList() },
+    /** Seen line for a managed user ("Seen 18:32" / "Delivered …" / "Sent …"), or null. */
+    dmSeenTextFor: (userId: String, displayName: String) -> String? = { _, _ -> null },
     onNotice: (String) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -122,6 +134,8 @@ fun TreasuryDashboard(
                 isSelf = myUserId != null && managingId == myUserId,
             ),
             currentRoom = currentRoom,
+            dmMessages = dmMessagesFor(managingId, userName(managingId)),
+            dmSeenText = dmSeenTextFor(managingId, userName(managingId)),
             isBanned = isBanned(managingId),
             isBlocked = isBlocked(managingId),
             isMuted = isMuted(managingId),
