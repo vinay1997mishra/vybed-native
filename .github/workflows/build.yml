@@ -9,6 +9,11 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Release publish (rolling native-latest) needs write access:
+    # the repo default token is read-only, so `gh release upload`
+    # failed with HTTP 403 on main (runs 48005583702, 48011960447).
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Set up JDK 17
