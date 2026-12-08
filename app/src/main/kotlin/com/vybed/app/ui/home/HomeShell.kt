@@ -3,17 +3,24 @@ package com.vybed.app.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -30,11 +37,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.discover.DiscoverScreen
@@ -60,6 +70,14 @@ import com.vybed.app.ui.theme.VybeDColors
  *   gold top border, so the purple-gold background shows through.
  * - Every tab tap goes through [NavGuard] (single-tap rule: one tap = one
  *   page, even 10 rapid taps).
+ * - Notification panel (Part A): a slim top bar above the tab content
+ *   carries the gold bell (Flutter `_topTabs` parity — the Dart Party
+ *   page top row carries leaderboard / bell / search icons; only the
+ *   bell is in scope, so the bar is just the wordmark + bell, kept
+ *   small). The bell opens the notifications sheet through
+ *   [NavGuard.tryOpenOverlay]; the sheet's dismiss path always releases
+ *   the overlay lock. Tapping a row marks it read and opens the
+ *   Message tab (index 3 in the native 5-tab order).
  * - The Party tab's [PartyViewModel] is created here once and shared with
  *   Discover (room list variant), like the Dart shell sharing one AppState.
  * - Wallet refreshes once in the background after login (Dart
@@ -85,6 +103,21 @@ fun HomeShell(appState: AppState) {
     // resumes the room; the bubble's X leaves it for good.
     var minimizedRoom by remember { mutableStateOf<RoomItem?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Notification panel (Part A, LOCAL ONLY — see NotificationStore):
+    // the store seeds system + DM rows on first run and persists them.
+    val context = LocalContext.current
+    val notificationStore = remember { NotificationStore(context) }
+    val notifications by notificationStore.notifications.collectAsState()
+    val unreadTotal = unreadNotificationCount(notifications)
+    var showNotifications by remember { mutableStateOf(false) }
+
+    /** Single dismiss path for the sheet — back, scrim, swipe and row
+     * tap all come here, so the NavGuard overlay lock is always released. */
+    fun dismissNotifications() {
+        showNotifications = false
+        navGuard.closeOverlay()
+    }
 
     val partyViewModel: PartyViewModel = viewModel(
         factory = PartyViewModel.factory(appState),
@@ -191,7 +224,61 @@ fun HomeShell(appState: AppState) {
                         }
                     },
                 )
-            } else when (selectedTab) {
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Slim top bar — wordmark + gold bell at the right
+                    // end (Flutter `_topTabs` parity, bell only; kept
+                    // small per Mr. Wrong's rule, 2026-12-06). Hidden
+                    // while a room is open, like the bottom bar.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "VybeD",
+                            color = VybeDColors.Gold,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Box {
+                            IconButton(
+                                onClick = {
+                                    navGuard.tryOpenOverlay { showNotifications = true }
+                                },
+                                modifier = Modifier.testTag("bell_notifications"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Notifications,
+                                    contentDescription = "Notifications",
+                                    tint = VybeDColors.Gold,
+                                )
+                            }
+                            if (unreadTotal > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(VybeDColors.Gold)
+                                        .testTag("bell_unread_badge"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (unreadTotal > 9) "9+" else unreadTotal.toString(),
+                                        color = VybeDColors.DarkText,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.testTag("bell_unread_count"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        when (selectedTab) {
                 0 -> PartyScreen(
                     viewModel = partyViewModel,
                     navGuard = navGuard,
@@ -217,6 +304,31 @@ fun HomeShell(appState: AppState) {
                     appState = appState,
                     navGuard = navGuard,
                     onSelectTab = { tab -> navGuard.tryNavigate { selectedTab = tab } },
+                )
+                        }
+                    }
+                }
+            }
+
+            // Notification sheet (Part A) — opened by the bell through
+            // NavGuard; row tap marks the row read, closes the sheet
+            // and opens the Message tab (index 3 in the native 5-tab
+            // order: Party 0, Discover 1, Family 2, Message 3, Me 4 —
+            // Flutter's onSelect(2) is its 4-tab index). The tab switch
+            // is a direct assignment, not tryNavigate: the bell's
+            // tryOpenOverlay stamped the guard's debounce window, so a
+            // tryNavigate here would be swallowed; the switch is the
+            // sheet's own dismiss action, already guard-gated by
+            // tryOpenOverlay + closeOverlay above.
+            if (showNotifications) {
+                NotificationSheet(
+                    notifications = notifications,
+                    onDismiss = { dismissNotifications() },
+                    onRowTap = { item ->
+                        notificationStore.markRead(item.id)
+                        dismissNotifications()
+                        selectedTab = 3
+                    },
                 )
             }
 
