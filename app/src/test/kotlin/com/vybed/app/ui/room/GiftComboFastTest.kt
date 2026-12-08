@@ -197,16 +197,28 @@ class GiftComboFastTest {
     }
 
     @Test
-    fun sentGiftSizes_areExactlyTwoTimesTheOldSizes() {
-        // FINAL: sent gifts show at 2.0x — 120dp -> 240dp (small),
-        // 180dp -> 360dp (big). Never 5.0x, never smaller than 2.0x.
-        assertEquals(240.dp, SENT_GIFT_SMALL_SIZE)
-        assertEquals(240f, SENT_GIFT_SMALL_SIZE.value, 0.001f)
-        assertEquals(2f * 120f, SENT_GIFT_SMALL_SIZE.value, 0.001f)
-        assertEquals(360.dp, SENT_GIFT_BIG_SIZE)
-        assertEquals(360f, SENT_GIFT_BIG_SIZE.value, 0.001f)
-        assertEquals(2f * 180f, SENT_GIFT_BIG_SIZE.value, 0.001f)
-        assertEquals(2 * 64, SENT_GIFT_SMALL_EMOJI)
-        assertEquals(2 * 96, SENT_GIFT_BIG_EMOJI)
+    fun sentGiftSizes_followExactScaleFactors() {
+        // SUPERSEDED (item 9, 2026-12-08 ~14:53 IST): the old split
+        // sizes (small 240dp / big 360dp, ratio 1.5x) are gone — with
+        // the exact 2.0x scale factors on top the effective ratio
+        // would have been 1.5 x 2.0 = 3.0x. Now there is ONE base box
+        // (240dp) and ONE base emoji (128), and the factor alone
+        // differentiates big/small — displayed ratio exactly 2.0x:
+        // small static 148.8dp, small SVGA 178.56dp, big static
+        // 297.6dp, big SVGA 357.12dp (~the old 360dp big size).
+        val svgaKey = "gifts/svga/rose.svga"
+        assertEquals(240.dp, SENT_GIFT_BASE_SIZE)
+        assertEquals(240f, SENT_GIFT_BASE_SIZE.value, 0.001f)
+        assertEquals(128, SENT_GIFT_BASE_EMOJI)
+        assertEquals(148.8f, sentGiftDisplaySize(100_000L, "").value, 0.01f)
+        assertEquals(178.56f, sentGiftDisplaySize(100_000L, svgaKey).value, 0.01f)
+        assertEquals(297.6f, sentGiftDisplaySize(250_000L, "").value, 0.01f)
+        assertEquals(357.12f, sentGiftDisplaySize(250_000L, svgaKey).value, 0.01f)
+        assertEquals(
+            2.0f,
+            sentGiftDisplaySize(250_000L, svgaKey).value /
+                sentGiftDisplaySize(100_000L, svgaKey).value,
+            0.001f,
+        )
     }
 }

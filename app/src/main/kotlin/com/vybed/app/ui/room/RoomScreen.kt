@@ -77,6 +77,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.gifts.GiftCategory
 import com.vybed.app.ui.me.VipCatalog
+import com.vybed.app.ui.message.MessageStore
+import com.vybed.app.ui.message.isSeen
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.settings.BlocklistStore
@@ -132,6 +134,8 @@ fun RoomScreen(
     onClose: () -> Unit,
     onMinimize: (() -> Unit)? = null,
     onOwnerIdChanged: ((oldId: String, newId: String) -> Unit)? = null,
+    /** Fired with the deleted room's id AFTER a successful delete, so the caller can drop it from the Party list (ghost-room guard). */
+    onRoomDeleted: ((String) -> Unit)? = null,
 ) {
     val viewModel: RoomViewModel = viewModel(
         factory = RoomViewModel.factory(room, appState),
@@ -163,6 +167,13 @@ fun RoomScreen(
     val blocklistStore = remember(context) { BlocklistStore.get(context) }
     val blockedUsers by blocklistStore.entries.collectAsState()
     val myCoins by appState.coins.collectAsState()
+    // DM history for the Manage screen (same per-screen store pattern
+    // as MessageScreen — one instance, same prefs file). Local
+    // placeholder conversations are keyed by NAME (seed ids are
+    // "dm_<name>"), so the lookup below is by display name; at
+    // backend connect it becomes a userId lookup.
+    val messageStore = remember(context) { MessageStore(context) }
+    val messageState by messageStore.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
@@ -670,6 +681,7 @@ fun RoomScreen(
                             onRoomDeleted = {
                                 closeSheet()
                                 notice("Room deleted (local only).")
+                                onRoomDeleted?.invoke(room.id)
                                 onClose()
                             },
                             onOwnerIdChanged = { oldId, newId ->
@@ -730,6 +742,28 @@ fun RoomScreen(
                                 }
                             },
                             myWalletBalance = myCoins,
+                            dmMessagesFor = { _, displayName ->
+                                val convId = messageState.conversations
+                                    .firstOrNull {
+                                        it.name.equals(displayName, ignoreCase = true)
+                                    }?.id
+                                if (convId != null) messageStore.messagesFor(convId) else emptyList()
+                            },
+                            dmSeenTextFor = { _, displayName ->
+                                val convId = messageState.conversations
+                                    .firstOrNull {
+                                        it.name.equals(displayName, ignoreCase = true)
+                                    }?.id
+                                    ?: return@TreasuryDashboard null
+                                val lastOutgoing = messageStore.messagesFor(convId)
+                                    .lastOrNull { it.fromMe }
+                                    ?: return@TreasuryDashboard null
+                                when {
+                                    lastOutgoing.isSeen() -> "Seen ${lastOutgoing.time}"
+                                    lastOutgoing.delivered -> "Delivered ${lastOutgoing.time}"
+                                    else -> "Sent ${lastOutgoing.time}"
+                                }
+                            },
                             onFundTreasury = { amountText ->
                                 val amount = parseTreasuryAmount(amountText)
                                     ?: return@TreasuryDashboard "Enter an amount above 0."
