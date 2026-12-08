@@ -14,7 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vybed.app.data.session.SessionStore
 import com.vybed.app.data.state.AppState
+import com.vybed.app.data.voice.VoiceController
 import com.vybed.app.ui.home.HomeShell
 import com.vybed.app.ui.login.LoginScreen
 import com.vybed.app.ui.login.LoginViewModel
@@ -41,9 +43,13 @@ import com.vybed.app.ui.theme.VybeDTheme
  * Called by MainActivity — this file does not touch MainActivity.
  */
 @Composable
-fun VybeDApp(appState: AppState) {
+fun VybeDApp(
+    appState: AppState,
+    sessionStore: SessionStore,
+    voiceController: VoiceController,
+) {
     val loginViewModel: LoginViewModel = viewModel(
-        factory = LoginViewModel.factory(appState),
+        factory = LoginViewModel.factory(appState, sessionStore = sessionStore),
     )
 
     val isAuthenticated by appState.isAuthenticated.collectAsState()
@@ -53,6 +59,19 @@ fun VybeDApp(appState: AppState) {
     LaunchedEffect(Unit) {
         runCatching { appState.restoreSession() }
         restoring = false
+    }
+
+    // LiveKit wiring (2026-12-08): logout (true -> false) hote hi
+    // session token saaf karo — VoiceController token khali hote hi
+    // room apne aap chhod deta hai. Pehli composition me false aana
+    // logout nahi hai (restore abhi baaki hai), isliye sirf
+    // true -> false transition par saaf hota hai.
+    var wasAuthenticated by remember { mutableStateOf(false) }
+    LaunchedEffect(isAuthenticated) {
+        if (wasAuthenticated && !isAuthenticated) {
+            sessionStore.clearSessionToken()
+        }
+        wasAuthenticated = isAuthenticated
     }
 
     VybeDTheme {
@@ -74,7 +93,7 @@ fun VybeDApp(appState: AppState) {
                     LoginScreen(viewModel = loginViewModel, appState = appState)
                 }
                 else -> {
-                    HomeShell(appState = appState)
+                    HomeShell(appState = appState, voiceController = voiceController)
                 }
             }
         }

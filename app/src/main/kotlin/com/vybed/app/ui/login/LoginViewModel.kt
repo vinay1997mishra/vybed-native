@@ -9,6 +9,7 @@ import com.vybed.app.data.api.BackendApi
 import com.vybed.app.data.api.EmailOtpStartResponse
 import com.vybed.app.data.api.EmailOtpVerifyResponse
 import com.vybed.app.data.api.SessionResponse
+import com.vybed.app.data.session.SessionStore
 import com.vybed.app.data.state.AppState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -88,6 +89,8 @@ const val SERVER_UNAVAILABLE: String = "Couldn't reach the server. Try again."
 class LoginViewModel(
     private val appState: AppState,
     private val backendApi: BackendApi? = null,
+    /** LiveKit wiring (2026-12-08): server session ka JWT yahan save hota hai. */
+    private val sessionStore: SessionStore? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LoginUiState())
@@ -120,6 +123,10 @@ class LoginViewModel(
      */
     private fun applySession(response: SessionResponse, provider: String): Boolean {
         val user = response.user ?: return false
+        // LiveKit wiring (2026-12-08): server session ka JWT save karo
+        // — bina iske voice join ki koshish hi nahi hoti. Token khaali
+        // ho to purana token rehta hai (logout par VybeDApp saaf karta hai).
+        response.token?.takeIf { it.isNotBlank() }?.let { sessionStore?.setSessionToken(it) }
         return appState.applyServerSession(user, provider)
     }
 
@@ -567,12 +574,16 @@ class LoginViewModel(
         const val MIN_PASSWORD_LENGTH: Int = 8
         const val OTP_LENGTH: Int = 6
 
-        fun factory(appState: AppState, backendApi: BackendApi? = null): ViewModelProvider.Factory =
+        fun factory(
+            appState: AppState,
+            backendApi: BackendApi? = null,
+            sessionStore: SessionStore? = null,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     if (modelClass.isAssignableFrom(LoginViewModel::class.java)) {
-                        return LoginViewModel(appState, backendApi) as T
+                        return LoginViewModel(appState, backendApi, sessionStore) as T
                     }
                     throw IllegalArgumentException("Unknown ViewModel class: $modelClass")
                 }

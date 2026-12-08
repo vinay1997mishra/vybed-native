@@ -10,7 +10,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.vybed.app.data.session.SessionStore
 import com.vybed.app.data.state.AppState
+import com.vybed.app.data.voice.VoiceController
 import com.vybed.app.ui.home.NotificationItem
 import com.vybed.app.ui.home.NotificationKind
 import com.vybed.app.ui.home.NotificationSheet
@@ -56,11 +58,16 @@ class VybeDAppTest {
         // (restoreSession would put the next test straight into HomeShell).
         context.getSharedPreferences(AppState.PREFS_NAME, Context.MODE_PRIVATE)
             .edit().clear().commit()
+        context.getSharedPreferences(SessionStore.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().clear().commit()
         appState = AppState(context)
     }
 
     private fun setAppContent() {
-        composeTestRule.setContent { VybeDApp(appState) }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val sessionStore = SessionStore(context)
+        val voiceController = VoiceController(context, sessionStore)
+        composeTestRule.setContent { VybeDApp(appState, sessionStore, voiceController) }
     }
 
     /** Waits until the HomeShell bottom bar is on screen. */

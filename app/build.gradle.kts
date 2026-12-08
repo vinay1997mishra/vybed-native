@@ -38,6 +38,15 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        // LiveKit wiring (2026-12-08): GCP backend ka base URL, build
+        // time par config se aata hai (`-PlivekitBackendBaseUrl=...`).
+        // Source me koi IP hardcode NAHI hai — khaali ho to voice
+        // NotReady rehti hai. CI default (khaali) se build hota hai.
+        buildConfigField(
+            "String",
+            "LIVEKIT_BACKEND_BASE_URL",
+            "\"${project.findProperty("livekitBackendBaseUrl") ?: ""}\"",
+        )
     }
 
     signingConfigs {
@@ -73,6 +82,9 @@ android {
     }
     buildFeatures {
         compose = true
+        // LiveKit wiring (2026-12-08): BuildConfig.LIVEKIT_BACKEND_BASE_URL
+        // ke liye chahiye (gradle property se aata hai, source me IP nahi).
+        buildConfig = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "2.0.21"
