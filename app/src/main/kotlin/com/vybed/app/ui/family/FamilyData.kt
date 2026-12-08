@@ -40,6 +40,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import kotlin.math.floor
 import kotlin.math.roundToLong
 import kotlin.random.Random
 
@@ -68,8 +69,12 @@ import kotlin.random.Random
  * with family level (PLAN §5 / family rules): Lv.1 = 0 Manager / 1
  * Admin, Lv.2 = 1/3, Lv.5 = 2/5, Lv.10 = 3/10, Lv.15 = 3/12,
  * Lv.20 = 4/14, Lv.30 = 5/18, Lv.40 = 5/21, Lv.50 = 10/30.
- * Levels run 1–50; EXP to next level = level * 1000 (Batch 3 owns
- * the real EXP table — do NOT change this formula here).
+ * Levels run 1–50 on the total-EXP table [FAMILY_LEVEL_EXP]
+ * (Flutter `family_rules.dart` / Worker `family_rules.js`):
+ * [Family.exp] is the TOTAL cumulative EXP, and [expForNextLevel]
+ * is the total EXP needed to BE at the next level — the detail
+ * screen shows "`exp` / `expForNextLevel(level)` EXP to Lv.N+1",
+ * exactly like Flutter's `experience / nextExp` line.
  */
 @Serializable
 enum class FamilyRole(val label: String, val rank: Int) {
@@ -107,6 +112,13 @@ data class FamilyTask(
     val progress: Int = 0,
     val rewardCoins: Long = 0L,
     val claimed: Boolean = false,
+    /**
+     * Family EXP the claim grants ([FAMILY_TASK_REWARDS]); 0 for the
+     * informational rows (send / receive gift, play games), whose
+     * EXP accrues per coin through [familyGiftExp]/[familyGameExp]
+     * instead of a claim.
+     */
+    val expReward: Long = 0L,
 ) {
     val done: Boolean get() = progress >= target
 }
@@ -148,6 +160,12 @@ data class Family(
     val tag: String = "",
     val motto: String = "",
     val level: Int = 1,
+    /**
+     * TOTAL cumulative family EXP (server `experience`), NOT
+     * within-level progress. The level comes from
+     * [familyLevelForExp]; [expForNextLevel] is the total needed
+     * to BE at the next level.
+     */
     val exp: Long = 0L,
     val members: List<FamilyMember> = emptyList(),
     val roomId: String? = null,
@@ -187,8 +205,95 @@ data class Family(
     val myName: String get() = members.firstOrNull { it.isYou }?.name ?: "You"
 }
 
-/** EXP needed to go from [level] to the next level (levels 1–50). */
-fun expForNextLevel(level: Int): Long = (level.coerceIn(1, 50) * 1000).toLong()
+// ---------------------------------------------------------------------------
+// Family rules — pure port of Flutter `infra/family_rules.dart`
+// (which mirrors Worker `apps/worker/src/family_rules.js` — keep the
+// three in sync). Batch 3: the old `level*1000` formula was wrong by
+// ~6 orders of magnitude; every number below is copied from those
+// sources, with the file:line cited in the tests.
+// ---------------------------------------------------------------------------
+
+/** Total family EXP needed to BE at each level (index = level - 1). */
+val FAMILY_LEVEL_EXP: List<Long> = listOf(
+    0L, 1_783_000_000L, 2_404_000_000L, 3_240_000_000L, 4_367_000_000L, 5_887_000_000L,
+    7_935_000_000L, 10_696_000_000L, 14_418_000_000L, 19_434_000_000L, 26_196_000_000L,
+    35_310_000_000L, 47_596_000_000L, 64_156_000_000L, 86_478_000_000L, 116_567_000_000L,
+    157_125_000_000L, 211_794_000_000L, 285_485_000_000L, 384_816_000_000L, 518_707_000_000L,
+    699_184_000_000L, 942_455_000_000L, 1_270_369_000_000L, 1_712_377_000_000L, 2_308_174_000_000L,
+    3_111_271_000_000L, 4_193_794_000_000L, 5_652_965_000_000L, 7_619_835_000_000L,
+    10_271_050_000_000L, 13_844_717_000_000L, 18_661_791_000_000L, 25_154_899_000_000L,
+    33_907_193_000_000L, 45_704_723_000_000L, 61_607_039_000_000L, 83_042_342_000_000L,
+    111_935_757_000_000L, 150_882_230_000_000L, 203_379_580_000_000L, 274_142_645_000_000L,
+    369_526_724_000_000L, 498_098_351_000_000L, 671_404_668_000_000L, 905_010_481_000_000L,
+    1_219_896_151_000_000L, 1_644_341_862_000_000L, 2_216_467_490_000_000L, 2_987_656_185_000_000L,
+)
+
+const val FAMILY_MAX_LEVEL: Int = 50
+
+/** Level for a TOTAL family EXP + the total EXP the next level needs (null at Lv.50). */
+data class FamilyLevel(val level: Int, val nextExp: Long?)
+
+fun familyLevelForExp(totalExp: Long): FamilyLevel {
+    val exp = totalExp.coerceAtLeast(0L)
+    var level = 1
+    for (i in 1 until FAMILY_LEVEL_EXP.size) {
+        if (exp >= FAMILY_LEVEL_EXP[i]) {
+            level = i + 1
+        } else {
+            break
+        }
+    }
+    return FamilyLevel(
+        level = level,
+        nextExp = if (level < FAMILY_MAX_LEVEL) FAMILY_LEVEL_EXP[level] else null,
+    )
+}
+
+/**
+ * Total EXP needed to BE at the next level (0 at Lv.50 — there is
+ * no next level). This is what the detail screen shows as
+ * "`exp` / `expForNextLevel(level)` EXP to Lv.N+1", matching
+ * Flutter's `experience / nextExp` line.
+ */
+fun expForNextLevel(level: Int): Long {
+    val l = level.coerceIn(1, FAMILY_MAX_LEVEL)
+    return if (l >= FAMILY_MAX_LEVEL) 0L else FAMILY_LEVEL_EXP[l]
+}
+
+/**
+ * Adds [amount] TOTAL EXP to [family], levelling up (max Lv.50).
+ * Every level gained pays its vault reward
+ * ([familyUpgradeVaultReward]) into the family vault, with a
+ * vault-history entry. Returns [family] unchanged for a
+ * non-positive amount.
+ */
+fun addFamilyExp(family: Family, amount: Long): Family {
+    if (amount <= 0L) return family
+    var level = family.level
+    val exp = family.exp + amount
+    val gainedLevels = mutableListOf<Int>()
+    while (level < FAMILY_MAX_LEVEL && exp >= expForNextLevel(level)) {
+        level += 1
+        gainedLevels += level
+    }
+    var vault = family.vaultBalance
+    var history = family.vaultHistory
+    for (gained in gainedLevels) {
+        val reward = familyUpgradeVaultReward(gained)
+        if (reward > 0L) {
+            vault += reward
+            history = listOf(
+                VaultTx(
+                    id = newId(),
+                    label = "Level-up reward — Lv.$gained",
+                    amount = reward,
+                    time = nowTimeString(),
+                ),
+            ) + history
+        }
+    }
+    return family.copy(level = level, exp = exp, vaultBalance = vault, vaultHistory = history)
+}
 
 /** Manager / Admin caps for a family level — (maxManager, maxAdmin). */
 fun roleCapsForLevel(level: Int): Pair<Int, Int> {
@@ -210,11 +315,188 @@ fun roleCapsForLevel(level: Int): Pair<Int, Int> {
     return caps
 }
 
-/** Lucky-wheel prize pool, scaled by family level. */
-fun wheelPrizesForLevel(level: Int): List<Long> = when {
-    level >= 30 -> listOf(1_000L, 2_000L, 5_000L, 10_000L, 20_000L)
-    level >= 10 -> listOf(500L, 1_000L, 2_000L, 5_000L, 10_000L)
-    else -> listOf(100L, 200L, 500L, 1_000L, 2_000L)
+/** Member limit per level (Lv.1 60 … Lv.50 495). */
+fun familyMemberLimit(level: Int): Int {
+    val l = level.coerceIn(1, FAMILY_MAX_LEVEL)
+    val base = if (l <= 41) 35 + 5 * l else 240 + 10 * (l - 41)
+    return floor(base * 1.5 + 0.5).toInt()
+}
+
+/** Gift EXP: 1 coin = 1 EXP; x2 when giver and receiver are in the same family; only 10% counts for Lucky / rebate gifts. */
+fun familyGiftExp(coins: Long, sameFamily: Boolean, giftCategory: String): Long {
+    val base = coins.coerceAtLeast(0L)
+    val factor = if (giftCategory == "lucky" || giftCategory == "rebate") 0.1 else 1.0
+    return (base.toDouble() * (if (sameFamily) 2 else 1) * factor).toLong()
+}
+
+/** Games: 100 coins bet = 1 EXP. */
+fun familyGameExp(coins: Long): Long = coins.coerceAtLeast(0L) / 100L
+
+/** One daily task's server reward: family EXP + coins for the user who completes it. */
+data class FamilyTaskReward(val exp: Long, val coins: Long)
+
+/** Daily task rewards (other app x1.5): signIn / stay20 / mic10. */
+val FAMILY_TASK_REWARDS: Map<String, FamilyTaskReward> = mapOf(
+    "signIn" to FamilyTaskReward(exp = 405_000L, coins = 8_100L),
+    "stay20" to FamilyTaskReward(exp = 1_215_000L, coins = 8_100L),
+    "mic10" to FamilyTaskReward(exp = 2_025_000L, coins = 8_100L),
+)
+
+// ---------------------------------------------------------------------------
+// Family Rank ladder — by the family's EXP this month. Mirrors
+// Flutter `family_rules.dart` `familyRankLadder` /
+// `familyRankForMonthlyExp` (Worker `family_rules.js`).
+// ---------------------------------------------------------------------------
+
+/** Monthly-EXP rank ladder: (rank name, cumulative monthly-EXP threshold). */
+val FAMILY_RANK_LADDER: List<Pair<String, Long>> = listOf(
+    "Iron III" to 0L,
+    "Iron II" to 225_000_000L,
+    "Iron I" to 450_000_000L,
+    "Bronze III" to 900_000_000L,
+    "Bronze II" to 1_800_000_000L,
+    "Bronze I" to 3_600_000_000L,
+    "Silver III" to 7_200_000_000L,
+    "Silver II" to 18_270_000_000L,
+    "Silver I" to 29_340_000_000L,
+    "Gold III" to 45_000_000_000L,
+    "Gold II" to 67_500_000_000L,
+    "Gold I" to 101_000_000_000L,
+    "Platinum III" to 152_000_000_000L,
+    "Platinum II" to 228_000_000_000L,
+    "Platinum I" to 342_000_000_000L,
+    "Diamond III" to 513_000_000_000L,
+    "Diamond II" to 770_000_000_000L,
+    "Diamond I" to 1_155_000_000_000L,
+)
+
+/** Rank for a monthly EXP: rank name, progress into the band, band width, next rank (null at Diamond I). */
+data class FamilyRankResult(val rank: String, val progress: Long, val need: Long, val nextRank: String?)
+
+fun familyRankForMonthlyExp(monthlyExp: Long): FamilyRankResult {
+    val exp = monthlyExp.coerceAtLeast(0L)
+    var index = 0
+    for (i in 1 until FAMILY_RANK_LADDER.size) {
+        if (exp >= FAMILY_RANK_LADDER[i].second) {
+            index = i
+        } else {
+            break
+        }
+    }
+    val current = FAMILY_RANK_LADDER[index]
+    val next = FAMILY_RANK_LADDER.getOrNull(index + 1)
+    return FamilyRankResult(
+        rank = current.first,
+        progress = exp - current.second,
+        need = if (next != null) next.second - current.second else 0L,
+        nextRank = next?.first,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Family formatters — Flutter `family_rules.dart` `formatFamilyCoins`
+// + `top_families_screen.dart` `formatCountdown` / `compact`.
+// ---------------------------------------------------------------------------
+
+/** Format a big coin/EXP number like the other app: 58876.59M, 185.85M, 9.09M, 710.00K, 1.60M. */
+fun formatFamilyCoins(value: Long): String {
+    val v = value.toDouble()
+    if (v >= 1_000_000) return String.format(Locale.US, "%.2fM", v / 1_000_000)
+    if (v >= 1_000) return String.format(Locale.US, "%.2fK", v / 1_000)
+    return value.toString()
+}
+
+/** Monthly countdown (UTC+3), "07 Day 03:20:49"; a non-positive remainder shows all zeroes. */
+fun formatCountdown(remainingMillis: Long): String {
+    val remaining = remainingMillis.coerceAtLeast(0L)
+    val days = remaining / 86_400_000L
+    val hours = (remaining / 3_600_000L) % 24
+    val minutes = (remaining / 60_000L) % 60
+    val seconds = (remaining / 1_000L) % 60
+    fun two(n: Long) = n.toString().padStart(2, '0')
+    return "${two(days)} Day ${two(hours)}:${two(minutes)}:${two(seconds)}"
+}
+
+/** Compact a count: 999, 1.0K, 1.5K, 1.0M, 2.5M, 1.0B. */
+fun compact(value: Long): String {
+    val v = value.toDouble()
+    if (v >= 1_000_000_000) return String.format(Locale.US, "%.1fB", v / 1_000_000_000)
+    if (v >= 1_000_000) return String.format(Locale.US, "%.1fM", v / 1_000_000)
+    if (v >= 1_000) return String.format(Locale.US, "%.1fK", v / 1_000)
+    return value.toString()
+}
+
+// ---------------------------------------------------------------------------
+// Daily Lucky Wheel — Worker `family_rules.js` (`FAMILY_LUCKY_WHEEL_
+// SEGMENTS`, `familyWheelLevelFactor`, `familyLuckyWheelSegmentsFor-
+// Level`, `familyLuckyWheelDrawsForRank`). Every spin wins coins;
+// smaller prizes are likelier. The old local 5-prize
+// `wheelPrizesForLevel` (invented, level-banded) is gone: the wheel
+// has 8 server segments, scaled by the level factor.
+// ---------------------------------------------------------------------------
+
+/** One wheel segment: the coin prize + its roll weight (weights total 100). */
+data class FamilyWheelSegment(val coins: Long, val weight: Double)
+
+/** The 8 base wheel segments (before the level factor). */
+val FAMILY_LUCKY_WHEEL_BASE_SEGMENTS: List<FamilyWheelSegment> = listOf(
+    FamilyWheelSegment(34_830L, 30.0),
+    FamilyWheelSegment(43_538L, 25.0),
+    FamilyWheelSegment(58_050L, 18.0),
+    FamilyWheelSegment(72_563L, 12.0),
+    FamilyWheelSegment(87_075L, 7.0),
+    FamilyWheelSegment(108_845L, 4.0),
+    FamilyWheelSegment(145_125L, 2.5),
+    FamilyWheelSegment(217_688L, 1.5),
+)
+
+/** Wheel prize multiplier by family level: Lv.1–9 x3, Lv.10–19 x4.5, Lv.20–29 x6, Lv.30–39 x7.5, Lv.40–49 x9, Lv.50 x12. */
+fun familyWheelLevelFactor(level: Int): Double {
+    val l = level.coerceIn(1, FAMILY_MAX_LEVEL)
+    return when {
+        l <= 9 -> 3.0
+        l <= 19 -> 4.5
+        l <= 29 -> 6.0
+        l <= 39 -> 7.5
+        l <= 49 -> 9.0
+        else -> 12.0
+    }
+}
+
+/** The 8 wheel segments for a family level: base amounts x the level factor, rounded to whole coins. */
+fun familyLuckyWheelSegmentsForLevel(level: Int): List<FamilyWheelSegment> {
+    val factor = familyWheelLevelFactor(level)
+    return FAMILY_LUCKY_WHEEL_BASE_SEGMENTS.map {
+        it.copy(coins = (it.coins * factor).roundToLong())
+    }
+}
+
+/** Top wheel prize for a family level (the biggest segment). */
+fun familyLuckyWheelTopPrize(level: Int): Long =
+    familyLuckyWheelSegmentsForLevel(level).maxOf { it.coins }
+
+/** Weighted roll: returns one segment (`random` in [0, 1); injectable for tests). */
+fun familyLuckyWheelRoll(level: Int, random: () -> Double = { Math.random() }): FamilyWheelSegment {
+    val segments = familyLuckyWheelSegmentsForLevel(level)
+    val total = segments.sumOf { it.weight }
+    var roll = random() * total
+    for (segment in segments) {
+        roll -= segment.weight
+        if (roll < 0) return segment
+    }
+    return segments.last()
+}
+
+/**
+ * Daily draws for the whole family, by monthly rank: Iron III gets
+ * 5 draws a day, each higher rank one more, Diamond I gets 22.
+ * An unknown rank name gets 5. (The caller's own spins are still
+ * one a day — `spins_left` — the draws are the family pool.)
+ */
+fun familyWheelDrawsForRank(rankName: String): Int {
+    val index = FAMILY_RANK_LADDER.indexOfFirst { it.first == rankName }
+    if (index < 0) return 5
+    return 5 + index
 }
 
 // ---------------------------------------------------------------------------
@@ -358,13 +640,56 @@ fun nowTimeString(): String =
 
 fun newId(): String = UUID.randomUUID().toString().take(8)
 
-/** Default local tasks — progress moves only through real local actions. */
-fun defaultFamilyTasks(): List<FamilyTask> = listOf(
-    FamilyTask(id = "checkin", title = "Daily check-in", target = 1, rewardCoins = 100L),
-    FamilyTask(id = "wheel", title = "Spin the lucky wheel", target = 1, rewardCoins = 50L),
-    FamilyTask(id = "post", title = "Post in Trends", target = 1, rewardCoins = 50L),
-    FamilyTask(id = "room", title = "Visit the family room", target = 1, rewardCoins = 100L),
-)
+/**
+ * The 6 server daily-task rows (Flutter `family_detail_screen.dart`
+ * `_buildTasksCard`, Worker `FAMILY_TASK_REWARDS`): sign-in, stay
+ * 20 min, mic 10 min, send gift, receive gift, play games. The
+ * first three are claimable (EXP + coins); the last three are
+ * informational — their EXP accrues per coin with no upper limit
+ * ([familyGiftExp] / [familyGameExp]), so they carry no coin
+ * reward and never complete. The old 4 invented rows (check-in /
+ * wheel / post / room, 50–100 coins) are gone.
+ */
+fun defaultFamilyTasks(): List<FamilyTask> {
+    val rewards = FAMILY_TASK_REWARDS
+    return listOf(
+        FamilyTask(
+            id = "signIn", title = "Sign in", target = 1,
+            rewardCoins = rewards.getValue("signIn").coins,
+            expReward = rewards.getValue("signIn").exp,
+        ),
+        FamilyTask(
+            id = "stay20", title = "Stay in family room 20 min", target = 20,
+            rewardCoins = rewards.getValue("stay20").coins,
+            expReward = rewards.getValue("stay20").exp,
+        ),
+        FamilyTask(
+            id = "mic10", title = "Mic on 10 min", target = 10,
+            rewardCoins = rewards.getValue("mic10").coins,
+            expReward = rewards.getValue("mic10").exp,
+        ),
+        FamilyTask(id = "sendGift", title = "Send gift — 1 coin = 1 EXP (own family ×2)", target = 1),
+        FamilyTask(id = "receiveGift", title = "Receive gift — 1 coin = 1 EXP (own family ×2)", target = 1),
+        FamilyTask(id = "playGames", title = "Play games — 100 coins = 1 EXP", target = 1),
+    )
+}
+
+/** Sets one task's progress (clamped to its target); optionally marks it claimed (never un-claims). */
+fun setTaskProgress(tasks: List<FamilyTask>, taskId: String, progress: Int, markClaimed: Boolean = false): List<FamilyTask> =
+    tasks.map { task ->
+        if (task.id == taskId) {
+            task.copy(
+                progress = progress.coerceIn(0, task.target),
+                claimed = task.claimed || markClaimed,
+            )
+        } else {
+            task
+        }
+    }
+
+/** Current progress of one task (0 when the task is absent). */
+fun taskProgress(tasks: List<FamilyTask>, taskId: String): Int =
+    tasks.firstOrNull { it.id == taskId }?.progress ?: 0
 
 /**
  * Local placeholder families — the Join list and the Top families list.
@@ -724,19 +1049,47 @@ fun applyFamilyDetail(current: Family?, detail: FamilyDetailResponse, userId: St
 }
 
 /**
- * Merges a `GET /api/family/tasks` response into [current]. Only the
- * sign-in is mapped — the server's stay/mic rows have no local task
- * counterpart (the local tasks are check-in / wheel / post / room).
- * Returns null on a null / not-ok response, [current] unchanged when
- * the server says the user has not signed in today.
+ * Merges a `GET /api/family/tasks` response into [current]. The
+ * server is authoritative for today's sign-in / stay / mic status:
+ * a sign-in marks today and completes the sign-in task (the server
+ * already awarded its +405,000 EXP + 8,100 coins, so the task is
+ * marked claimed — never payable twice); stay/mic minutes sync to
+ * the server count (never backwards — local minutes already
+ * reported are kept when higher) and an awarded row marks its
+ * task claimed. Returns [current] unchanged when nothing changed,
+ * null on a null / not-ok response.
  */
 fun applyFamilyTasks(current: Family?, tasks: FamilyTasksResponse?): Family? {
     if (current == null || tasks == null || !tasks.ok) return null
-    if (!tasks.signedIn) return current
-    return current.copy(
-        lastCheckInDate = todayString(),
-        tasks = bumpTaskProgress(current.tasks, "checkin"),
+    val stayMinutes = tasks.stay.minutes.coerceAtLeast(0)
+    val micMinutes = tasks.mic.minutes.coerceAtLeast(0)
+    if (!tasks.signedIn && stayMinutes == 0 && !tasks.stay.awarded &&
+        micMinutes == 0 && !tasks.mic.awarded
+    ) {
+        return current
+    }
+    var merged = current
+    if (tasks.signedIn) {
+        merged = merged.copy(
+            lastCheckInDate = todayString(),
+            tasks = setTaskProgress(merged.tasks, "signIn", 1, markClaimed = true),
+        )
+    }
+    merged = merged.copy(
+        tasks = setTaskProgress(
+            merged.tasks, "stay20",
+            maxOf(taskProgress(merged.tasks, "stay20"), stayMinutes),
+            markClaimed = tasks.stay.awarded,
+        ),
     )
+    merged = merged.copy(
+        tasks = setTaskProgress(
+            merged.tasks, "mic10",
+            maxOf(taskProgress(merged.tasks, "mic10"), micMinutes),
+            markClaimed = tasks.mic.awarded,
+        ),
+    )
+    return merged
 }
 
 /**
@@ -765,30 +1118,37 @@ data class FamilyCheckInResult(val family: Family?, val coinsAwarded: Long?)
 /**
  * Merges a `POST /api/family/check-in` response into [current].
  * A fresh check-in marks today, adds the server coins to the family
- * wallet, bumps the check-in task and records the transfer. A repeat
- * (`already_checked_in`) still marks today, but awards nothing.
- * Server EXP (+405,000) is deliberately NOT added locally: the local
- * EXP table (`level*1000`) is wrong by orders of magnitude and Batch
- * 3 owns it — the next `familyState` refresh syncs level/EXP from
- * the server instead. Returns nulls on a null / not-ok response.
+ * wallet, adds the server EXP (+405,000, via [addFamilyExp] — the
+ * level-up loop now runs on the real total-EXP table) and completes
+ * the sign-in task as claimed (the award already landed — the
+ * task must not pay a second time through [FamilyStore.claimTask]).
+ * A repeat (`already_checked_in`) still marks today and completes
+ * the task, but awards nothing twice: the original `exp_awarded`
+ * is NOT added again and no coins move. Returns nulls on a null /
+ * not-ok response.
  */
 fun applyFamilyCheckIn(current: Family?, response: FamilyCheckInResponse?): FamilyCheckInResult {
     if (current == null || response == null || !response.ok) {
         return FamilyCheckInResult(null, null)
     }
-    val merged = current.copy(
+    val withExp = if (response.alreadyCheckedIn) {
+        current
+    } else {
+        addFamilyExp(current, response.expAwarded)
+    }
+    val merged = withExp.copy(
         lastCheckInDate = todayString(),
-        walletBalance = current.walletBalance + response.coinsAwarded,
-        tasks = bumpTaskProgress(current.tasks, "checkin"),
+        walletBalance = withExp.walletBalance + response.coinsAwarded,
+        tasks = setTaskProgress(withExp.tasks, "signIn", 1, markClaimed = true),
         transfers = if (response.coinsAwarded > 0L) {
-            current.transfers + WalletTransfer(
+            withExp.transfers + WalletTransfer(
                 id = newId(),
                 label = "Daily check-in reward",
                 amount = response.coinsAwarded,
                 time = nowTimeString(),
             )
         } else {
-            current.transfers
+            withExp.transfers
         },
     )
     return FamilyCheckInResult(merged, response.coinsAwarded.takeIf { !response.alreadyCheckedIn })
@@ -801,11 +1161,13 @@ data class FamilyWheelSpin(val family: Family?, val coins: Long?)
  * Merges a `POST /api/family/lucky-wheel/spin` response into
  * [current]. A win adds the coins, records the prize and marks the
  * server spins as used (one spin per user per day server-side).
- * An `already_spun` error still tells the truth — this user has spun
- * today — so the spins-left is remembered as 0 without touching the
- * wallet. Any other null / error response returns nulls (keep
- * last-known). The local 3-spins-a-day counter is untouched: the
- * server regime is tracked in [Family.serverSpinsLeft].
+ * A wheel spin completes no daily task — the 6 server rows have
+ * no wheel row. An `already_spun` error still tells the truth —
+ * this user has spun today — so the spins-left is remembered as 0
+ * without touching the wallet. Any other null / error response
+ * returns nulls (keep last-known). The local spins-per-day counter
+ * is untouched: the server regime is tracked in
+ * [Family.serverSpinsLeft].
  */
 fun applyWheelSpin(current: Family?, response: FamilyLuckyWheelSpinResponse?): FamilyWheelSpin {
     if (current == null || response == null) return FamilyWheelSpin(null, null)
@@ -815,7 +1177,6 @@ fun applyWheelSpin(current: Family?, response: FamilyLuckyWheelSpinResponse?): F
             walletBalance = current.walletBalance + response.coins,
             lastWheelPrize = "+${response.coins} coins",
             serverSpinsLeft = 0,
-            tasks = bumpTaskProgress(current.tasks, "wheel"),
             transfers = current.transfers + WalletTransfer(
                 id = newId(),
                 label = "Lucky wheel win",
@@ -1042,7 +1403,7 @@ class FamilyStore(context: Context, api: BackendApi? = null) {
         private const val KEY_FAMILY_JSON = "family_state_v1"
         /** Mirrors AppState.KEY_USER_ID (private there) in the same prefs file. */
         private const val KEY_USER_ID = "user_id"
-        private const val WHEEL_SPINS_PER_DAY = 3
+        private const val WHEEL_SPINS_PER_DAY = 1
     }
 
     private val prefs = context.applicationContext
@@ -1147,36 +1508,14 @@ class FamilyStore(context: Context, api: BackendApi? = null) {
      * Every level gained pays its vault reward
      * ([familyUpgradeVaultReward]) into the family vault, with a
      * vault-history entry — the vault's level-up income.
+     * (Pure work lives in [addFamilyExp]; this is the save wrapper.)
      */
     fun addExp(amount: Long): Int {
         var newLevel = 1
         update { family ->
-            var level = family.level
-            var exp = family.exp + amount
-            val gainedLevels = mutableListOf<Int>()
-            while (level < 50 && exp >= expForNextLevel(level)) {
-                exp -= expForNextLevel(level)
-                level += 1
-                gainedLevels += level
-            }
-            newLevel = level
-            var vault = family.vaultBalance
-            var history = family.vaultHistory
-            for (gained in gainedLevels) {
-                val reward = familyUpgradeVaultReward(gained)
-                if (reward > 0L) {
-                    vault += reward
-                    history = listOf(
-                        VaultTx(
-                            id = newId(),
-                            label = "Level-up reward — Lv.$gained",
-                            amount = reward,
-                            time = nowTimeString(),
-                        ),
-                    ) + history
-                }
-            }
-            family.copy(level = level, exp = exp, vaultBalance = vault, vaultHistory = history)
+            val next = addFamilyExp(family, amount)
+            newLevel = next.level
+            next
         }
         return newLevel
     }
@@ -1186,47 +1525,55 @@ class FamilyStore(context: Context, api: BackendApi? = null) {
         val today = todayString()
         val current = _family.value ?: return false
         if (current.lastCheckInDate == today) return false
+        // Server values (Worker FAMILY_TASK_REWARDS.signIn): +405,000
+        // family EXP + 8,100 coins, once a day. The sign-in task is
+        // marked claimed at once — the award already landed here,
+        // so it must not pay a second time through claimTask().
         update { family ->
             family.copy(
                 lastCheckInDate = today,
-                walletBalance = family.walletBalance + 100L,
-                tasks = bumpTask(family.tasks, "checkin"),
+                walletBalance = family.walletBalance + 8_100L,
+                tasks = setTaskProgress(family.tasks, "signIn", 1, markClaimed = true),
                 transfers = family.transfers + WalletTransfer(
-                    id = newId(), label = "Daily check-in reward", amount = 100L, time = nowTimeString(),
+                    id = newId(), label = "Daily check-in reward", amount = 8_100L, time = nowTimeString(),
                 ),
             )
         }
-        addExp(50L)
+        addExp(405_000L)
         return true
     }
 
-    /** Lucky wheel — up to 3 spins per day. Returns the prize, or null when out of spins. */
+    /**
+     * Lucky wheel — one spin per user per day (server rule). The
+     * prize is a weighted roll over the 8 level-scaled segments
+     * ([familyLuckyWheelRoll]); a spin wins coins only, no family
+     * EXP, and completes no daily task. Returns the prize, or null
+     * when out of spins.
+     */
     fun spinWheel(): Long? {
         val today = todayString()
         val current = _family.value ?: return null
         val usedToday = if (current.wheelSpinsDate == today) current.wheelSpinsUsed else 0
         if (usedToday >= WHEEL_SPINS_PER_DAY) return null
-        val prize = wheelPrizesForLevel(current.level).random(Random(System.currentTimeMillis()))
+        val prize = familyLuckyWheelRoll(current.level) { Random.nextDouble() }.coins
         update { family ->
             family.copy(
                 wheelSpinsDate = today,
                 wheelSpinsUsed = usedToday + 1,
                 walletBalance = family.walletBalance + prize,
                 lastWheelPrize = "+$prize coins",
-                tasks = bumpTask(family.tasks, "wheel"),
                 transfers = family.transfers + WalletTransfer(
                     id = newId(), label = "Lucky wheel win", amount = prize, time = nowTimeString(),
                 ),
             )
         }
-        addExp(20L)
         return prize
     }
 
     fun spinsLeftToday(): Int {
         val current = _family.value ?: return 0
         // A server spins-left value only applies on the day it was
-        // seen; a new day falls back to the local 3-spins-a-day rule.
+        // seen; a new day falls back to the local 1-spin-a-day rule.
         if (current.serverSpinsLeft != null && current.wheelSpinsDate == todayString()) {
             return current.serverSpinsLeft.coerceAtLeast(0)
         }
@@ -1239,13 +1586,20 @@ class FamilyStore(context: Context, api: BackendApi? = null) {
         return current.lastCheckInDate == todayString()
     }
 
-    /** Claims a finished task's reward. Returns false when not done / already claimed. */
+    /**
+     * Claims a finished task's reward. Returns false when not done /
+     * already claimed. The claim pays the task's coins AND its family
+     * EXP ([FamilyTask.expReward], level-ups included) — the local
+     * stand-in for the server's once-only award at the threshold.
+     * (Sign-in is never claimable this way: check-in awards it at
+     * once and marks the task claimed.)
+     */
     fun claimTask(taskId: String): Boolean {
         val current = _family.value ?: return false
         val task = current.tasks.firstOrNull { it.id == taskId } ?: return false
         if (!task.done || task.claimed) return false
         update { family ->
-            family.copy(
+            val claimed = family.copy(
                 walletBalance = family.walletBalance + task.rewardCoins,
                 tasks = family.tasks.map {
                     if (it.id == taskId) it.copy(claimed = true) else it
@@ -1254,13 +1608,19 @@ class FamilyStore(context: Context, api: BackendApi? = null) {
                     id = newId(), label = "Task reward: ${task.title}", amount = task.rewardCoins, time = nowTimeString(),
                 ),
             )
+            addFamilyExp(claimed, task.expReward)
         }
         return true
     }
 
-    /** Records a room visit (marks the "Visit the family room" task). */
+    /**
+     * Records a room visit: +1 minute on the stay-20-minutes task.
+     * (The detail screen already reports that same 1 minute to the
+     * server with `reportTaskProgressOnServer("stay", 1)`; this is
+     * the local mirror of it. Mic minutes come from the server.)
+     */
     fun recordRoomVisit() {
-        update { family -> family.copy(tasks = bumpTask(family.tasks, "room")) }
+        update { family -> family.copy(tasks = bumpTask(family.tasks, "stay20")) }
     }
 
     /** Adds a Trends post. Returns false when the text is blank. */
@@ -1271,7 +1631,6 @@ class FamilyStore(context: Context, api: BackendApi? = null) {
                 posts = listOf(
                     FamilyPost(id = postId ?: newId(), author = author, text = text.trim(), time = "Just now"),
                 ) + family.posts,
-                tasks = bumpTask(family.tasks, "post"),
             )
         }
         return true
@@ -1633,12 +1992,11 @@ class FamilyStore(context: Context, api: BackendApi? = null) {
      * Daily check-in. Returns the coins awarded, or null when no
      * check-in was applied (already done today, or no server
      * answer — local state kept). Local-only when disconnected
-     * (100 coins + 50 EXP, as before); server coins when connected
-     * (8,100 on a fresh check-in). Server EXP is never added
-     * locally — see [applyFamilyCheckIn].
+     * (8,100 coins + 405,000 EXP, the server values); server coins
+     * + server EXP when connected (see [applyFamilyCheckIn]).
      */
     suspend fun checkInOnServer(): Long? {
-        if (!hasApi) return if (checkIn()) 100L else null
+        if (!hasApi) return if (checkIn()) 8_100L else null
         val userId = currentUserId() ?: return null
         val result = remote.checkIn(userId, _family.value)
         if (result.family != null) save(result.family)
@@ -1648,8 +2006,9 @@ class FamilyStore(context: Context, api: BackendApi? = null) {
     /**
      * Lucky wheel spin. Returns the prize coins, or null when no
      * spin happened (no spins left, or no server answer — local
-     * state kept). Local-only when disconnected (3 spins/day, local
-     * prizes); one server spin per day when connected.
+     * state kept). Local-only when disconnected (1 spin/day, the 8
+     * level-scaled segments); one server spin per day when
+     * connected.
      */
     suspend fun spinWheelOnServer(): Long? {
         if (!hasApi) return spinWheel()
