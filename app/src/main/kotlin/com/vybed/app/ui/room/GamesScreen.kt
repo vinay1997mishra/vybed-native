@@ -58,6 +58,7 @@ private data class RoomGame(
 private enum class GameOpen {
     LUDO_LOCAL, GIRLS_PARTY, GREEDY_GIRL, FRUIT_PARTY,
     LUCKY_NUMBER, LUCKY_POUCH, ROCKET, GAME_ROOMS,
+    H5_GIRLS_PARTY, H5_GREEDY_GIRL,
 }
 
 private val RoomGames: List<RoomGame> = listOf(
@@ -69,6 +70,8 @@ private val RoomGames: List<RoomGame> = listOf(
     RoomGame("Lucky Pouch", "Red pocket for the room", "\uD83E\uDDE7", GameOpen.LUCKY_POUCH),
     RoomGame("Rocket Launch", "Launch a rocket — reward chest", "\uD83D\uDE80", GameOpen.ROCKET),
     RoomGame("Game Rooms", "Voice + chat + gifts + games, one room", "\uD83C\uDFAE", GameOpen.GAME_ROOMS),
+    RoomGame("Girls Party (web)", "H5 web version — 75% overlay over the room", "\uD83C\uDF10", GameOpen.H5_GIRLS_PARTY),
+    RoomGame("Greedy Girl (web)", "H5 web version — 75% overlay over the room", "\uD83C\uDF10", GameOpen.H5_GREEDY_GIRL),
 )
 
 /**
@@ -96,6 +99,10 @@ fun GamesScreen(
 ) {
     var open by remember { mutableStateOf<GameOpen?>(null) }
     var ludoPlayers by remember { mutableStateOf<Int?>(null) }
+    // H5 game overlay (Batch 2 part 4): the web version of a game
+    // plays in the 75% bottom overlay over the room (Flutter
+    // `room_screen.dart:13617`), not as a full screen.
+    var h5Overlay by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = open == GameOpen.LUCKY_NUMBER || open == GameOpen.LUCKY_POUCH || open == GameOpen.ROCKET) { open = null }
 
@@ -182,7 +189,13 @@ fun GamesScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(VybeDColors.PurpleCard)
-                                .clickable { open = game.open }
+                                .clickable {
+                                    when (game.open) {
+                                        GameOpen.H5_GIRLS_PARTY -> h5Overlay = "girls-party"
+                                        GameOpen.H5_GREEDY_GIRL -> h5Overlay = "greedy-girl"
+                                        else -> open = game.open
+                                    }
+                                }
                                 .padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -243,6 +256,25 @@ fun GamesScreen(
                         onClose = { open = null },
                     )
                 }
+            }
+        }
+
+        // ---- H5 game overlay (75% bottom overlay over the room) ----
+        // The web version of a party game plays here, over the room,
+        // with the room still visible above it (Flutter
+        // `room_screen.dart:13617`). The X in the H5 header closes
+        // just the overlay, never the room.
+        val overlayKey = h5Overlay
+        if (overlayKey != null) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                H5GameOverlay(
+                    pageKey = overlayKey,
+                    navGuard = navGuard,
+                    onClose = { h5Overlay = null },
+                )
             }
         }
     }

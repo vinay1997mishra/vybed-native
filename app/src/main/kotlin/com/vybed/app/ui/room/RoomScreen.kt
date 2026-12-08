@@ -7,9 +7,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,12 +44,18 @@ import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +65,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +79,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -74,8 +92,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.gifts.GiftCategory
+import com.vybed.app.ui.me.SharingScreen
 import com.vybed.app.ui.me.VipCatalog
 import com.vybed.app.ui.message.isSeen
 import com.vybed.app.ui.navigation.NavGuard
@@ -135,6 +155,8 @@ fun RoomScreen(
     onOwnerIdChanged: ((oldId: String, newId: String) -> Unit)? = null,
     /** Fired with the deleted room's id AFTER a successful delete, so the caller can drop it from the Party list (ghost-room guard). */
     onRoomDeleted: ((String) -> Unit)? = null,
+    /** Fired when a cross-room top banner is confirmed (Flutter `_onTopBannerTap`). */
+    onOpenRoom: ((String) -> Unit)? = null,
 ) {
     val viewModel: RoomViewModel = viewModel(
         factory = RoomViewModel.factory(room, appState),
@@ -158,6 +180,44 @@ fun RoomScreen(
     val luckyPackagesActive by viewModel.luckyPackagesActive.collectAsState()
     val lastSentGift by viewModel.lastSentGift.collectAsState()
     val myVipLevel by appState.vipLevel.collectAsState()
+    // Batch 2 part 4: seat reactions + generic top-banner queue.
+    val seatReactions by viewModel.seatReactions.collectAsState()
+    val currentTopBanner by viewModel.currentTopBanner.collectAsState()
+
+    // Generic banner rotation (Flutter `_showNextTopBanner` — 4s per
+    // banner, one at a time through the queue).
+    val rotatingBanner = currentTopBanner
+    LaunchedEffect(rotatingBanner) {
+        if (rotatingBanner != null) {
+            delay(4_000L)
+            viewModel.dismissTopBanner()
+        }
+    }
+
+    // Seat-reaction timers (Flutter: emoji 3s, panda 5s). The
+    // ViewModel sets the reaction; this clears it when its time is
+    // up (clear is a no-op when a newer reaction replaced it).
+    LaunchedEffect(seatReactions) {
+        seatReactions.forEach { (userId, reaction) ->
+            launch {
+                delay(seatReactionDurationMillis(reaction.isPanda))
+                viewModel.clearSeatReaction(userId, reaction.messageId)
+            }
+        }
+    }
+
+    // Batch 2 part 4 chat state: mention query, image picker, message
+    // options, room info, sharing, cross-room banner confirm.
+    var chatInputFocused by remember { mutableStateOf(false) }
+    var optionsMessage by remember { mutableStateOf<LocalChatMessage?>(null) }
+    var showRoomInfo by remember { mutableStateOf(false) }
+    var showSharing by remember { mutableStateOf(false) }
+    var pendingBannerRoom by remember { mutableStateOf<String?>(null) }
+    val imagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        uri?.let { viewModel.sendImageMessageLocal(it.toString()) }
+    }
     // Equipped cosmetics (vehicle for the entry effect).
     val context = LocalContext.current
     val cosmeticsStore = remember(context) { CosmeticsStore(context) }
@@ -369,7 +429,13 @@ fun RoomScreen(
                         .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    // Tap the title (room DP + name) opens the room
+                    // information dialog (Flutter `_showRoomInformation`).
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showRoomInfo = true },
+                    ) {
                         Text(
                             text = uiState.roomName,
                             color = Color.White,
@@ -427,6 +493,22 @@ fun RoomScreen(
                             )
                         }
                     }
+                    IconButton(onClick = { showRoomInfo = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = "Room information",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    IconButton(onClick = { showSharing = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Share room",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                     IconButton(onClick = { onMinimize?.invoke() }) {
                         Icon(
                             imageVector = Icons.Default.Remove,
@@ -464,7 +546,7 @@ fun RoomScreen(
                 // Same slide animation as every top banner: right se
                 // aao → ruko → left me jao (13:37 IST).
                 AnimatedVisibility(
-                    visible = globalLuckyBanner == null && luckyPackagesActive,
+                    visible = globalLuckyBanner == null && currentTopBanner == null && luckyPackagesActive,
                     enter = slideInHorizontally(
                         animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS),
                         initialOffsetX = { it },
@@ -503,6 +585,38 @@ fun RoomScreen(
                     lastTopBanner?.let { LuckyTopBanner(banner = it) }
                 }
 
+                // ---- Generic top banner (gift / rocket / game / VIP /
+                // event — Batch 2 part 4, Flutter `_enqueueTopBanner` +
+                // `TopRoomBanner`) ---- One banner at a time in the same
+                // shared slot: the Lucky banner wins while it shows,
+                // the packages banner only fills the slot when this one
+                // is free. Same slide: right → hold → left. Tap a
+                // banner for another room asks "Enter this room?" first.
+                val genericBanner = currentTopBanner
+                AnimatedVisibility(
+                    visible = globalLuckyBanner == null && genericBanner != null,
+                    enter = slideInHorizontally(
+                        animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS),
+                        initialOffsetX = { it },
+                    ) + fadeIn(animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS)),
+                    exit = slideOutHorizontally(
+                        animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS),
+                        targetOffsetX = { -it },
+                    ) + fadeOut(animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS)),
+                ) {
+                    genericBanner?.let { item ->
+                        TopBannerView(
+                            item = item,
+                            onTap = {
+                                val targetRoom = item.roomId
+                                if (!targetRoom.isNullOrBlank() && targetRoom != room.id) {
+                                    pendingBannerRoom = targetRoom
+                                }
+                            },
+                        )
+                    }
+                }
+
                 // ---- (b) Seats grid ----
                 // Extracted (SeatGrid): its params are plain data, so a
                 // chat-line or mic change does not re-run the grid items —
@@ -514,6 +628,8 @@ fun RoomScreen(
                     muted = uiState.muted,
                     mutedUserIds = uiState.mutedUserIds,
                     lockedSeats = uiState.lockedSeats,
+                    seatReactions = seatReactions,
+                    roleFor = { userId -> viewModel.roleFor(userId) },
                     seatName = ::seatName,
                     onSeatTap = ::onSeatTap,
                 )
@@ -524,23 +640,88 @@ fun RoomScreen(
                 // chat clear never reuses the wrong item slots (blink fix).
                 RoomChatList(
                     messages = uiState.messages,
+                    ownerName = room.ownerName,
+                    ownerId = room.ownerUserId,
+                    adminUserIds = uiState.adminUserIds,
+                    onMessageOptions = { optionsMessage = it },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(start = 12.dp, end = 12.dp, top = 8.dp),
                 )
+                // ---- @mention suggestions (Flutter `MentionSuggestionList`) ----
+                // Typing "@" shows the seated users above the input box;
+                // tap one to insert "@Name ". Losing focus closes the list.
+                val mentionQuery = if (chatInputFocused) parseMentionQuery(draft, draft.length) else null
+                val mentionList = mentionQuery?.let { query ->
+                    mentionCandidates(
+                        query.query,
+                        seatedList.map { id ->
+                            MentionCandidate(id, seatName(id))
+                        },
+                    )
+                } ?: emptyList()
+                if (mentionList.isNotEmpty() && mentionQuery != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(VybeDColors.PurpleMid)
+                            .padding(vertical = 4.dp),
+                    ) {
+                        mentionList.forEach { candidate ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val (newText, _) = insertMention(
+                                            draft, mentionQuery, candidate, draft.length,
+                                        )
+                                        draft = newText
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                UserAvatar(
+                                    imageUrl = null,
+                                    displayName = candidate.displayName,
+                                    modifier = Modifier.size(28.dp),
+                                    fontSize = 12.sp,
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = candidate.displayName,
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    IconButton(onClick = { imagePicker.launch("image/*") }) {
+                        Icon(
+                            imageVector = Icons.Default.Image,
+                            contentDescription = "Send a photo",
+                            tint = VybeDColors.Gold,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
                         placeholder = { Text("Type a message…", color = VybeDColors.Muted) },
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { chatInputFocused = it.isFocused },
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     IconButton(onClick = ::sendDraft) {
@@ -635,6 +816,115 @@ fun RoomScreen(
                         onNotice = ::notice,
                     )
                 }
+            }
+            if (showSharing) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    SharingScreen(
+                        title = uiState.roomName,
+                        roomId = room.roomNumber,
+                        navGuard = navGuard,
+                        onBack = { showSharing = false },
+                    )
+                }
+            }
+
+            // ---- Room information dialog (Flutter `_showRoomInformation`) ----
+            if (showRoomInfo) {
+                RoomInfoDialog(
+                    roomName = uiState.roomName,
+                    roomNumber = room.roomNumber,
+                    themeLabel = RoomTheme.entries.firstOrNull { it.id == uiState.themeId }?.label
+                        ?: uiState.themeId,
+                    roomLevel = viewModel.roomLevel(),
+                    announcement = uiState.announcement,
+                    roomMode = uiState.roomMode,
+                    onClose = { showRoomInfo = false },
+                )
+            }
+
+            // ---- Cross-room banner confirm (Flutter `_onTopBannerTap`) ----
+            // "Enter this room?" — Cancel stays, Confirm leaves this
+            // room and opens the target (the shell switches rooms).
+            val bannerTarget = pendingBannerRoom
+            if (bannerTarget != null) {
+                AlertDialog(
+                    onDismissRequest = { pendingBannerRoom = null },
+                    title = { Text("Enter this room?", color = Color.White) },
+                    text = {
+                        Text(
+                            "Tip: Swipe left on the floating panel to close it quickly",
+                            color = VybeDColors.Muted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                pendingBannerRoom = null
+                                onOpenRoom?.invoke(bannerTarget)
+                            },
+                        ) { Text("Confirm", color = VybeDColors.Gold) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingBannerRoom = null }) {
+                            Text("Cancel", color = Color.White)
+                        }
+                    },
+                    containerColor = VybeDColors.PurpleMid,
+                )
+            }
+
+            // ---- Chat message options (Flutter `_showChatMessageOptions`:
+            // Copy + Report; Delete is the local moderation companion) ----
+            val messageOptions = optionsMessage
+            if (messageOptions != null) {
+                val canDelete = messageOptions.isMine || viewModel.isRoomOwner ||
+                    viewModel.myUserId in uiState.adminUserIds
+                AlertDialog(
+                    onDismissRequest = { optionsMessage = null },
+                    title = { Text("Message options", color = Color.White) },
+                    text = {
+                        Text(
+                            messageOptions.text.ifBlank { "[Photo]" },
+                            color = VybeDColors.Muted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                                    as ClipboardManager
+                                clipboard.setPrimaryClip(
+                                    ClipData.newPlainText(
+                                        "VybeD message",
+                                        messageOptions.text.ifBlank { "[Photo]" },
+                                    ),
+                                )
+                                optionsMessage = null
+                                notice("Copied")
+                            },
+                        ) { Text("Copy", color = VybeDColors.Gold) }
+                    },
+                    dismissButton = {
+                        Row {
+                            if (canDelete) {
+                                TextButton(
+                                    onClick = {
+                                        viewModel.deleteChatMessage(messageOptions.id)
+                                        optionsMessage = null
+                                        notice("Message deleted (local only).")
+                                    },
+                                ) { Text("Delete", color = VybeDColors.Danger) }
+                            }
+                            TextButton(
+                                onClick = {
+                                    optionsMessage = null
+                                    sheet = RoomSheet.REPORT
+                                },
+                            ) { Text("Report", color = Color.White) }
+                        }
+                    },
+                    containerColor = VybeDColors.PurpleMid,
+                )
             }
 
             // ---- Bottom sheets ----
@@ -849,6 +1139,8 @@ private fun SeatGrid(
     muted: Boolean,
     mutedUserIds: Set<String>,
     lockedSeats: Set<Int>,
+    seatReactions: Map<String, SeatReaction>,
+    roleFor: (String) -> SeatRole,
     seatName: (String) -> String,
     onSeatTap: (Int) -> Unit,
 ) {
@@ -868,6 +1160,8 @@ private fun SeatGrid(
                 isMuted = index == mySeatIndex && muted ||
                     (occupantId != null && occupantId in mutedUserIds),
                 isLocked = index !in seatedList.indices && index in lockedSeats,
+                reaction = occupantId?.let { seatReactions[it] },
+                role = occupantId?.let { roleFor(it) } ?: SeatRole.MEMBER,
                 onTap = { onSeatTap(index) },
             )
         }
@@ -879,13 +1173,30 @@ private fun SeatGrid(
  * [SeatGrid]. Items are keyed by [LocalChatMessage.id] (stable, never
  * an index): appending a line does not re-lay out the old lines, and
  * clearing the chat cannot show the old sender/text in a reused slot.
+ *
+ * Batch 2 part 4: auto-scroll to the latest message on every new
+ * line (Flutter `_scrollChatToLatest`, `room_screen.dart:1030`) and
+ * long-press message options (Flutter `_showChatMessageOptions`).
  */
 @Composable
 private fun RoomChatList(
     messages: List<LocalChatMessage>,
+    ownerName: String,
+    ownerId: String,
+    adminUserIds: Set<String>,
+    onMessageOptions: (LocalChatMessage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val listState = rememberLazyListState()
+    // Auto-scroll: every new line jumps to the latest (Flutter
+    // `_scrollChatToLatest` — jumpTo max offset).
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.scrollToItem(chatScrollTarget(messages.size))
+        }
+    }
     LazyColumn(
+        state = listState,
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -899,10 +1210,23 @@ private fun RoomChatList(
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
+                val role = seatRoleFor(
+                    message.senderId ?: "",
+                    ownerId,
+                    adminUserIds,
+                ).let { computed ->
+                    // Placeholder lines carry no sender id — fall back
+                    // to the owner's name (the welcome row is the owner).
+                    if (message.senderId.isNullOrBlank() && message.senderName == ownerName) {
+                        SeatRole.OWNER
+                    } else {
+                        computed
+                    }
+                }
                 ChatBubble(
-                    isMine = message.isMine,
-                    senderName = message.senderName,
-                    text = message.text,
+                    message = message,
+                    role = role,
+                    onLongPress = { onMessageOptions(message) },
                 )
             }
         }
@@ -916,29 +1240,78 @@ private fun RoomChatList(
  * purple bubble, left side, tail on the left. The tail is drawn with
  * `drawBehind` so it juts out past the bubble's rounded edge (no clip
  * — the LazyColumn's 12dp side padding leaves room for it).
+ *
+ * Batch 2 part 4: the sender line carries the owner red-home /
+ * admin blue-person tag (Flutter `room_screen.dart:3595,5134`); a
+ * photo message renders its image (Flutter `_sendRoomImage`); the
+ * owner welcome row shows the owner's GIF DP; long-press opens the
+ * message options (Flutter `_showChatMessageOptions`).
  */
 @Composable
-private fun ChatBubble(isMine: Boolean, senderName: String, text: String) {
+private fun ChatBubble(
+    message: LocalChatMessage,
+    role: SeatRole,
+    onLongPress: () -> Unit,
+) {
+    val isMine = message.isMine
     val bubbleColor = if (isMine) {
         VybeDColors.Gold.copy(alpha = 0.22f)
     } else {
         VybeDColors.PurpleCard
     }
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = {}, onLongClick = onLongPress),
         horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
     ) {
-        Text(
-            text = senderName,
-            color = if (isMine) {
-                VybeDColors.Gold
-            } else {
-                VybeDColors.MutedDark
-            },
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 2.dp),
-        )
+        ) {
+            // Owner welcome row: the owner's GIF DP rides the row.
+            if (message.isWelcomeOwner) {
+                UserAvatar(
+                    imageUrl = null,
+                    displayName = message.senderName,
+                    modifier = Modifier.size(22.dp),
+                    fontSize = 10.sp,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            Text(
+                text = message.senderName,
+                color = if (isMine) {
+                    VybeDColors.Gold
+                } else {
+                    VybeDColors.MutedDark
+                },
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            // Owner red home / admin blue person tag.
+            when (role) {
+                SeatRole.OWNER -> {
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Default.Home,
+                        contentDescription = "Room owner",
+                        tint = Color(0xFFE53935),
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+                SeatRole.ADMIN -> {
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = "Room admin",
+                        tint = Color(0xFF2196F3),
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+                SeatRole.MEMBER -> Unit
+            }
+        }
         Box(
             modifier = Modifier
                 .drawBehind {
@@ -962,11 +1335,28 @@ private fun ChatBubble(isMine: Boolean, senderName: String, text: String) {
                 .background(bubbleColor)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            Text(
-                text = text,
-                color = Color.White,
-                fontSize = 14.sp,
-            )
+            Column {
+                // Photo message: the image (local content URI until an
+                // uploaded key lands) + any caption text.
+                val imageKey = message.imageKey
+                if (!imageKey.isNullOrBlank()) {
+                    AsyncImage(
+                        model = imageKey,
+                        contentDescription = "Photo message",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                    )
+                }
+                if (message.text.isNotBlank()) {
+                    Text(
+                        text = message.text,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                    )
+                }
+            }
         }
     }
 }
@@ -986,6 +1376,11 @@ fun seatSizeDp(seatCount: Int): Dp = when {
  * occupied, "+" when empty (a lock icon when locked). Tap an empty
  * seat to sit (local only), tap my own seat to stand up, tap another
  * seated user for the admin sheet.
+ *
+ * Batch 2 part 4: a seat reaction (emoji 3s / panda 5s) floats above
+ * the seat (Flutter `_showSeatReaction` / `_showSeatPandaEmote`),
+ * and the owner red-home / admin blue-person tag rides the tile
+ * (Flutter `room_screen.dart:3595,5134`).
  */
 @Composable
 private fun SeatTile(
@@ -994,6 +1389,8 @@ private fun SeatTile(
     isMine: Boolean,
     isMuted: Boolean,
     isLocked: Boolean,
+    reaction: SeatReaction?,
+    role: SeatRole,
     onTap: () -> Unit,
 ) {
     Column(
@@ -1002,6 +1399,27 @@ private fun SeatTile(
             .clickable(onClick = onTap),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // Seat reaction: emoji, or the panda emote name (the VAP
+        // video plays at connect time — locally a labelled chip).
+        val reactionText = reaction?.let {
+            if (it.isPanda) {
+                "Panda ${it.emoji.removePrefix("[panda:").removeSuffix("]")}"
+            } else {
+                it.emoji
+            }
+        }
+        if (reactionText != null) {
+            Text(
+                text = reactionText,
+                color = VybeDColors.Gold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.height(16.dp),
+            )
+        } else {
+            Spacer(modifier = Modifier.height(16.dp))
+        }
         Box(
             modifier = Modifier
                 .size(size)
@@ -1039,6 +1457,35 @@ private fun SeatTile(
                     textColor = Color(0xFFB1A6FF),
                     fontSize = if (size < 48.dp) 18.sp else 22.sp,
                 )
+                // Owner red home / admin blue person tag, top-left.
+                if (role != SeatRole.MEMBER) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (role == SeatRole.OWNER) Color(0xFFE53935)
+                                else Color(0xFF2196F3),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (role == SeatRole.OWNER) {
+                                Icons.Default.Home
+                            } else {
+                                Icons.Default.Person
+                            },
+                            contentDescription = if (role == SeatRole.OWNER) {
+                                "Room owner"
+                            } else {
+                                "Room admin"
+                            },
+                            tint = Color.White,
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
+                }
                 // Mic badge, bottom-right (local state: only my mic flips).
                 Box(
                     modifier = Modifier
@@ -1115,4 +1562,124 @@ private fun RoomBottomButton(
             fontWeight = FontWeight.SemiBold,
         )
     }
+}
+
+/**
+ * Generic top banner (Flutter `TopRoomBanner`, `top_room_banner.dart`):
+ * per-kind gradient (rocket levels get their own gradient), kind
+ * label above the text, entering-user avatar when present. Tapping a
+ * banner for another room asks "Enter this room?" first (handled by
+ * the caller).
+ */
+@Composable
+private fun TopBannerView(item: TopBannerItem, onTap: () -> Unit) {
+    val gradient = topBannerGradient(item.kind, item.rocketLevel)
+    val label = topBannerKindLabel(item.kind)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.horizontalGradient(
+                    gradient.map { Color(it) },
+                ),
+            )
+            .border(1.dp, VybeDColors.Gold.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .clickable(onClick = onTap)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        UserAvatar(
+            imageUrl = item.avatarUrl,
+            displayName = item.text,
+            modifier = Modifier.size(32.dp),
+            fontSize = 14.sp,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            if (label != null) {
+                Text(
+                    text = label,
+                    color = VybeDColors.Gold,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                )
+            }
+            Text(
+                text = item.text,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** One row of the room information dialog. */
+@Composable
+private fun RoomInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = VybeDColors.Muted,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+/**
+ * Room information dialog (Flutter `_showRoomInformation`,
+ * `room_screen.dart:1999`): cover/theme, ID, name, level, country,
+ * announcement, mode. Read-only rows — editing lives in Room
+ * settings.
+ */
+@Composable
+private fun RoomInfoDialog(
+    roomName: String,
+    roomNumber: String,
+    themeLabel: String,
+    roomLevel: Int,
+    announcement: String,
+    roomMode: String,
+    onClose: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Room information", color = Color.White) },
+        text = {
+            Column {
+                RoomInfoRow("Room cover", themeLabel)
+                RoomInfoRow("Room ID", roomNumber)
+                RoomInfoRow("Room name", roomName)
+                RoomInfoRow("Room level", "Lv$roomLevel")
+                RoomInfoRow("Room country", "-")
+                RoomInfoRow(
+                    "Room announcement",
+                    announcement.ifBlank { "No announcement" },
+                )
+                RoomInfoRow("Room mode", roomMode)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onClose) {
+                Text("Close", color = VybeDColors.Gold)
+            }
+        },
+        containerColor = VybeDColors.PurpleMid,
+    )
 }

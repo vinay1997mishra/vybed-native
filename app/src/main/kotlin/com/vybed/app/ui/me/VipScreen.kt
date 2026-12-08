@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -29,8 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,6 +41,9 @@ import com.vybed.app.data.api.BackendApi
 import com.vybed.app.data.api.VipDailyRewardResponse
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.NavGuard
+import com.vybed.app.ui.room.vipExpBoostText
+import com.vybed.app.ui.room.vipNameColorArgb
+import com.vybed.app.ui.room.vipNameGradientArgb
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
@@ -111,6 +117,7 @@ fun VipScreen(
             level = level,
             navGuard = navGuard,
             onBack = { openLevel = null },
+            onLevelChange = { openLevel = it },
         )
         return
     }
@@ -335,7 +342,12 @@ fun VipScreen(
 
 /** Per-level detail: privileges + rewards for one VIP level. */
 @Composable
-private fun VipLevelDetailScreen(level: Int, navGuard: NavGuard, onBack: () -> Unit) {
+private fun VipLevelDetailScreen(
+    level: Int,
+    navGuard: NavGuard,
+    onBack: () -> Unit,
+    onLevelChange: (Int) -> Unit = {},
+) {
     BackHandler { onBack() }
     Scaffold(containerColor = Color.Transparent) { padding ->
         Column(
@@ -346,13 +358,99 @@ private fun VipLevelDetailScreen(level: Int, navGuard: NavGuard, onBack: () -> U
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             MeSubHeader(title = "VIP $level", navGuard = navGuard, onBack = onBack)
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            // Batch 2 part 4: level tabs — step to the previous / next
+            // level without going back to the list.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (level > 1) {
+                    Text(
+                        text = "‹ VIP ${level - 1}",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(VybeDColors.PurpleMid)
+                            .clickable { navGuard.tryNavigate { onLevelChange(level - 1) } }
+                            .padding(vertical = 8.dp, horizontal = 12.dp),
+                    )
+                }
+                if (level < VipData.MAX_LEVEL) {
+                    Text(
+                        text = "VIP ${level + 1} ›",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(VybeDColors.PurpleMid)
+                            .clickable { navGuard.tryNavigate { onLevelChange(level + 1) } }
+                            .padding(vertical = 8.dp, horizontal = 12.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = VipData.levelName(level),
                 color = VybeDColors.Gold,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Black,
             )
+            Spacer(modifier = Modifier.height(12.dp))
+            // Batch 2 part 4: EXP bar — thresholds from
+            // `VipCatalog.totalExpForLevel` (no fake current-EXP fill:
+            // the bar marks this level's position in the 1–18 ladder,
+            // and the text states the EXP to the next level).
+            MeSectionLabel("VIP EXP")
+            Spacer(modifier = Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { vipLevelPositionFraction(level) },
+                color = VybeDColors.Gold,
+                trackColor = VybeDColors.PurpleMid,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (level >= VipData.MAX_LEVEL) {
+                    "Max level — %,d EXP total".format(VipCatalog.totalExpForLevel(level))
+                } else {
+                    "Level $level of ${VipData.MAX_LEVEL} — %,d EXP to VIP ${level + 1} (EXP boost ${vipExpBoostText(level)})".format(
+                        vipExpToNextLevel(level),
+                    )
+                },
+                color = VybeDColors.Muted,
+                fontSize = 12.sp,
+            )
+            MeSpacer()
+            // Batch 2 part 4: name colour / gradient (Flutter
+            // `vip_screen.dart` — gold from VIP8, purple from VIP5,
+            // gradient from VIP5). The sample shows how your name
+            // looks at this level.
+            MeSectionLabel("Your name at VIP $level")
+            Spacer(modifier = Modifier.height(8.dp))
+            val gradient = vipNameGradientArgb(level)
+            if (gradient != null) {
+                Text(
+                    text = "Your name",
+                    style = TextStyle(
+                        brush = Brush.linearGradient(
+                            gradient.map { Color(it) },
+                        ),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Black,
+                    ),
+                )
+            } else {
+                Text(
+                    text = "Your name",
+                    color = Color(vipNameColorArgb(level)),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Black,
+                )
+            }
             MeSpacer()
             MeSectionLabel("Rewards")
             Spacer(modifier = Modifier.height(8.dp))
@@ -388,6 +486,56 @@ private fun VipLevelDetailScreen(level: Int, navGuard: NavGuard, onBack: () -> U
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                 }
+            }
+            // Batch 2 part 4: "Also unlocked" — the 6 section
+            // privileges from the Flutter VIP policy that
+            // `VipData.privileges` does not carry (UI-only
+            // presentation; `VipData.kt` constants are untouched —
+            // Batch 3 owns the numbers).
+            val alsoUnlocked = missingVipSectionPrivilegesFor(level)
+            if (alsoUnlocked.isNotEmpty()) {
+                MeSpacer()
+                MeSectionLabel("Also unlocked")
+                Spacer(modifier = Modifier.height(8.dp))
+                for (privilege in alsoUnlocked) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(VybeDColors.PurpleMid)
+                            .padding(vertical = 10.dp, horizontal = 14.dp),
+                    ) {
+                        Text(privilege.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(privilege.description, color = VybeDColors.Muted, fontSize = 12.sp)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+            }
+            // Batch 2 part 4: identity grid (Flutter
+            // `vip_section_screen.dart` `_identityItems`) — what this
+            // level's VIP identity includes.
+            MeSpacer()
+            MeSectionLabel("VIP identity")
+            Spacer(modifier = Modifier.height(8.dp))
+            for (item in vipIdentityItemsFor(level, VipCatalog.animalForLevel(level))) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VybeDColors.PurpleMid)
+                        .padding(vertical = 10.dp, horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(item.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (item.note != null) {
+                        Text(item.note, color = VybeDColors.Gold, fontSize = 12.sp)
+                    }
+                    if (item.isNew) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("NEW", color = VybeDColors.Gold, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
             }
             Spacer(modifier = Modifier.height(16.dp))
         }

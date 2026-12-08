@@ -90,10 +90,23 @@ data class LocalChatMessage(
     val isSystem: Boolean = false,
     /** Stable id — every construction gets a fresh one; `copy()` keeps it. */
     val id: Long = RoomMessageIds.next(),
+    /** Image key for a photo message (Flutter `_sendRoomImage`); null = text only. */
+    val imageKey: String? = null,
+    /** Sender's user id (null for system/placeholder lines) — drives owner/admin tags. */
+    val senderId: String? = null,
+    /** Owner welcome row (Flutter `_applyWelcomeOwner`); shown with the owner's DP. */
+    val isWelcomeOwner: Boolean = false,
 )
 
 /** One block-effects toggle kind (Basic Tools -> Block effects). */
 enum class BlockEffectKind { GIFT, FRAME, ENTRY, VEHICLE }
+
+/** A seat reaction: an emoji (3s) or a panda emote (5s) on a seat. */
+data class SeatReaction(
+    val emoji: String,
+    val isPanda: Boolean,
+    val messageId: String,
+)
 
 /** BGM repeat mode: off -> all -> one. */
 enum class BgmRepeat { OFF, ALL, ONE }
@@ -215,6 +228,10 @@ data class RoomUiState(
     val incomingSeatInviteSeat: Int? = null,
     /** Display names from the server member list (id -> name). */
     val memberNames: Map<String, String> = emptyMap(),
+    /** Lifetime gift coins sent in this room (drives the room level). */
+    val giftLifetimeTotal: Long = 0L,
+    /** After a chat clear the welcome-owner row must not come back (Flutter). */
+    val welcomeSuppressed: Boolean = false,
 )
 
 /** LOCAL PLACEHOLDER guest seats — backend later. Id -> display name. */
@@ -287,6 +304,7 @@ internal fun RoomUiState.withGiftSendApplied(
         giftCombo = giftCombo + 1,
         lastGiftName = gift.name,
         counterValue = counter,
+        giftLifetimeTotal = giftLifetimeTotal + gift.coinCost * count,
         messages = messages + LocalChatMessage(
             senderName = "",
             text = "You sent ${gift.name} x$count to $count " +
@@ -329,6 +347,71 @@ internal fun RoomUiState.withOwnerIdChanged(
             if (id in oldUserIds) newUserId else id
         },
     )
+}
+
+/**
+ * Pure welcome-owner transition (Flutter `_applyWelcomeOwner`,
+ * `room_screen.dart:647`): the welcome message goes by the ROOM
+ * OWNER's name. Idempotent — a matching row is left alone. After a
+ * chat clear (`welcomeSuppressed`) the row never comes back. The
+ * existing owner greeting line becomes the canonical row (same
+ * position, no duplicate); otherwise the row is inserted first.
+ */
+internal fun RoomUiState.withWelcomeOwnerApplied(ownerName: String, ownerId: String = ""): RoomUiState {
+    if (welcomeSuppressed) return this
+    if (messages.any { it.isWelcomeOwner }) return this
+    val ownerRow = LocalChatMessage(
+        senderName = ownerName,
+        text = "Welcome to the room",
+        senderId = ownerId.ifBlank { null },
+        isWelcomeOwner = true,
+    )
+    val ownerIndex = messages.indexOfFirst { !it.isSystem && it.senderName == ownerName }
+    val newMessages = if (ownerIndex >= 0) {
+        messages.toMutableList().also { it[ownerIndex] = ownerRow }
+    } else {
+        listOf(ownerRow) + messages
+    }
+    return copy(messages = newMessages)
+}
+
+/** Pure gift-announcement chat line (Flutter `_isRoomGiftAnnouncement`). */
+internal fun RoomUiState.withGiftAnnouncement(
+    senderName: String,
+    giftName: String,
+    receiverName: String,
+): RoomUiState = copy(
+    messages = messages + LocalChatMessage(
+        senderName = "",
+        text = "$senderName sent $giftName to $receiverName",
+        isSystem = true,
+    ),
+)
+
+/** Pure chat-message delete (drops the message with [id]). */
+internal fun RoomUiState.withChatMessageDeleted(id: Long): RoomUiState =
+    copy(messages = messages.filter { it.id != id })
+
+/**
+ * Pure seat-reaction show: sets [reaction] on [userId]'s seat
+ * (a panda replaces any text emoji there); a re-delivery of the
+ * same message id is a no-op.
+ */
+internal fun Map<String, SeatReaction>.withReactionShown(
+    userId: String,
+    reaction: SeatReaction,
+): Map<String, SeatReaction> {
+    if (this[userId]?.messageId == reaction.messageId) return this
+    return this + (userId to reaction)
+}
+
+/** Pure seat-reaction clear — only when [messageId] still matches. */
+internal fun Map<String, SeatReaction>.withReactionCleared(
+    userId: String,
+    messageId: String,
+): Map<String, SeatReaction> {
+    if (this[userId]?.messageId != messageId) return this
+    return this - userId
 }
 
 /**
@@ -392,6 +475,9 @@ class RoomViewModel(
         // client is attached. Disconnected (null) this is a no-op —
         // refreshRoom() returns immediately, local state untouched.
         refreshRoom()
+        // Welcome-owner row (Flutter `_applyWelcomeOwner`): the room
+        // opens with the owner's welcome row, exactly once.
+        applyWelcomeOwnerRow()
     }
 
     /** True when a server client is attached (connect-time only). */
@@ -844,15 +930,20 @@ class RoomViewModel(
     fun sendMessageLocal(text: String) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
+        val message = LocalChatMessage(
+            senderName = myDisplayName,
+            text = trimmed,
+            isMine = true,
+            senderId = myUserId,
+        )
         _uiState.update {
-            it.copy(
-                messages = it.messages + LocalChatMessage(
-                    senderName = myDisplayName,
-                    text = trimmed,
-                    isMine = true,
-                ),
-            )
+            it.copy(messages = it.messages + message)
         }
+        // Seat reaction (Flutter `_syncSeatReactions`): my own
+        // emoji-only line shows on my seat.
+        syncSeatReactionForMessage(
+            myUserId, trimmed, message.id.toString(), System.currentTimeMillis(),
+        )
         // Server send (Flutter `_sendInlineMessage`): the local line
         // stays even when the server rejects it (e.g.
         // `content_blocked`) — only the small error is shown.
@@ -872,6 +963,179 @@ class RoomViewModel(
                 ),
             )
         }
+    }
+
+    /**
+     * Gift-announcement chat line (Flutter `_isRoomGiftAnnouncement`,
+     * audit §2 row 44): a gift event also lands in the chat, not
+     * just the overlay. My own sends already get a system line in
+     * [withGiftSendApplied]; this is the other-users line, called
+     * when a live gift event arrives (connect-time hook).
+     */
+    fun announceGift(senderName: String, giftName: String, receiverName: String) {
+        _uiState.update { it.withGiftAnnouncement(senderName, giftName, receiverName) }
+    }
+
+    /**
+     * Welcome-owner row (Flutter `_applyWelcomeOwner`,
+     * `room_screen.dart:647`): the welcome message goes by the ROOM
+     * OWNER's name with the owner's DP — never the logo. Idempotent:
+     * a matching row is left alone, so a re-apply never churns the
+     * list. After a chat clear the row must not come back
+     * (`welcomeSuppressed`). Locally the existing owner greeting
+     * line becomes the canonical row (same position, no duplicate).
+     */
+    fun applyWelcomeOwnerRow() {
+        _uiState.update { it.withWelcomeOwnerApplied(room.ownerName, room.ownerUserId) }
+    }
+
+    /** Room level from the lifetime gift total (Flutter: total ~/ 10M, 0–30). */
+    fun roomLevel(): Int = roomLevelFromGiftTotal(_uiState.value.giftLifetimeTotal)
+
+    /** Owner/admin/member tag for [userId] (owner red home, admin blue person). */
+    fun roleFor(userId: String): SeatRole =
+        seatRoleFor(userId, room.ownerUserId, _uiState.value.adminUserIds)
+
+    // ---- Seat reactions (Flutter `_showSeatReaction` / `_showSeatPandaEmote` /
+    // `_syncSeatReactions`, `room_screen.dart:1046,1074,1116`) ----
+    // The ViewModel sets the reaction synchronously; the timed clear
+    // (3s emoji / 5s panda) is driven by the UI's LaunchedEffect —
+    // same pattern as the Lucky banner dismiss — so this stays
+    // unit-testable without a Main dispatcher.
+
+    private val _seatReactions = MutableStateFlow<Map<String, SeatReaction>>(emptyMap())
+    val seatReactions: StateFlow<Map<String, SeatReaction>> = _seatReactions.asStateFlow()
+
+    fun seatReactionFor(userId: String): SeatReaction? = _seatReactions.value[userId]
+
+    /** Shows an emoji on [userId]'s seat for 3s (deduped by [messageId]). */
+    fun showSeatReaction(userId: String, emoji: String, messageId: String) {
+        if (userId.isEmpty() || emoji.isEmpty() || messageId.isEmpty()) return
+        _seatReactions.update { it.withReactionShown(userId, SeatReaction(emoji, false, messageId)) }
+    }
+
+    /**
+     * Shows a panda emote on [userId]'s seat for 5s. A panda replaces
+     * any text emoji on the same seat (Flutter — the panda is the
+     * bigger reaction). Unknown names are ignored.
+     */
+    fun showSeatPandaEmote(userId: String, emoteName: String, messageId: String) {
+        if (userId.isEmpty() || messageId.isEmpty() || !isPandaEmoteName(emoteName)) return
+        _seatReactions.update {
+            it.withReactionShown(userId, SeatReaction("[panda:$emoteName]", true, messageId))
+        }
+    }
+
+    /** Clears [userId]'s seat reaction — only when [messageId] still matches. */
+    fun clearSeatReaction(userId: String, messageId: String) {
+        _seatReactions.update { it.withReactionCleared(userId, messageId) }
+    }
+
+    /**
+     * Syncs one chat line into a seat reaction: the panda marker is
+     * checked first, then the emoji-only filter; lines older than 4s
+     * are ignored (Flutter `_syncSeatReactions` freshness guard).
+     * No-op for ordinary text.
+     */
+    fun syncSeatReactionForMessage(
+        userId: String,
+        text: String,
+        messageId: String,
+        createdAtMillis: Long,
+    ) {
+        if (userId.isEmpty() || messageId.isEmpty()) return
+        if (System.currentTimeMillis() - createdAtMillis > 4_000L) return
+        val panda = pandaEmoteNameFromMarker(text)
+        if (panda != null) {
+            showSeatPandaEmote(userId, panda, messageId)
+            return
+        }
+        val emoji = seatReactionFromText(text) ?: return
+        showSeatReaction(userId, emoji, messageId)
+    }
+
+    // ---- Generic top-banner queue (Flutter `_enqueueTopBanner` /
+    // `_showNextTopBanner`, `room_screen.dart:8685,8706`) ----
+    // One banner at a time, deduped by key, capped at 10. The Lucky
+    // win keeps its own broadcast slot; this queue is for gift /
+    // rocket / game / VIP / event kinds. Rotation (4s per banner) is
+    // driven by the UI's LaunchedEffect, like the Lucky banner.
+
+    private val _topBannerQueue = MutableStateFlow<List<TopBannerItem>>(emptyList())
+    val topBannerQueue: StateFlow<List<TopBannerItem>> = _topBannerQueue.asStateFlow()
+    private val _topBannerSeenKeys = mutableSetOf<String>()
+    private val _currentTopBanner = MutableStateFlow<TopBannerItem?>(null)
+    val currentTopBanner: StateFlow<TopBannerItem?> = _currentTopBanner.asStateFlow()
+
+    /** Enqueues a banner; starts the rotation when the slot is free. */
+    fun enqueueTopBanner(item: TopBannerItem) {
+        val (queue, seen) = com.vybed.app.ui.room.enqueueTopBanner(
+            _topBannerQueue.value, _topBannerSeenKeys, item,
+        )
+        _topBannerQueue.value = queue
+        _topBannerSeenKeys.clear()
+        _topBannerSeenKeys.addAll(seen)
+        if (_currentTopBanner.value == null) showNextTopBanner()
+    }
+
+    /** Shows the next queued banner (or clears the slot when empty). */
+    fun showNextTopBanner() {
+        val queue = _topBannerQueue.value
+        if (queue.isEmpty()) {
+            _currentTopBanner.value = null
+            return
+        }
+        _currentTopBanner.value = queue.first()
+        _topBannerQueue.value = queue.drop(1)
+    }
+
+    /** Dismisses the current banner and rotates to the next one. */
+    fun dismissTopBanner() {
+        _currentTopBanner.value = null
+        showNextTopBanner()
+    }
+
+    // ---- Image send + message delete (Flutter `_sendRoomImage`, `:11887`) ----
+
+    /**
+     * Sends a photo message: the local line carries the image key
+     * (rendered as a photo tile); the server send rides the same
+     * `sendRoomMessage` call with `imageKey` when connected.
+     * Blank keys are ignored. Local-only until the picker supplies a
+     * real uploaded key (connect-time upload, Batch 4).
+     */
+    fun sendImageMessageLocal(imageKey: String) {
+        val key = imageKey.trim()
+        if (key.isEmpty()) return
+        _uiState.update {
+            it.copy(
+                messages = it.messages + LocalChatMessage(
+                    senderName = myDisplayName,
+                    text = "",
+                    imageKey = key,
+                    isMine = true,
+                    senderId = myUserId,
+                ),
+            )
+        }
+        launchServer { api ->
+            api.sendRoomMessage(room.id, myUserId, "", key)
+        }
+    }
+
+    /**
+     * Deletes one chat message: my own, or any when I am the room
+     * owner / an admin. Returns false when the message is unknown
+     * or I may not delete it. (Flutter offers Copy + Report on
+     * long-press; delete is the local moderation companion.)
+     */
+    fun deleteChatMessage(id: Long): Boolean {
+        val state = _uiState.value
+        val message = state.messages.firstOrNull { it.id == id } ?: return false
+        val canDelete = message.isMine || isRoomOwner || myUserId in state.adminUserIds
+        if (!canDelete) return false
+        _uiState.update { it.withChatMessageDeleted(id) }
+        return true
     }
 
     // ---- Gifts ----
@@ -1625,6 +1889,9 @@ class RoomViewModel(
                         isSystem = true,
                     ),
                 ),
+                // The welcome-owner row must not come back after a
+                // clear (Flutter `_applyWelcomeOwner` + `_welcomeSuppressed`).
+                welcomeSuppressed = true,
             )
         }
         // Server clear (Flutter `_clearRoomChat`).

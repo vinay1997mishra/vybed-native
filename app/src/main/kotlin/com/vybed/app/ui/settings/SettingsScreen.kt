@@ -109,7 +109,15 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     }
 
     // Local-only toggle state — never leaves the phone.
-    var notificationsEnabled by remember { mutableStateOf(true) }
+    // Batch 2 part 4: the single "Notifications" switch is replaced
+    // by the five granular Flutter toggles
+    // (`settings_function_screens.dart` MessageNotificationScreen):
+    // messages / rooms / sound / vibration / floating-only-in-room,
+    // persisted in prefs under the same keys as Flutter.
+    val notificationStore = remember { NotificationSettingsStore(context) }
+    var notificationStates by remember {
+        mutableStateOf(NOTIFICATION_TOGGLES.associate { it.key to notificationStore.isEnabled(it.key) })
+    }
     var privacySecureEnabled by remember { mutableStateOf(false) }
 
     fun notice(text: String) {
@@ -145,13 +153,26 @@ fun SettingsScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             }
             Spacer(modifier = Modifier.height(16.dp))
 
-            // ---- Notifications toggle (local state only) ----
-            ToggleRow(
-                title = "Notifications",
-                subtitle = "Message and room notifications",
-                checked = notificationsEnabled,
-                onCheckedChange = { notificationsEnabled = it },
+            // ---- Notifications (five granular toggles, Flutter
+            // parity — persisted locally, same keys as Flutter) ----
+            Text(
+                text = "Notifications",
+                color = VybeDColors.Gold,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
             )
+            Spacer(modifier = Modifier.height(4.dp))
+            for (toggle in NOTIFICATION_TOGGLES) {
+                ToggleRow(
+                    title = toggle.title,
+                    subtitle = toggle.subtitle,
+                    checked = notificationStates[toggle.key] ?: toggle.defaultValue,
+                    onCheckedChange = { enabled ->
+                        notificationStore.setEnabled(toggle.key, enabled)
+                        notificationStates = notificationStates + (toggle.key to enabled)
+                    },
+                )
+            }
 
             // ---- Privacy / FLAG_SECURE toggle (local state only) ----
             ToggleRow(

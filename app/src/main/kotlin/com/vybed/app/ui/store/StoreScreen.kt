@@ -1,5 +1,11 @@
 package com.vybed.app.ui.store
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,10 +23,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +59,7 @@ import com.vybed.app.ui.me.UniqueIdScreen
 import com.vybed.app.ui.me.VipCatalog
 import com.vybed.app.ui.me.VipCatalogScreen
 import com.vybed.app.ui.me.VipData
+import com.vybed.app.ui.me.isValidFriendId
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.room.RoomTheme
 import com.vybed.app.ui.theme.VybeDColors
@@ -88,6 +99,8 @@ fun StoreScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     var category by remember { mutableStateOf(0) }
     var detail by remember { mutableStateOf<StoreItem?>(null) }
     var bagOpen by remember { mutableStateOf(false) }
+    // Batch 2 part 4: props (cosmetics) bag entry.
+    var propsOpen by remember { mutableStateOf(false) }
     var h5Open by remember { mutableStateOf(false) }
     var uniqueIdOpen by remember { mutableStateOf(false) }
     var vipCatalogOpen by remember { mutableStateOf(false) }
@@ -111,6 +124,10 @@ fun StoreScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     }
     if (bagOpen) {
         BagScreen(store = store, navGuard = navGuard, onBack = { bagOpen = false })
+        return
+    }
+    if (propsOpen) {
+        PropsScreen(store = store, navGuard = navGuard, onBack = { propsOpen = false })
         return
     }
     if (h5Open) {
@@ -158,6 +175,23 @@ fun StoreScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                 ) {
                     Text(
                         "🎒  My bag (${owned.size})",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VybeDColors.PurpleMid)
+                        .clickable { navGuard.tryNavigate { propsOpen = true } }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "Props bag",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
@@ -350,6 +384,13 @@ private fun StoreItemDetailScreen(
     val ownedItem = owned.firstOrNull { it.itemId == item.id }
     // Flutter parity: use is gated on the item's VIP level.
     val canUse = item.minVipLevel <= 0 || vipLevel >= item.minVipLevel
+    // Batch 2 part 4: gift-a-cosmetic state (Flutter
+    // `cosmetics_shop_screen.dart` — recipient ID → confirm →
+    // `purchaseCosmetic(userId, itemId, recipientUserId)`).
+    val myUserId by appState.userId.collectAsState()
+    var giftDialog by remember { mutableStateOf(false) }
+    var giftRecipient by remember { mutableStateOf("") }
+    var giftConfirm by remember { mutableStateOf<String?>(null) }
 
     Scaffold(containerColor = Color.Transparent) { padding ->
         Column(
@@ -389,6 +430,46 @@ private fun StoreItemDetailScreen(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            // ---- 3D preview (Flutter `cosmetics_shop_screen.dart:490`:
+            // item `glb_key` → 3D viewer) ----
+            // Honest placeholder: no real 3D engine ships in the app
+            // yet. The item turns slowly in a framed preview box
+            // (existing presentation pattern); the full GLB model
+            // loads from the server in the web store at connect time.
+            MeSectionLabel("3D preview")
+            Spacer(modifier = Modifier.height(8.dp))
+            val spin = rememberInfiniteTransition(label = "store-3d-preview")
+            val previewAngle by spin.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 6_000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "store-3d-preview-angle",
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(180.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(VybeDColors.PurpleMid)
+                    .border(1.dp, VybeDColors.Gold.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    item.emoji,
+                    fontSize = 96.sp,
+                    modifier = Modifier.rotate(previewAngle),
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "3D preview — the full 3D model (GLB) loads from the server in the web store.",
+                color = VybeDColors.Muted,
+                fontSize = 11.sp,
             )
             MeSpacer()
             if (item.rewardOnly) {
@@ -512,7 +593,103 @@ private fun StoreItemDetailScreen(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
-            MeLocalNote("Still preview shown on this phone — the 3D preview lives in the web store (Full store (web) above).")
+            // ---- Gift this item (Flutter gift-a-cosmetic) ----
+            // Local only: every native item is free (0 coins), so the
+            // confirm shows "free • permanent/<days>". No server
+            // `purchaseCosmetic` call — the gift is recorded locally
+            // and the real purchase happens at connect time.
+            if (!item.rewardOnly) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(VybeDColors.PurpleMid)
+                        .border(1.dp, VybeDColors.Gold, RoundedCornerShape(14.dp))
+                        .clickable { navGuard.tryNavigate { giftDialog = true } }
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Gift this item", color = VybeDColors.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            if (giftDialog) {
+                val confirmTarget = giftConfirm
+                AlertDialog(
+                    onDismissRequest = {
+                        giftDialog = false
+                        giftConfirm = null
+                        giftRecipient = ""
+                    },
+                    title = {
+                        Text("Gift ${item.name}", color = Color.White)
+                    },
+                    text = {
+                        if (confirmTarget != null) {
+                            Text(
+                                "Free" +
+                                    (if (item.permanent) " • permanent" else " • lasts ${item.durationDays} days") +
+                                    ". Send to $confirmTarget?",
+                                color = VybeDColors.Muted,
+                            )
+                        } else {
+                            Column {
+                                Text(
+                                    "Enter the recipient's VybeD ID.",
+                                    color = VybeDColors.Muted,
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                OutlinedTextField(
+                                    value = giftRecipient,
+                                    onValueChange = { giftRecipient = it.filter { ch -> ch.isDigit() } },
+                                    label = { Text("Recipient VybeD ID", color = VybeDColors.Muted) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                if (confirmTarget != null) {
+                                    giftDialog = false
+                                    giftConfirm = null
+                                    giftRecipient = ""
+                                    notice("Sent to $confirmTarget (local only).")
+                                } else {
+                                    val recipient = giftRecipient.trim()
+                                    when {
+                                        !isValidFriendId(recipient) ->
+                                            notice("Enter a valid VybeD ID (digits, no leading 0).")
+                                        recipient == myUserId ->
+                                            notice("You cannot gift to yourself.")
+                                        else -> giftConfirm = recipient
+                                    }
+                                }
+                            },
+                        ) {
+                            Text(
+                                if (confirmTarget != null) "Send gift" else "Next",
+                                color = VybeDColors.Gold,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                if (confirmTarget != null) giftConfirm = null
+                                else {
+                                    giftDialog = false
+                                    giftRecipient = ""
+                                }
+                            },
+                        ) { Text("Cancel", color = Color.White) }
+                    },
+                    containerColor = VybeDColors.PurpleMid,
+                )
+            }
+            MeLocalNote("Preview above is a local 3D placeholder — the full GLB model loads in the web store (Full store (web) above).")
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
