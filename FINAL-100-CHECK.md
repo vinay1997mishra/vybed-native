@@ -459,3 +459,17 @@ Flutter bug (screenshot): Weekly Rewards page par raw JSON `{"ok":false,"error":
 **Tech debt:** do `FakeBackendApi` copies (`data/api` + `ui/wallet`) — alag packages, koi clash nahi, consolidate karna hai.
 
 **Regression rule lagoo:** sirf intended files change hui (30 modified + 12 naye files, `git diff --stat` se verify); `BackendApi.kt`, `RoomOwnerPanel.kt`, `VybeDMessagingService.kt` untouched; Treasury wapas nahi aaya; "Saaky" 0. Full test suite CI par; fail ho to fix karke FULL suite starting se dobara.
+
+## 22. Batch 2 — Pure-local builds + integration wiring (function-match audit build, 2026-12-08 ~18:30 IST, branch `batch2-local`)
+
+**Kya hua:** 4 Batch 2 workers (b2-search, b2-calls, b2-roomgifts, b2-roommisc) ne pure-local builds banaye — Global Search, `PublicProfileScreen`, 1-to-1 `DirectCallScreen` + incoming-call dialog + call settings + ringtone player, gift count selector, ribbon banner, month top-gifter chip, BGM search/import/remove, join-request review, blacklist page, Score List, Rocket level page, H5 games overlay, Tasks/Trends/Wealth screens, VIP 6 privileges, Store 3D preview, global ranking tabs. Coordinator ne sabko `batch2-local` branch par merge karke app me wire kiya (ek ek entry point, ViewModel/Store wiring, gift-count fix).
+
+**Wiring (coordinator, `batch2-local`):** Discover search button → `GlobalSearchScreen` (rooms + users, `PartyViewModel.searchGlobal` — server `search` when connected, local filter when disconnected); `PublicProfileHost` (server `userProfile` when connected, local row data otherwise) — global search user tap + blocklist row tap; MessageScreen `IncomingCallHost` (5s poll se) + `DirectCallScreen` (chat header call button + accept); `CpScreen` partner tap → `CpLevelScreen` (server `CpState` level/intimacy/love-days when connected); FamilyDetailScreen shortcuts → Rules / Rename / Monthly / Records (`FamilyStore.renameFamily` — server when connected, local otherwise); SettingsScreen "Call settings" row → `CallSettingsScreen`; FeedbackScreen screenshot attach (`FeedbackScreenshotPicker` + key submit); PartyScreen "Global rankings ›" → `GlobalRankingsScreen` (4 tabs, local rows).
+
+**Gift-count fix (coordinator):** `sendGiftToRecipients(gift, ids, count)` — ek baar charge (`giftSendTotal(price, copies, ids.size)`), combo/total scale, ledger per recipient. Pehle panel 77-cap loop se bhejta tha; ab single call. Count=1 pehle jaisa hi hai.
+
+**Audit update (row-level, per-row mapping ke saath):** `FUNCTION-MATCH-AUDIT.md` me **60 rows flipped MISSING/PARTIAL → PRESENT** (git diff: exactly 60 added `PRESENT` lines). Totals ab: **886 rows — PRESENT 284 (32.0%) · PARTIAL 359 (40.5%) · MISSING 242 (27.3%) · NOT IN APP 1**. Deltas: §1 +8, §2 +1, §3 +16, §4 +5, §5 +10, §6 +7, §7 +13. **Honest gaps:** 2s `directCallStatus` poll (rows 44–45) — hook hai, consumer nahi; Batch 4 ka kaam. Per-peer call-mute popup (row 36) nahi. Family EXP table galat hai abhi bhi (Batch 3). Phone verification abhi bhi pending — koi bhi screen phone par nahi chali hai.
+
+**Tests:** `Batch2IntegrationTest` (5 naye tests) + workers ke tests (b2-search 10 test files, b2-calls 34 tests, b2-roomgifts 75 tests, b2-roommisc 11 test files). Full verification CI par; fail ho to fix karke FULL suite starting se dobara.
+
+**Regression rule lagoo:** sirf intended files change hui (`git diff --stat` se verify — 22 files, Batch 2 integration + docs); Treasury wapas nahi aaya; "Saaky" 0; `NEXT-TINNI-NATIVE.md` + `__pycache__/` untracked hi rahenge, kabhi commit nahi.

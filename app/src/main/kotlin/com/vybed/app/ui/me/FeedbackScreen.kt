@@ -72,6 +72,13 @@ fun FeedbackScreen(navGuard: NavGuard, onBack: () -> Unit, api: BackendApi? = nu
     var text by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf(store.feedbackList().reversed()) }
 
+    // Batch 2: screenshot attach (Flutter has one). The picker
+    // validates type/size; the R2 key is computed from the file name
+    // and sent with the feedback when connected.
+    var screenshotBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var screenshotName by remember { mutableStateOf<String?>(null) }
+    var screenshotContentType by remember { mutableStateOf<String?>(null) }
+
     // The logged-in user id from the shared prefs (mirrors
     // AppState.KEY_USER_ID, private there). Null when logged out —
     // the screen stays local-only then.
@@ -141,6 +148,22 @@ fun FeedbackScreen(navGuard: NavGuard, onBack: () -> Unit, api: BackendApi? = nu
                 minLines = 5,
             )
             Spacer(modifier = Modifier.height(12.dp))
+            // Batch 2: screenshot attach (optional, Flutter parity).
+            FeedbackScreenshotPicker(
+                navGuard = navGuard,
+                onScreenshotReady = { bytes, contentType, fileName ->
+                    screenshotBytes = bytes
+                    screenshotContentType = contentType
+                    screenshotName = fileName
+                },
+                onScreenshotRemoved = {
+                    screenshotBytes = null
+                    screenshotContentType = null
+                    screenshotName = null
+                },
+                onInvalid = { notice(it) },
+            )
+            Spacer(modifier = Modifier.height(12.dp))
             MeGoldButton(
                 text = "Submit feedback",
                 enabled = text.isNotBlank(),
@@ -155,10 +178,28 @@ fun FeedbackScreen(navGuard: NavGuard, onBack: () -> Unit, api: BackendApi? = nu
                             // shows in the history right away). A failed
                             // send keeps the text and says so.
                             scope.launch {
-                                if (submitFeedbackViaApi(remote, uid, category, message, feedbackDeviceInfo())) {
+                                val shotKey = screenshotName?.let {
+                                    feedbackScreenshotKey(
+                                        uid,
+                                        System.currentTimeMillis(),
+                                        normalizedFeedbackImageExtension(it),
+                                    )
+                                }
+                                val sent = if (shotKey != null) {
+                                    submitFeedbackWithScreenshotViaApi(
+                                        remote, uid, category, message,
+                                        feedbackDeviceInfo(), shotKey,
+                                    )
+                                } else {
+                                    submitFeedbackViaApi(remote, uid, category, message, feedbackDeviceInfo())
+                                }
+                                if (sent) {
                                     store.addFeedback(category, message)
                                     submitted = store.feedbackList().reversed()
                                     text = ""
+                                    screenshotBytes = null
+                                    screenshotName = null
+                                    screenshotContentType = null
                                     notice("Feedback sent. Thank you!")
                                 } else {
                                     notice("Could not send feedback — try again.")
@@ -168,6 +209,9 @@ fun FeedbackScreen(navGuard: NavGuard, onBack: () -> Unit, api: BackendApi? = nu
                             store.addFeedback(category, message)
                             submitted = store.feedbackList().reversed()
                             text = ""
+                            screenshotBytes = null
+                            screenshotName = null
+                            screenshotContentType = null
                             notice("Feedback saved locally. Thank you!")
                         }
                     }

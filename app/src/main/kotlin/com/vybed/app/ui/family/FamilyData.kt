@@ -1731,4 +1731,16 @@ class FamilyStore(context: Context, api: BackendApi? = null) {
         update { it.copy(name = response.name.ifBlank { it.name }, tag = response.tag.ifBlank { it.tag }) }
         return true
     }
+
+    /**
+     * Rename / re-tag (Batch 2): server when connected, local rename
+     * otherwise — the name/tag apply immediately either way, so the
+     * rename screen always works.
+     */
+    suspend fun renameFamily(name: String, tag: String): Boolean {
+        if (hasApi && renameOnServer(name, tag)) return true
+        if (family.value == null) return false
+        update { it.copy(name = name.ifBlank { it.name }, tag = tag) }
+        return true
+    }
 }

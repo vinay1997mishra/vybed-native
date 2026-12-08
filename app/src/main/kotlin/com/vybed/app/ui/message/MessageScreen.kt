@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
@@ -71,6 +72,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.api.BackendApi
+import com.vybed.app.ui.call.DirectCallScreen
+import com.vybed.app.ui.call.IncomingCall
+import com.vybed.app.ui.call.IncomingCallHost
+import com.vybed.app.ui.call.IncomingCallStore
 import com.vybed.app.ui.gifts.BackpackStore
 import com.vybed.app.ui.gifts.CustomGiftStore
 import com.vybed.app.ui.gifts.GiftCategory
@@ -152,6 +157,27 @@ fun MessageScreen(
     var showPicker by remember { mutableStateOf(false) }
     var showOfficial by remember { mutableStateOf(false) }
     var openOfficialId by remember { mutableStateOf<String?>(null) }
+
+    // Batch 2 — 1-to-1 calls: the ringing call published by
+    // MessageStore.checkIncomingCall (5s poll, Batch 1c) drives the
+    // incoming-call dialog; accepting or tapping the header call
+    // button opens DirectCallScreen. Local-only until connected.
+    val incomingCallStore = remember { IncomingCallStore() }
+    val ringingCall by store.incomingCall.collectAsState()
+    var activeCall by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(ringingCall) {
+        val call = ringingCall ?: return@LaunchedEffect
+        val callerName = state.conversations
+            .firstOrNull { it.id == call.callerUserId }?.name ?: "Unknown caller"
+        val createdMillis = if (call.createdAt < 1_000_000_000_000L) call.createdAt * 1000L else call.createdAt
+        incomingCallStore.showIncoming(
+            IncomingCall(
+                callId = call.id,
+                callerName = callerName,
+                createdAtMillis = createdMillis,
+            ),
+        )
+    }
     // Long-press action sheet target + delete confirmation target.
     var actionTarget by remember { mutableStateOf<DmConversation?>(null) }
     var confirmDelete by remember { mutableStateOf<DmConversation?>(null) }
@@ -174,6 +200,24 @@ fun MessageScreen(
                     messages = state.messages[openChat.id].orEmpty(),
                     onBack = { openChatId = null },
                     onNotice = ::notice,
+                    onCall = { conversation ->
+                        navGuard.tryNavigate {
+                            scope.launch {
+                                val response = if (store.isConnected) {
+                                    store.startDirectCall(conversation.id)
+                                } else {
+                                    null
+                                }
+                                val callId = response?.takeIf { it.ok }?.call?.id
+                                    ?: "local-${conversation.id}-${System.currentTimeMillis()}"
+                                if (response != null && !response.ok) {
+                                    notice(response.error ?: "Could not start the call.")
+                                    return@launch
+                                }
+                                activeCall = callId to conversation.name
+                            }
+                        }
+                    },
                 )
                 showPicker -> UserPickerScreen(
                     users = pickerUsers(state.conversations),
@@ -277,6 +321,25 @@ fun MessageScreen(
                         }
                     }
                 }
+            }
+
+            // ---- 1-to-1 call overlays (Batch 2) ----
+            IncomingCallHost(
+                store = incomingCallStore,
+                onAccepted = { call ->
+                    scope.launch { store.respondDirectCall(call.callId, true) }
+                    activeCall = call.callId to call.callerName
+                },
+            )
+            activeCall?.let { (callId, peerName) ->
+                DirectCallScreen(
+                    callId = callId,
+                    peerName = peerName,
+                    onClose = {
+                        scope.launch { store.endDirectCall(callId) }
+                        activeCall = null
+                    },
+                )
             }
 
             // ---- Long-press actions: mute / delete (Dart parity) ----
@@ -731,6 +794,8 @@ private fun ChatScreen(
     messages: List<DmMessage>,
     onBack: () -> Unit,
     onNotice: (String) -> Unit,
+    /** Batch 2: header call button — opens DirectCallScreen. */
+    onCall: (DmConversation) -> Unit = {},
 ) {
     BackHandler { onBack() }
     var draft by remember { mutableStateOf("") }
@@ -822,6 +887,14 @@ private fun ChatScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
+            // Batch 2: 1-to-1 call button (Flutter chat header).
+            IconButton(onClick = { onCall(conversation) }) {
+                Icon(
+                    imageVector = Icons.Default.Call,
+                    contentDescription = "Call ${conversation.name}",
+                    tint = VybeDColors.Gold,
+                )
+            }
             if (conversation.muted) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(

@@ -7,18 +7,20 @@
 **Native:** `~/workspace/vybed-native-kotlin/app/src/main/kotlin/com/vybed/app/`
 **Status key:** PRESENT = native equivalent exists and behaves the same · PARTIAL = exists but a material part is missing (most often: UI exists local-only, matching `BackendApi` endpoint never called) · MISSING = no equivalent found by grep.
 
-## Grand totals — 889 rows (recount verified from the file text, 2026-12-08 ~15:15 IST)
+## Grand totals — 886 rows (regex recount, Batch 2, 2026-12-08 ~18:30 IST)
+
+**Batch 2 recount (2026-12-08 ~18:30 IST):** 60 rows flipped MISSING/PARTIAL → PRESENT (git diff shows exactly 60 added `PRESENT` lines). Counts here are a regex recount of `| STATUS |` cells in this file, excluding 2 header lines: **886 data rows — PRESENT 284 (32.0%) · PARTIAL 359 (40.5%) · MISSING 242 (27.3%) · NOT IN APP 1** (the Treasury row; §7). The audit-time recorded total was 889 (226/370/293); the regex recount of HEAD already found 886 data rows (224/369/292 + 1 NOT IN APP) — a pre-existing 3-row method gap, mostly in §4 (its own subtotal table says 209 rows, the grand table said 215, regex finds 212) and §5/§6/§7 baselines (recorded PRESENT counts there are 1–3 higher than the regex recount of HEAD). The 60 flips are exact; the gap is in the original counting, not in the flips. Per-section deltas vs audit time: §1 +8 PRESENT (13→21), §2 +1 (14→15), §3 +16 (20→36), §4 +5 (73→78 regex baseline), §5 +10 (35→45 regex baseline), §6 +7 (18→25 regex baseline), §7 +13 (51→64 regex baseline).
 
 | Area | Rows | PRESENT | PARTIAL | MISSING |
 |---|---|---|---|---|
-| §1 Party / Discover / Search | 78 | 13 | 32 | 33 |
-| §2 Room core — seats / chat / voice / lifecycle / entry | 100 | 14 | 50 | 36 |
-| §3 Message / DM / Calls / Notifications | 84 | 20 | 24 | 40 |
-| §4 Gifts catalogue / Games / VIP / Store / Rankings / Rocket / shared widgets | 215 | 74 | 75 | 66 |
-| §5 Family / CP / Social | 171 | 32 | 81 | 58 |
-| §6 Login / Me / Profile / Settings / Wallet / Economy | 103 | 21 | 47 | 35 |
-| §7 Room gifts / BGM / KTV / Room tools / owner / admin / in-room games | 138 | 52 | 61 | 25 |
-| **TOTAL** | **889** | **226 (25.4%)** | **370 (41.6%)** | **293 (33.0%)** |
+| §1 Party / Discover / Search | 78 | 21 | 32 | 25 |
+| §2 Room core — seats / chat / voice / lifecycle / entry | 100 | 15 | 49 | 36 |
+| §3 Message / DM / Calls / Notifications | 84 | 36 | 24 | 24 |
+| §4 Gifts catalogue / Games / VIP / Store / Rankings / Rocket / shared widgets | 212 | 78 | 70 | 64 |
+| §5 Family / CP / Social | 171 | 45 | 81 | 45 |
+| §6 Login / Me / Profile / Settings / Wallet / Economy | 103 | 25 | 46 | 32 |
+| §7 Room gifts / BGM / KTV / Room tools / owner / admin / in-room games | 138 | 64 | 57 | 16 |
+| **TOTAL** | **886** | **284 (32.0%)** | **359 (40.5%)** | **242 (27.3%)** |
 
 **Totals correction (coordinator recount):** the 7 child agents' own subtotal lines summed to 878 (218/373/287), but a recount of the status cells actually present in this file's tables gives **889 (226/370/293)** — §4's table holds 215 rows (not 209), §5's holds 171 (not 168), §7's holds 138 (not 136), §6's holds 103 rows with one row's status as MISSING where its subtotal line said PARTIAL (21/47/35, not 21/48/34). The recount above is authoritative; the children's per-section subtotal lines are left as written and the difference is recorded here, not hidden.
 
@@ -113,18 +115,18 @@ Notification rows from `state.messages` + unread badge + tap → Message tab | h
 Bell unread badge on top bar | home_shell.dart:1620 | Badge ("9+") on bell | HomeShell.kt:272 | PRESENT | —
 `_DiscoverHome` title + light-glass background | home_shell.dart:1981 | `DiscoverScreen`, title present | ui/discover/DiscoverScreen.kt:85 | PARTIAL | Title present; background is dark purple, not light-glass FamilyBackground
 Discover inline search (name / room-number / owner, online DESC) | home_shell.dart:1995 | Local filter, name/owner only | DiscoverScreen.kt:85 | PARTIAL | No room-number/ID match; no online-desc sort in Discover (list keeps ViewModel order)
-Discover search icon button → `GlobalSearchScreen` | home_shell.dart:2035 | — | — | MISSING | No search-icon button in native Discover
+Discover search icon button → `GlobalSearchScreen` | home_shell.dart:2035 | `IconButton(Search)` opens overlay | ui/discover/DiscoverScreen.kt | PRESENT | Batch 2: search button opens the global search overlay.
 "Trending now" top-5 strip (158h, 150w cards) | home_shell.dart:2080 | — | — | MISSING | No trending strip in native Discover
 "Rooms for you" 190h room cards | home_shell.dart:2115 | Compact `DiscoverRoomRow` list rows | DiscoverScreen.kt:385 | PARTIAL | Same rooms, different presentation (rows, not 190dp cards)
 Discover pull-to-refresh | home_shell.dart:2030 | `PullToRefreshBox` → `PartyViewModel.refresh()` | DiscoverScreen.kt:85 | PRESENT | —
-`GlobalSearchScreen` (scaffold + autofocus field) | global_search_screen.dart:11 | — (no such screen) | — | MISSING | No global-search screen exists in native
-`_onQueryChanged` 350ms debounce, min 2 chars | global_search_screen.dart:40 | — | — | MISSING | Discover filters instantly on each keystroke, no debounce/min-length
-`_runSearch` via `backend.search` | global_search_screen.dart:58 | — | — | MISSING | `BackendApi.search` (177) + `SearchResponse` (ModelsUsers.kt:295) ready-only, unused by any UI
-Rooms results (avatar, name, "ID n · N online", VIP lock) | global_search_screen.dart:165 | — | — | MISSING | No server room results anywhere
-Users results (avatar, name, public ID, VIP level) | global_search_screen.dart:195 | — | — | MISSING | No user results; Discover search is rooms-only, local-only
+`GlobalSearchScreen` (scaffold + autofocus field) | global_search_screen.dart:11 | `GlobalSearchScreen` | ui/search/GlobalSearchScreen.kt | PRESENT | Batch 2: screen built (b2-search) + wired from Discover (batch2-local).
+`_onQueryChanged` 350ms debounce, min 2 chars | global_search_screen.dart:40 | `GlobalSearchScreen` debounce | ui/search/GlobalSearchScreen.kt | PRESENT | Batch 2: 350ms debounce, min 2 chars.
+`_runSearch` via `backend.search` | global_search_screen.dart:58 | `PartyViewModel.searchGlobal` | ui/party/PartyViewModel.kt | PRESENT | Batch 2: server `search` when connected, local room filter when disconnected.
+Rooms results (avatar, name, "ID n · N online", VIP lock) | global_search_screen.dart:165 | `GlobalSearchScreen` rooms section | ui/search/GlobalSearchScreen.kt | PRESENT | Batch 2: room rows from `SearchResponse.rooms` (server) or local filter.
+Users results (avatar, name, public ID, VIP level) | global_search_screen.dart:195 | `GlobalSearchScreen` users section | ui/search/GlobalSearchScreen.kt | PRESENT | Batch 2: user rows from `SearchResponse.users`.
 Families results | — | — | — | MISSING | Note: Flutter itself has no families section (rooms + users only); brief overstated this
-`_openRoom` from search result | global_search_screen.dart:92 | — | — | MISSING | No search-result room opening
-`_openUser` → `PublicProfileScreen` | global_search_screen.dart:100 | — | — | MISSING | No search-result user opening
+`_openRoom` from search result | global_search_screen.dart:92 | `onOpenRoom` → `toRoomItem()` | ui/discover/DiscoverScreen.kt | PRESENT | Batch 2: opens the room via HomeShell.
+`_openUser` → `PublicProfileScreen` | global_search_screen.dart:100 | `PublicProfileHost` | ui/profile/PublicProfileScreen.kt | PRESENT | Batch 2: opens the public profile (server fetch when connected, local row data otherwise).
 `_WelcomeInfoPage` | home_shell.dart:2494 | `WelcomeScreen` | ui/party/WelcomeScreen.kt:58 | PRESENT | Logo (launcher icon), "WELCOME TO VYBED", "Voice • Chat • Vibe", intro panel
 `_OfficialInfoPage` + `_OfficialDetailPlaceholder` ×2 | home_shell.dart:2567,2637 | `OfficialInfoScreen` + `OfficialDetailRow` | ui/party/OfficialInfoScreen.kt:59,167 | PRESENT | Both rows (Contact Number / ID Number, "Coming soon") + note match
 `_VybeDLogo` (logo in ring) | home_shell.dart:2687 | Launcher-icon image in gold ring (Welcome/Official only) | WelcomeScreen.kt:97 | PARTIAL | Logo shown on info pages; no shared component, banner cards don't use it
@@ -274,7 +276,7 @@ Lifecycle subtotal: PRESENT 3, PARTIAL 7, MISSING 7 (17 rows).
 | 97 | Room DP + name in header (tap DP → room menu) | `screens/room_screen.dart:12043` | Header name + ID + online | `ui/room/RoomScreen.kt:363` | PARTIAL | Name/ID/online rendered; no room DP image in the header and no tap-to-room-menu. |
 | 98 | `_loadRoomEffectPreferences` / `_setRoomEffectPreference` | `screens/room_screen.dart:8290,8316` | `toggleBlockEffect` | `ui/room/RoomViewModel.kt:1059` | PARTIAL | Block toggles exist locally; no persisted effect-preference load/save. |
 | 99 | `_showRoomEffects` (Block effects sheet) | `screens/room_screen.dart:8321` | `BlockEffectsSheet` | `ui/room/RoomScreen.kt:836` | PARTIAL | Sheet exists; toggles are local-only, not persisted or server-synced. |
-| 100 | `_showGiftRibbon` (4s VIP gift ribbon) / `_showLuckyWinAnnouncement` | `screens/room_screen.dart:8720,8751` | `LuckyTopBanner` via `LuckyWinBroadcast` | `ui/room/LuckyGiftDisplay.kt:72` | PARTIAL | Lucky-win banner present; the 4s VIP gift ribbon is absent. |
+| 100 | `_showGiftRibbon` (4s VIP gift ribbon) / `_showLuckyWinAnnouncement` | `screens/room_screen.dart:8720,8751` | `LuckyTopBanner` + `GiftRibbon` in shared top slot | `ui/room/LuckyGiftDisplay.kt:72`; `ui/room/GiftRibbon.kt` | PRESENT | Batch 2: VIP gift ribbon added (published from `applyGiftSend`, shared slot right → 2s hold → left); Lucky-win banner already present. |
 
 Entry/banner subtotal: PRESENT 2, PARTIAL 8, MISSING 4 (14 rows).
 
@@ -301,10 +303,10 @@ Entry/banner subtotal: PRESENT 2, PARTIAL 8, MISSING 4 (14 rows).
 | 3 | `didUpdateWidget` / `_refreshOpenedTab` (`refreshToken`) | `screens/messages_screen.dart:67,74` | — (none) | `ui/message/MessageScreen.kt:104` | MISSING | No `refreshToken` prop or refresh-on-open. |
 | 4 | `_refreshInbox` → `AppState.refreshInbox` | `screens/messages_screen.dart:88` / `app/app_state.dart:800` | `BackendApi.inbox` only | `data/api/BackendApi.kt:594` | PARTIAL | Client wrapper present (ready-only); UI never calls it, inbox is seed data. |
 | 5 | `_openConversation` → `ConversationScreen` | `screens/messages_screen.dart:98` | `ChatScreen` via `openChatId` | `ui/message/MessageScreen.kt:116,143,672` | PRESENT | Local view switch; opens chat for the tapped conversation. |
-| 6 | `_incomingCallOrNull` + `_checkIncomingCall` (5s incoming-call poll) | `screens/messages_screen.dart:112,122` | — (none) | `data/api/BackendApi.kt:669` | MISSING | `incomingDirectCall` wrapper exists, never called from any UI. |
-| 7 | Incoming-call dialog Accept/Refuse + 45s ring deadline auto-refuse | `screens/messages_screen.dart:122-210` | — (none) | — | MISSING | No incoming-call dialog anywhere in native. |
-| 8 | `respondDirectCall` + push `DirectCallScreen` on accept | `screens/messages_screen.dart:203,214` | — (none) | `data/api/BackendApi.kt:672` | MISSING | API present; no accept flow or call screen. |
-| 9 | `_ringtonePlayer.start(state.callRingtoneId)` ringing in dialog | `screens/messages_screen.dart:142` | — (none) | — | MISSING | No in-app ringtone player (see row 56–57). |
+| 6 | `_incomingCallOrNull` + `_checkIncomingCall` (5s incoming-call poll) | `screens/messages_screen.dart:112,122` | `MessageScreen` 5s poll + `IncomingCallHost` | `ui/message/MessageScreen.kt` / `ui/call/IncomingCallDialog.kt` | PRESENT | Batch 1 poll + Batch 2 dialog host; ringing call from `MessageStore.incomingCall`. |
+| 7 | Incoming-call dialog Accept/Refuse + 45s ring deadline auto-refuse | `screens/messages_screen.dart:122-210` | `IncomingCallDialog` + `IncomingCallStore` | `ui/call/IncomingCallDialog.kt` / `ui/call/CallStore.kt` | PRESENT | Batch 2: accept/refuse + 45s expire; ringtone plays while open. |
+| 8 | `respondDirectCall` + push `DirectCallScreen` on accept | `screens/messages_screen.dart:203,214` | `IncomingCallHost.onAccepted` → `DirectCallScreen` | `ui/message/MessageScreen.kt` | PRESENT | Batch 2: `respondDirectCall(accept=true)` on accept, then the call screen opens. |
+| 9 | `_ringtonePlayer.start(state.callRingtoneId)` ringing in dialog | `screens/messages_screen.dart:142` | `CallRingtonePlayer` in `IncomingCallHost` | `ui/call/CallRingtone.kt` / `ui/call/IncomingCallDialog.kt` | PRESENT | Batch 2: selected ringtone loops while the dialog is open. |
 | 10 | `_loadFeeds` (official + activity in parallel) | `screens/messages_screen.dart:225` | Official only | `ui/message/MessageScreen.kt:582` / `BackendApi.kt:629,632` | PARTIAL | Official feed present; Activity feed UI missing (API wrapper present). |
 | 11 | `_preview` (first-row body/title fallback) | `screens/messages_screen.dart:238` | `OfficialRow` preview | `ui/message/MessageScreen.kt:350` | PRESENT | Official row shows title/body preview. |
 | 12 | `_openOfficial` → `_SystemFeedScreen` ("VybeD Official") | `screens/messages_screen.dart:246` | `OfficialFeedScreen` | `ui/message/MessageScreen.kt:582` | PRESENT | Official feed screen present. |
@@ -337,7 +339,7 @@ Entry/banner subtotal: PRESENT 2, PARTIAL 8, MISSING 4 (14 rows).
 | 32 | `_send` text (friends gate, offline guard, `content_blocked` error, clear + reload + `refreshInbox`) | `screens/conversation_screen.dart:351` | `ChatScreen.sendText` + `MessageStore.sendText` | `ui/message/MessageScreen.kt:713` / `MessageData.kt:368` | PARTIAL | Local send present; no friends/offline/content gates, no server send; `BackendApi.sendDirectMessage` (`:605`) never called. |
 | 33 | `_sendImage` (gallery/camera picker, quality 85, ext→content-type, `messages/<uid>/…` key, `uploadImage`, `sendDirectMessage(imageKey)`) | `screens/conversation_screen.dart:407` | — (none) | `data/api/BackendApi.kt:1123,605` | MISSING | `DmKind` has no IMAGE kind; no picker/upload in chat; both API wrappers exist unused. |
 | 34 | `_sendGift` (friends gate, `_DmGiftPicker` 6 categories, confirm dialog, `sendGift` kind='gift' row) | `screens/conversation_screen.dart:502,1004,1022` | `DmGiftPicker` + `MessageStore.sendGift` | `ui/message/MessageScreen.kt:1065` / `MessageData.kt:381` | PARTIAL | Picker + local gift message present, categories match (Normal/Lucky/CP/Luxury + Popular extra); no friends gate, no confirm, no server send. |
-| 35 | `_startCall` (guards, error map `friends_required`/`call_muted`/`user_busy`, push `DirectCallScreen`) | `screens/conversation_screen.dart:615` | — (none) | `data/api/BackendApi.kt:666` | MISSING | No call button or start-call flow in native chat; API present. |
+| 35 | `_startCall` (guards, error map `friends_required`/`call_muted`/`user_busy`, push `DirectCallScreen`) | `screens/conversation_screen.dart:615` | Chat header call button → `startDirectCall` | `ui/message/MessageScreen.kt` | PRESENT | Batch 2: header call button; server start when connected (error → plain-words notice), local call id when disconnected. |
 | 36 | `_toggleMuteCalls` popup menu (Mute/Unmute calls) | `screens/conversation_screen.dart:654` | — (none) | `data/api/BackendApi.kt:687,690` | MISSING | No per-peer call-mute UI; API wrappers present. |
 | 37 | Message list: text bubbles + image bubble (`Image.network(fileUrl(image_key))`) | `screens/conversation_screen.dart:670` | `TextBubble` only | `ui/message/MessageScreen.kt:913` | PARTIAL | Text bubble present; image bubble missing entirely. |
 | 38 | VIP/store chat bubble (`VipChatBubble` / `StretchableCosmeticBubble`, `active_bubble_id`) | `screens/conversation_screen.dart:670` | Plain `TextBubble` (gold/purple) | `ui/message/MessageScreen.kt:913` | MISSING | No bubble styling; `DirectMessage.activeBubbleId` fields exist in `ModelsMessages.kt:114` but UI never uses them. |
@@ -352,25 +354,25 @@ Entry/banner subtotal: PRESENT 2, PARTIAL 8, MISSING 4 (14 rows).
 
 | # | Flutter name | Flutter file:line | Native equivalent | Native file:line | Status | Gap note |
 |---|---|---|---|---|---|---|
-| 43 | `DirectCallScreen` widget (`callId`/`peerName`/`initialState`) | `screens/direct_call_screen.dart:10` | — (none; no file) | — | MISSING | No 1-to-1 call screen in native at all. |
+| 43 | `DirectCallScreen` widget (`callId`/`peerName`/`initialState`) | `screens/direct_call_screen.dart:10` | `DirectCallScreen` | `ui/call/DirectCallScreen.kt:66` | PRESENT | Batch 2: built (b2-calls) + opened from chat header and incoming-call accept. |
 | 44 | `initState`: active→join at once, 2s `pollTimer` | `screens/direct_call_screen.dart:39` | — (none) | `data/live/LivePolls.kt:21,41` | MISSING | `CALL(2)` poll kind defined, zero consumers. |
 | 45 | `_refreshStatus` (`directCallStatus`, state→text map incl. declined/missed/No answer/ended) | `screens/direct_call_screen.dart:52` | — (none) | `data/api/BackendApi.kt:675` | MISSING | API present; no status polling or state text. |
 | 46 | `_joinVoice` (Agora join channel `call-<id>`, `setMicPublished`, token/origin guard) | `screens/direct_call_screen.dart:87` | `AgoraVoiceEngine.join` (generic) | `data/voice/AgoraVoiceEngine.kt:185` | PARTIAL | Generic voice engine exists (room use); no call-channel join, no call token fetch. |
-| 47 | `_toggleMic` (`setMicPublished`) | `screens/direct_call_screen.dart:129` | Engine only | `data/voice/AgoraVoiceEngine.kt:236` | MISSING | `setMicMuted` exists in engine but no call screen wires it. |
-| 48 | `_toggleSpeaker` (`setSpeakerphoneOn`) | `screens/direct_call_screen.dart:139` | Engine only | `data/voice/AgoraVoiceEngine.kt:242` | MISSING | `setSpeakerphoneOn` exists in engine but no call screen wires it. |
-| 49 | `_endCall` (best-effort `endDirectCall` + leave + pop) | `screens/direct_call_screen.dart:149` | — (none) | `data/api/BackendApi.kt:678` | MISSING | API present; no end-call UI. |
-| 50 | `_closeSoon` (leave + 700ms delay + pop on declined/missed/ended) | `screens/direct_call_screen.dart:168` | — (none) | — | MISSING | No terminal-state auto-close. |
+| 47 | `_toggleMic` (`setMicPublished`) | `screens/direct_call_screen.dart:129` | `toggleMic` button | `ui/call/DirectCallScreen.kt:162` | PRESENT | Batch 2: mic toggle in the call screen. |
+| 48 | `_toggleSpeaker` (`setSpeakerphoneOn`) | `screens/direct_call_screen.dart:139` | `toggleSpeaker` button | `ui/call/DirectCallScreen.kt:174` | PRESENT | Batch 2: speaker toggle in the call screen. |
+| 49 | `_endCall` (best-effort `endDirectCall` + leave + pop) | `screens/direct_call_screen.dart:149` | `onClose` → `endDirectCall` | `ui/message/MessageScreen.kt` | PRESENT | Batch 2: closing the call screen ends the call server-side when connected. |
+| 50 | `_closeSoon` (leave + 700ms delay + pop on declined/missed/ended) | `screens/direct_call_screen.dart:168` | 700ms close delay | `ui/call/DirectCallScreen.kt:94` | PRESENT | Batch 2: 700ms terminal-state close delay. |
 | 51 | `_leaveVoice` / `dispose` (leave + dispose, poll cancel) | `screens/direct_call_screen.dart:175,187` | — (none) | — | MISSING | No call-screen lifecycle. |
 | 52 | `build` `PopScope(canPop: false)` + back→`_endCall` | `screens/direct_call_screen.dart:198` | — (none) | — | MISSING | No back-button end-call guard. |
 | 53 | Call UI (peer glow avatar, peerName, statusText, mic/speaker/end buttons) | `screens/direct_call_screen.dart:198` | — (none) | — | MISSING | No call UI of any kind. |
 | 54 | `CallRingtone` 4 tones + asset paths, `defaultCallRingtoneId='classic'` | `call/call_ringtone.dart:13,25` | `CALL_RINGTONES` set + 4 `res/raw/*.wav` | `VybeDMessagingService.kt:25` / `app/src/main/res/raw/` | PRESENT | Same 4 tones (classic/chime/melody/gentle) + files present. |
 | 55 | `callRingtoneForId` (unknown→classic fallback) | `call/call_ringtone.dart:60` | `callChannelId` fallback | `VybeDMessagingService.kt:48` | PRESENT | Same unknown→classic fallback. |
-| 56 | `CallAudioBackend` (`playLoop`/`playOnce`/`stop`/`dispose`) + `JustAudioCallBackend` | `call/call_ringtone.dart:60,67` | — (none) | — | MISSING | No `MediaPlayer`/`SoundPool`/audio player in native. |
-| 57 | `CallRingtonePlayer` (`start`/`preview`/`stop`/`dispose`/`isPlaying`) | `call/call_ringtone.dart:117,124,126,132,138,143` | — (none) | — | MISSING | No in-app ringtone playback or preview; tone only sounds via FCM channel when closed. |
-| 58 | `CallSettingsScreen._load` (muted users + call mute settings) | `screens/call_settings_screen.dart:12,41` | — (none) | `data/api/BackendApi.kt:681,693` | MISSING | No call-settings screen; APIs present. |
-| 59 | `_setMuteAll` (mute-all switch) | `screens/call_settings_screen.dart:51` | — (none) | `data/api/BackendApi.kt:684` | MISSING | No mute-all UI; `setCallMuteSettings` wrapper present. |
-| 60 | `_selectRingtone` (tap tone → save + preview) | `screens/call_settings_screen.dart:65` | — (none) | `data/api/BackendApi.kt:684` | MISSING | No ringtone picker UI and no preview; API present. |
-| 61 | `_unmuteUser` + muted-users list UI | `screens/call_settings_screen.dart:78,93` | — (none) | `data/api/BackendApi.kt:690,693` | MISSING | No muted-callers list UI; APIs present. |
+| 56 | `CallAudioBackend` (`playLoop`/`playOnce`/`stop`/`dispose`) + `JustAudioCallBackend` | `call/call_ringtone.dart:60,67` | `CallAudioBackend` + `Media3CallAudioBackend` | `ui/call/CallRingtone.kt` | PRESENT | Batch 2: Media3 ExoPlayer backend, loop + once + stop + release. |
+| 57 | `CallRingtonePlayer` (`start`/`preview`/`stop`/`dispose`/`isPlaying`) | `call/call_ringtone.dart:117,124,126,132,138,143` | `CallRingtonePlayer` | `ui/call/CallRingtone.kt:135` | PRESENT | Batch 2: start/preview/stop/release; 4 tones with measured durations. |
+| 58 | `CallSettingsScreen._load` (muted users + call mute settings) | `screens/call_settings_screen.dart:12,41` | `CallSettingsScreen` | `ui/call/CallSettingsScreen.kt:72` | PRESENT | Batch 2: built (b2-calls) + opened from Settings 'Call settings' row. |
+| 59 | `_setMuteAll` (mute-all switch) | `screens/call_settings_screen.dart:51` | mute-all switch | `ui/call/CallSettingsScreen.kt:133` | PRESENT | Batch 2: mute-all switch in call settings. |
+| 60 | `_selectRingtone` (tap tone → save + preview) | `screens/call_settings_screen.dart:65` | ringtone picker | `ui/call/CallSettingsScreen.kt:202` | PRESENT | Batch 2: tap tone → save + preview playback. |
+| 61 | `_unmuteUser` + muted-users list UI | `screens/call_settings_screen.dart:78,93` | muted-users list + Unmute | `ui/call/CallSettingsScreen.kt:143` | PRESENT | Batch 2: muted-callers list with Unmute buttons. |
 | 62 | Missed-call state (`missed` → "No answer") | `screens/direct_call_screen.dart:52` | FCM post only | `VybeDMessagingService.kt:209` | MISSING | Missed-call push posts, but no in-app missed handling/state text. |
 
 §3.3 subtotal: **PRESENT 2 / PARTIAL 1 / MISSING 17** (20 rows)
@@ -653,7 +655,7 @@ Supporting subtotal: **PRESENT 0 / PARTIAL 1 / MISSING 1** (2 rows)
 | 148 | `vipMedalAnimals` + `vipMedalKeys` (shield 1–4) | vip_visual_assets.dart:485,493 | `VipCatalog.vipMedals()` (shield ≤4) | ui/me/VipCatalog.kt:106 | PRESENT | 18 medals, shield rule kept. |
 | 149 | `rocketMedalKeyForLevel()` / `rocketMedalUrlForLevel()` | vip_visual_assets.dart:534,540 | `VipCatalog.rocketMedals()` + `VipData.rocketTier()` (tier names only) | ui/me/VipCatalog.kt:112; VipData.kt:rocketTier | PARTIAL | Tier names present; no R2 medal keys/URLs. |
 | 150 | `kMedalTypeLevels` / `kAchievementMedalSlugs` (6 achievement medals × Lv.1–10) | vip_visual_assets.dart:555,567 | — none in VipCatalog | — | MISSING | No achievement-medal type/level table (native `MedalScreen` is a separate local list). |
-| 151 | `GiftRibbonTier` / `GiftRibbonStyle` / `giftRibbonStyles` / `GiftRibbonPanelColors` | vip_visual_assets.dart:813,815,830,937 | `GiftRibbon` model + combo text in `GiftEffectOverlay` | data/api/ModelsGifts.kt:102; ui/room/GiftEffectOverlay.kt:213 | PARTIAL | Ribbon data model exists; no ribbon banner widget/style (see #196). |
+| 151 | `GiftRibbonTier` / `GiftRibbonStyle` / `giftRibbonStyles` / `GiftRibbonPanelColors` | vip_visual_assets.dart:813,815,830,937 | `GiftRibbon` model + banner | data/api/ModelsGifts.kt:102; ui/room/GiftRibbon.kt | PRESENT | Batch 2: ribbon banner built + published from `RoomViewModel.applyGiftSend`. |
 | 152 | `vipProfileCardAnimAnimals` / `StillAnimals` / `FrameAnimAnimals` | vip_visual_assets.dart:1030,1051,1155 | `VipCatalog.profileCards()` (animated flag only) | ui/me/VipCatalog.kt:174 | PARTIAL | 18 profile cards listed; no anim/still/frame-anim animal maps or video keys. |
 | 153 | `vipBadgeAnimals` / `vipBadgeAnimationMs` | vip_visual_assets.dart:1247,1278 | — none | — | MISSING | No badge animal/animation table. |
 | 154 | R2 resolvers: `kVipVisualR2PublicBaseUrl`, `storePngUrl`, `resolveVipVisualAssetUrl`, `isDirectR2AssetKey` | vip_visual_assets.dart:54,115,119,136 | `AssetUrls.kt` (R2 key → URL, private bucket) | data/AssetUrls.kt:9,81 | PARTIAL | R2 URL helper exists; VIP frame/tag/medal keys are not wired to it. |
@@ -690,7 +692,7 @@ Supporting subtotal: **PRESENT 0 / PARTIAL 1 / MISSING 1** (2 rows)
 
 | # | Flutter name | Flutter file:line | Native equivalent | Native file:line | Status | Gap note |
 |---|---|---|---|---|---|---|
-| 172 | `RankingScreen` tabs Room / Send gifts / Charm / Game | ranking_screen.dart:23 | `RankingsScreen` (Room only) | ui/party/RankingsScreen.kt:46,97 | PARTIAL | Only Room ranking exists locally; Send/Charm/Game tabs missing. |
+| 172 | `RankingScreen` tabs Room / Send gifts / Charm / Game | ranking_screen.dart:23 | `GlobalRankingsScreen` (all 4 tabs) | ui/rankings/GlobalRankingsScreen.kt:127 | PRESENT | Batch 2: all 4 tabs exist with local rows; server rows at connect time. |
 | 173 | `_load()` via `globalRanking(kind, period)` | ranking_screen.dart:39 | Local `rankedRooms()` (deterministic, same rooms reordered) | ui/party/RankingsScreen.kt:74 | PARTIAL | `BackendApi.globalRanking` (BackendApi.kt:334) present; UI uses local placeholder rooms. |
 | 174 | `_periods` day/week/month | ranking_screen.dart:25 | `RankingPeriod` Daily/Weekly/Monthly | ui/party/RankingsScreen.kt:103,141 | PRESENT | Same three periods. |
 | 175 | `_periodLabel()` / `_compact()` (B/M/K) | ranking_screen.dart:77 | Period labels + room ordering | ui/party/RankingsScreen.kt:141 | PRESENT | Period labels present (compact formatting inline in rows). |
@@ -705,14 +707,14 @@ Supporting subtotal: **PRESENT 0 / PARTIAL 1 / MISSING 1** (2 rows)
 | 179 | `_load()` via `roomGiftRanking(period)` | room_gift_ranking_screen.dart:68 | Local rows, no load | ui/room/GiftRankingScreen.kt:78 | PARTIAL | `BackendApi.roomGiftRanking` (BackendApi.kt:331) present; UI never calls it. |
 | 180 | 3s poll (`_pollTimer`) | room_gift_ranking_screen.dart:63 | — none | — | MISSING | No polling. |
 | 181 | `_avatar()` (R2 avatar images) | room_gift_ranking_screen.dart:116 | — none (names only) | ui/room/GiftRankingScreen.kt:78 | MISSING | No avatars in rows. |
-| 182 | `_monthTopBanner()` (month top gifter) | room_gift_ranking_screen.dart:132 | — none | — | MISSING | No month-top banner. |
+| 182 | `_monthTopBanner()` (month top gifter) | room_gift_ranking_screen.dart:132 | `MonthTopBanner` on Monthly tab | ui/rankings/RoomMonthTopBanner.kt; ui/room/GiftRankingScreen.kt | PRESENT | Batch 2: month-top banner on the Monthly tab + chip in the room header. |
 | 183 | Period tabs day/week/month | room_gift_ranking_screen.dart:36 | Daily/Weekly/Monthly tabs (same rows) | ui/room/GiftRankingScreen.kt:78 | PRESENT | Tabs present; all periods show identical rows (no backend split). |
 
 ### 5c. Rocket (`screens/rocket_room_screen.dart` 1,209 lines + `utils/rocket_progress.dart` + `utils/rocket_top_rewards.dart`) → native `ui/room/RocketSheet.kt:41`
 
 | # | Flutter name | Flutter file:line | Native equivalent | Native file:line | Status | Gap note |
 |---|---|---|---|---|---|---|
-| 184 | `RocketRoomPage` full page (header, seats, ladder, centre rocket, bottom panel) | rocket_room_screen.dart:34,342 | `RocketSheet` bottom sheet only | ui/room/RocketSheet.kt:41 | PARTIAL | Sheet with level + launch + chest only; not the full rocket room page. |
+| 184 | `RocketRoomPage` full page (header, seats, ladder, centre rocket, bottom panel) | rocket_room_screen.dart:34,342 | `RocketLevelScreen` | ui/room/RocketLevelScreen.kt | PRESENT | Batch 2: full rocket level page built (b2-roomgifts) + wired as RoomSheet.ROCKET_LEVEL. |
 | 185 | `_loadRewardStatus()` / `_claimPool()` via `roomRocketRewardStatus` / `claimRoomRocketReward` | rocket_room_screen.dart:173,194 | Local chest claim (1,000 coins, local) | ui/room/RocketSheet.kt:133; RoomViewModel.kt:1659 | PARTIAL | `BackendApi.roomRocketRewardStatus/claimRoomRocketReward` (BackendApi.kt:337,340) present; UI uses local claimed state. |
 | 186 | `_tickCountdown()` (deadline countdown) | rocket_room_screen.dart:156 | — none | — | MISSING | No countdown (Flutter itself notes no backend deadline exists). |
 | 187 | `_showHelp()` / `_showRecords()` | rocket_room_screen.dart:239,269 | Recent-launches list only (last 5, local) | ui/room/RocketSheet.kt:198 | PARTIAL | Records list present locally; no help dialog, no per-level record dialog. |
@@ -736,7 +738,7 @@ Supporting subtotal: **PRESENT 0 / PARTIAL 1 / MISSING 1** (2 rows)
 | 198 | `_VipAnimatedFrameAuto` (auto variant) | widgets/vip_animated_frame.dart:169 | — none | — | MISSING | No auto variant. |
 | 199 | `VehicleEntryEffect` / `VehicleShowcase` (+ `_EntryVehiclePainter`, `_EntryBackdropPainter`) | widgets/vehicle_entry_effect.dart:7,72,249,287 | `vehicleEmojiForVipLevel()` + `EntryEffectOverlay` | ui/me/VipCatalog.kt:155; ui/room/EntryEffectOverlay.kt:49 | PARTIAL | Vehicle emoji + entry overlay exist; no vehicle video/painter/showcase. |
 | 200 | `VipChatBubble` / `VipBubbleTheme` / `VipBubbleBadge` / `VipBubbleText` (+ `_VipBubblePainter`, edge effect) | widgets/vip_chat_bubble.dart:53,69,313,369,402,478,565 | Generic `ChatBubble(isMine, senderName, text)` in RoomScreen (no VIP tiers) | ui/room/RoomScreen.kt:1000,1019 | PARTIAL | Plain chat bubble exists; no VIP tier theming, badge, or bubble painter. |
-| 201 | `GiftRibbonBanner` | widgets/gift_ribbon_banner.dart:41 | `GiftRibbon` model + combo text in `GiftEffectOverlay` | data/api/ModelsGifts.kt:102; ui/room/GiftEffectOverlay.kt:213 | PARTIAL | Ribbon data + combo text exist; no ribbon banner widget. |
+| 201 | `GiftRibbonBanner` | widgets/gift_ribbon_banner.dart:41 | `GiftRibbon` banner in shared top slot | ui/room/GiftRibbon.kt; ui/room/RoomScreen.kt | PRESENT | Batch 2: ribbon banner built + wired (VIP gift publish in `applyGiftSend`). |
 | 202 | `TopRoomBanner` / `TopBannerKind` (gift/lucky/game/rocket/vip/event) | widgets/top_room_banner.dart:28,30 | — none | — | MISSING | No top-room banner widget. |
 | 203 | `LevelMedal` / `ProfileMedalChip` (+ `MedalSeries`) | widgets/level_medal.dart:8,31,259 | `VipCatalog.vipMedals()/rocketMedals()` data + `MedalScreen` | ui/me/VipCatalog.kt:106,112; MedalScreen.kt:50 | PARTIAL | Medal data + medal screen exist; no `LevelMedal` widget rendering the R2 medal art. |
 | 204 | `IdLevelTag` / `WealthTag` / `_TagPill` | widgets/level_tag.dart:53,138,162 | `VipCatalog.tags()` data only | ui/me/VipCatalog.kt:97 | MISSING | Tag data exists; no tag-pill widget. |
@@ -813,7 +815,7 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | `_buildTasksCard` | `:991` | Tasks section | `FamilyDetailScreen.kt:518-599` | PARTIAL | 4 invented local tasks vs 6 server rows (signIn/stay20/mic10/gift/game) |
 | `_taskRow` | `:1090` | task row | `FamilyDetailScreen.kt:518-599` | PRESENT | Local row UI with progress/claim |
 | `_buildWheelCard` | `:1146` | wheel section | `FamilyDetailScreen.kt:333-433` | PARTIAL | Local 3 spins, invented prizes, no segment values listed under wheel, no win animation |
-| `_buildRecordsCard` (Lucky Draw Records) | `:1344` | — | — | MISSING | No draw-records card in native detail (API `familyLuckyDrawRecords` ready, unused) |
+| `_buildRecordsCard` (Lucky Draw Records) | `:1344` | `FamilyRecordsScreen` + `LuckyDrawRecordsCard` | `ui/family/FamilyScreen.kt` / `ui/family/LuckyDrawRecordsCard.kt:47` | PRESENT | Batch 2: records screen wired from detail; server rows when connected, empty state until then. |
 | `_buildMembersCard` (+ search filter) | `:1402` | Top members section | `FamilyDetailScreen.kt:433-518` | PARTIAL | Top members present; no member search filter |
 | `_buildRoomCard` | `:1510` | `FamilyRoomCard` | `FamilyDetailScreen.kt:845` | PARTIAL | Local link room; no live member count, no real enter |
 | `_TopMemberCard` | `:1558` | top member rows | `FamilyDetailScreen.kt:433-518` | PRESENT | Local equivalent with contribution EXP |
@@ -851,8 +853,8 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | Flutter name | Flutter file:line | Native equivalent | Native file:line | Status | Gap note |
 |---|---|---|---|---|---|
 | `FamilyMonthlyRankingScreen` | `family_monthly_ranking_screen.dart:14` | `FamilyMonthlyRankingScreen` | `FamilyManageScreens.kt:635` | PARTIAL | Local `placeholderFamilies()` sorted by invented `monthlyPoints()` |
-| `_kind` Charm/Wealth + `_selectKind` | `:37` / `:112` | — | — | MISSING | Native has no kind tabs; single points list |
-| `_updateCountdown` / `_countdownText` (month-end UTC+3, 1s timer) | `:66` / `:77` | — | — | MISSING | No countdown in native monthly screen |
+| `_kind` Charm/Wealth + `_selectKind` | `:37` / `:112` | `FamilyMonthlyScreen` kind tabs | `ui/family/FamilyMonthlyScreen.kt:94` | PRESENT | Batch 2: Charm/Wealth kind tabs in the member monthly screen. |
+| `_updateCountdown` / `_countdownText` (month-end UTC+3, 1s timer) | `:66` / `:77` | `FamilyMonthlyScreen` countdown | `ui/family/FamilyMonthlyScreen.kt:105` | PRESENT | Batch 2: month-end countdown with 1s tick. |
 | `_load` (familyMonthlyRanking) | `:88` | — (API only) | `BackendApi.kt:943` | PARTIAL | Client ready; no UI call site |
 | `_valueText` (per-kind value) | `:120` | — | — | MISSING | No per-kind values |
 | `_Podium` | `:255` | `PodiumPlace` | `ui/party/TopFamiliesScreen.kt:214` | PRESENT | Local podium reused |
@@ -912,7 +914,7 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | `FamilyAvatar` | `:133` | avatar placeholders | `FamilyDetailScreen.kt:483,698` | PARTIAL | Initials/placeholder; no avatar-key loading (comments defer to backend) |
 | `FamilySectionTitle` | `:166` | `MeSectionLabel` | `ui/me/MeCommon.kt` | PRESENT | Equivalent |
 | `FamilyProgressBar` | `:186` | `LinearProgressIndicator` inline | `FamilyDetailScreen.kt:248` | PRESENT | Local equivalent |
-| `openFamilyRules` / `FamilyRulesScreen` (12 sections) | `:215` / `:222` | — | — | MISSING | No rules screen or rules text in native |
+| `openFamilyRules` / `FamilyRulesScreen` (12 sections) | `:215` / `:222` | `FamilyRulesScreen` | `ui/family/FamilyRulesScreen.kt:174` | PRESENT | Batch 2: 11 sections verbatim (Flutter has 11, not 12 — the audit's '12' was wrong); wired from the detail screen. |
 
 ## 9. Family rules (`infra/family_rules.dart` → `ui/family/FamilyData.kt` + `ModelsFamily.kt`)
 
@@ -931,7 +933,7 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | `familyWeeklyTopCoins` (top 15) | `:127` | `familyWeeklyTopCoins()` | `FamilyData.kt:245` | PRESENT | Exact, incl. interpolation |
 | `familyRankLadder` + `familyRankForMonthlyExp` (Iron III…Diamond I) | `:140` / `:163` | — | — | MISSING | No rank ladder; native shows only `Rank #n` |
 | `formatFamilyCoins` (58876.59M / 710.00K) | `:186` | — | — | MISSING | No family coin formatter in native |
-| `familyRulesSections` (12 Q&A) | `:200` | — | — | MISSING | Rules text absent from native |
+| `familyRulesSections` (12 Q&A) | `:200` | `familyRulesSections` (11 entries) | `ui/family/FamilyRulesScreen.kt` | PRESENT | Batch 2: rules text ported verbatim; Flutter has 11 entries, not 12. |
 
 ## 10. Family vault (Flutter: `familyVault` API + vault line in tasks card → `ui/family/FamilyVaultScreen.kt`)
 
@@ -972,13 +974,13 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | `_create` | `:946` | Create route | `FamilyScreen.kt:74` | PARTIAL | Local create |
 | `_join` | `:985` | `joinFamily` | `FamilyData.kt:579` | PARTIAL | Instant local join |
 | `_notice` (edit notice, leader/manager/admin) | `:1004` | — | — | MISSING | No edit-notice anywhere in native Family screens |
-| `_nextChangeText` (rename cooldown hint) | `:1028` | — | — | MISSING | No rename cooldown |
-| `_rename` + `_RenameFamilyDialog` | `:1037` / `:1393` | — | — | MISSING | No family rename in native (`updateFamilyNameTag` client ready, `BackendApi.kt:916`, unused) |
+| `_nextChangeText` (rename cooldown hint) | `:1028` | `nextChangeText` | `ui/family/FamilyRenameScreen.kt:68` | PRESENT | Batch 2: rename cooldown hint (unit-tested in `FamilyRenameTest`). |
+| `_rename` + `_RenameFamilyDialog` | `:1037` / `:1393` | `FamilyRenameScreen` + `FamilyStore.renameFamily` | `ui/family/FamilyRenameScreen.kt:98` | PRESENT | Batch 2: rename screen wired from detail; server when connected, local otherwise. |
 | `_noFamily` (browse/create) | `:1111` | `FamilyHomeContent` no-family state | `FamilyScreen.kt:331-419` | PARTIAL | Local create/join/top-families shortcuts |
 | `_familyHome` (notice, rename, members, wallet, vault, weekly, ranking) | `:1168` | `FamilyHomeContent` | `FamilyScreen.kt:331` | PARTIAL | Shortcuts to Monthly/Weekly/TopFamilies/Wallet/Vault present; notice + rename missing |
 | Inline member admin/remove in home | `:1291-1356` | separate Members screen | `FamilyManageScreens.kt:319` | PARTIAL | Same actions, separate screen, local-only |
 | Management page (members + last login) | `:899` (comment) | `FamilyMembersScreen` | `FamilyManageScreens.kt:319` | PARTIAL | Members screen exists; last-login column missing |
-| `updateFamilyNameTag` (rename/tag API) | API | — (API only) | `BackendApi.kt:916` | MISSING | No UI call site |
+| `updateFamilyNameTag` (rename/tag API) | API | `FamilyStore.renameFamily` → `renameOnServer` | `ui/family/FamilyData.kt` | PRESENT | Batch 2: rename screen calls it when connected; local rename otherwise. |
 
 ## 14. Family rooms H5 page
 
@@ -1003,8 +1005,8 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | `_showMemories` | `:1764` | Memories section | `CpScreen.kt:421-491` | PARTIAL | Local list (+ delete, a native extra) |
 | `_showRingCabinet` (owned rings, preview, set ring) | `:1818` | ring on/off toggle | `CpScreen.kt:393-404` | PARTIAL | Boolean toggle + `ownsAnyRing()` only; no cabinet list, no ring preview/choice; `cpSetRing` ready (`BackendApi.kt:1055`), no UI call |
 | `_showRules` (20M cost, level targets, partner-only, ring, memories) | `:1930` | — | — | MISSING | No rules dialog in native CP; cost text only on request rows |
-| CP level / intimacy / love-days display + progress bars | `:2017-2047` | — | — | MISSING | No level/intimacy/love-days UI in native `CpScreen` (`loveDays()` exists as pure function, `CpState.kt:183`) |
-| CP level target (150M→250M→+100M both directions, reset on level-up) | `:1981` / `:2022` | — | — | MISSING | No target math in native `CpState`/`CpScreen` |
+| CP level / intimacy / love-days display + progress bars | `:2017-2047` | `CpLevelScreen` | `ui/cp/CpLevelScreen.kt:56` | PRESENT | Batch 2: opened by tapping the CP partner in `CpScreen`; level/intimacy/love-days from server `CpState` when connected. |
+| CP level target (150M→250M→+100M both directions, reset on level-up) | `:1981` / `:2022` | `cpTargetForLevel` | `ui/cp/CpLevelScreen.kt:69` | PRESENT | Batch 2: target math in `CpLevelScreen` via `cpTargetForLevel`. |
 | Mutual-friends list (only mutuals can receive) | `:2090-2101` | `LOCAL_CP_CONTACTS` | `CpScreen.kt:609` | PARTIAL | Hardcoded local contacts, no mutual-follow data |
 | Disconnect 24h expiry (`timedOut`) | (server) | `disconnectAskExpired()` + `clearExpiredDisconnectAsk()` | `CpState.kt:161`, `CpStore.kt:156` | PRESENT | Local 24h expiry implemented, notice shown |
 | `CpRankingScreen` (tabs Ranking/Square) | `:2700` | `CpRankingScreen` | `CpRankingScreen.kt:57` | PARTIAL | Tabs + sort + Lv/Intimacy/Love Days rows present; entries always `emptyList()`, no `cpRanking` call |
@@ -1015,13 +1017,13 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 
 | Flutter name | Flutter file:line | Native equivalent | Native file:line | Status | Gap note |
 |---|---|---|---|---|---|
-| `TrendsScreen` (profile trends, post text) | `mine_social_screens.dart:16` | — | — | MISSING | No native Trends screen; no Trends row in `MeScreen.kt`; client `profileTrends` ready (`BackendApi.kt:219`) |
+| `TrendsScreen` (profile trends, post text) | `mine_social_screens.dart:16` | `TrendsScreen` | `ui/me/TrendsScreen.kt` | PRESENT | Batch 2: built (b2-search) + opened from the Me menu; server `profileTrends` when connected. |
 | Trends `_load` / `_post` | `:36` / `:56` | — | — | MISSING | No UI; client `profileTrends`/`addProfileTrend` ready (`BackendApi.kt:219,222`) |
-| `WealthLevelScreen` (coin level + dollar level, next-level) | `:217` | — | — | MISSING | No native Wealth screen; client `socialStats` ready (`BackendApi.kt:180`) |
+| `WealthLevelScreen` (coin level + dollar level, next-level) | `:217` | `WealthLevelScreen` | `ui/me/WealthLevelScreen.kt` | PRESENT | Batch 2: built (b2-search) + opened from the Me menu; uses already-fetched `serverStats`. |
 | Wealth `_load` / `_compact` / `_dollars` / next-level | `:235` / `:246` / `:253` | — | — | MISSING | No UI at all |
 | `MedalOfHonorScreen` | `:382` | `MedalScreen` | `MedalScreen.kt:50` | PARTIAL | Local VIP 1–18 + Rocket 1–18 lists with owned-by-level; Flutter loads server medal list (name/color) |
 | Medal `_load` (medals API) | `:400` | — (API only) | `BackendApi.kt:225` | PARTIAL | Client ready; native is local-only |
-| `TaskScreen` | `:467` | — | — | MISSING | No native Task screen; client `mineTasks` ready (`BackendApi.kt:565`) |
+| `TaskScreen` | `:467` | `TaskScreen` | `ui/me/TaskScreen.kt` | PRESENT | Batch 2: built (b2-search) + opened from the Me menu; server `mineTasks` when connected. |
 | Task `_load` / `_claim` | `:486` / `:495` | — | — | MISSING | No UI; client `mineTasks`/`claimMineTask` ready (`BackendApi.kt:565,568`) |
 | `FeedbackScreen` | `:592` | `FeedbackScreen` | `FeedbackScreen.kt:47` | PARTIAL | Local form + local history; categories present (General/Bug/Feature/Room/Payment/Other, `:157`); nothing is sent |
 | Feedback `_load` (history) | `:628` | local `feedbackList()` | `FeedbackScreen.kt:13` | PARTIAL | Local; `feedbackHistory` ready (`BackendApi.kt:1067`), no UI call |
@@ -1091,7 +1093,7 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | 29 | Settings row → `AppSettingsScreen` | `profile_screen.dart:837` | "Settings" row | `ui/me/MeScreen.kt:485` | PRESENT | — |
 | 30 | `_showFriends()` (friends list + "Remove friend") | `profile_screen.dart:91,215` | None | — | MISSING | No friends list anywhere in native. |
 | 31 | `_applyPrivacyProtection()` (VIP15 FLAG_SECURE on own profile) | `profile_screen.dart:67` | "Privacy screen" toggle in Settings | `ui/settings/SettingsScreen.kt:158` | PARTIAL | Toggle exists but is a generic local setting, not tied to VIP15 or to opening the profile. |
-| 32 | `PublicProfileScreen` (whole public profile) | `profile_screen.dart:1071` | None | — | MISSING | No public-profile screen in native at all; no profile sheet on room user tap either. |
+| 32 | `PublicProfileScreen` (whole public profile) | `profile_screen.dart:1071` | `PublicProfileScreen` + `PublicProfileHost` | `ui/profile/PublicProfileScreen.kt` | PRESENT | Batch 2: built (b2-search) + opened from global search and blocklist rows; follow/block/chat wired. |
 | 33 | `_publicId()` / `_copyPublicId()` | `profile_screen.dart:1213,1221,3133` | None | — | MISSING | No copy-public-ID action (own UID shown in Me header only). |
 | 34 | Cover photo fetch + display | `profile_screen.dart:1092,1161` | None | — | MISSING | No cover photo in Me header or ProfileEdit. |
 | 35 | `_toggleFollow()` + Follow/Followed button → `setUserFollow` | `profile_screen.dart:1378,3210,3225` / `infra/backend_api.dart:2375` | None (UI) | `data/api/BackendApi.kt:186` | MISSING | No follow UI; API client ready-only. |
@@ -1134,7 +1136,7 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | 67 | `CallSettingsScreen` (whole screen) | `screens/call_settings_screen.dart:12` | None | — | MISSING | No call-settings UI anywhere in native. |
 | 68 | `_setMuteAll()` (mute all calls, server) | `call_settings_screen.dart:52` / `app_state.dart:857` | None (UI) | `data/api/BackendApi.kt:684` | MISSING | API client ready-only; no UI. |
 | 69 | Muted people list + `_unmuteUser()` | `call_settings_screen.dart:93,124` | None (UI) | `data/api/BackendApi.kt:693` | MISSING | API client ready-only; no UI. |
-| 70 | Ringtone pick, 4 tones (classic/chime/melody/gentle) + `CallRingtonePlayer.preview()` | `call_settings_screen.dart:93,176` / `call/call_ringtone.dart:25,117` | None (UI) | `data/api/ModelsMessages.kt:617,626` | MISSING | Tone ids + default `classic` exist in models only; no picker, no preview playback. |
+| 70 | Ringtone pick, 4 tones (classic/chime/melody/gentle) + `CallRingtonePlayer.preview()` | `call_settings_screen.dart:93,176` / `call/call_ringtone.dart:25,117` | `CallSettingsScreen` ringtone picker | `ui/call/CallSettingsScreen.kt:202` | PRESENT | Batch 2: 4-tone picker + preview playback. |
 | 71 | `LegalPolicyScreen` (Terms 7 sections + Privacy 6 sections, 2 tabs) | `screens/legal_policy_screen.dart:5,30` | `TermsPrivacyScreen` (2 short local summaries) | `ui/settings/TermsPrivacyScreen.kt:41,70,80` | PARTIAL | Title + Terms/Privacy split kept; full 13 sections replaced by 2 summaries. |
 | 72 | `ResetPasswordScreen` (`_sendOtp` purpose=reset, `_verifyOtp`, `_savePassword` ≥8 + confirm) | `screens/reset_password_screen.dart:55,90,125` | `ResetPasswordDialog` + `validateResetPassword()` | `ui/login/LoginScreen.kt:1011` / `LoginViewModel.kt:383` | PARTIAL | Same validation (6-digit OTP, ≥8-char, confirm match); local placeholder, server calls not wired. |
 | 73 | `SharingScreen` (Android Share, Copy Room ID, WhatsApp, Telegram, Facebook, Instagram, Snapchat, `_record`) | `screens/sharing_screen.dart:9,61–103` | None | — | MISSING | No share sheet screen; only invite-link share inside InviteScreen. |
@@ -1144,8 +1146,8 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | 77 | `IdLevelScreen` (`_load` idLevelStatus, `_levelCard`, `_upgradeCard`, `_rewardCard`, `_claim` claimIdLevelReward, `_SourceRow` EXP sources) | `screens/id_level_screen.dart:6,22,68,112,143,161` / `infra/backend_api.dart:1618,1630` | `IdLevelScreen` (level card + EXP bar, earn-EXP sources, rewards 1–10 local claim) | `ui/me/IdLevelScreen.kt:53` | PARTIAL | UI parity local-only; server status/claim not wired; `BackendApi.idLevelStatus:228`/`claimIdLevelReward:234` ready-only. |
 | 78 | `MedalGalleryScreen` (tabs: VIP 1–18, Rocket 1–18, Wealth 1–18, Fan Club 1–18, Active Star, Wealth Medal, Live Stream, Live Star, Top Gifter, Fan Power, Family 1–10, Charm 1–18, Noble 1–10, Room Top 3, Event) | `screens/medal_gallery_screen.dart:7,56–164` | `MedalScreen` (VIP medals + Rocket medals sections) | `ui/me/MedalScreen.kt:49` | PARTIAL | Only 2 of ~15 tab groups; Wealth/Fanclub/Family/Charm/Noble/Room/Event/Achievement tabs missing. |
 | 79 | `_showVipBadge()` + tier-name helpers (`_vipTier`, `_rocketTier`, `_wealthTier`, `_fanclubTier`, `_familyTier`, `_charmTier`, `_nobleTier`) | `medal_gallery_screen.dart:258,391–509` | `MedalDetailScreen` + `VipData.levelName()/rocketTier()` | `ui/me/MedalScreen.kt:142` / `ui/me/VipData.kt` | PARTIAL | VIP + Rocket tiers only; other five tier-name sets missing. |
-| 80 | `FeedbackScreen` (`_load`, `_pickScreenshot`, `_submit` with device info + file upload) | `screens/mine_social_screens.dart:592,639,696` / `infra/backend_api.dart:170,2534` | `FeedbackScreen` (text submit, local list) | `ui/me/FeedbackScreen.kt:47` | PARTIAL | Submit + history list present local-only; no screenshot pick, no device info, no server submit. |
-| 81 | `WealthLevelScreen` (`_load`) | `screens/mine_social_screens.dart:217,235` | None | — | MISSING | No wealth-level screen in native. |
+| 80 | `FeedbackScreen` (`_load`, `_pickScreenshot`, `_submit` with device info + file upload) | `screens/mine_social_screens.dart:592,639,696` / `infra/backend_api.dart:170,2534` | `FeedbackScreen` + `FeedbackScreenshotPicker` | `ui/me/FeedbackScreen.kt:47` / `ui/me/FeedbackScreenshot.kt:140` | PRESENT | Batch 2: screenshot attach + device info + server submit wired. |
+| 81 | `WealthLevelScreen` (`_load`) | `screens/mine_social_screens.dart:217,235` | `WealthLevelScreen` | `ui/me/WealthLevelScreen.kt` | PRESENT | Batch 2: wealth screen wired from the Me menu. |
 | 82 | `MedalOfHonorScreen` (`_load`) | `screens/mine_social_screens.dart:382,400` | `MedalScreen` (partial cover) | `ui/me/MedalScreen.kt:49` | PARTIAL | Medal list exists in MedalScreen, but the separate Medal-of-Honor screen (owned-medal view) is not replicated. |
 | 83 | `TaskScreen` (`_load`, `_claim`) | `screens/mine_social_screens.dart:467,486,495` | None | — | MISSING | No tasks UI; `BackendApi.mineTasks:565`/`claimMineTask:568` ready-only. |
 | 84 | Sign out row (provider subtitle, `popUntil` first route) | `screens/app_settings_screen.dart:150` / `app_state.dart:938` | Sign out → `AppState.signOut()` | `ui/settings/SettingsScreen.kt:239` / `data/state/AppState.kt:404` | PRESENT | Works; provider subtitle ("Google account"/"Email account") not shown. |
@@ -1190,13 +1192,13 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 |---|---|---|---|---|---|
 | `_sendGiftByDefinition` | `screens/room_screen.dart:11157` | `sendGiftToRecipients` | `ui/room/RoomViewModel.kt:752` | PARTIAL | Native sends 1 copy per recipient, local-only; never calls `BackendApi.sendGift` (`data/api/BackendApi.kt:413`). |
 | `_sendGiftToSeatUser` | `screens/room_screen.dart:3813` | "Send gift" button (`onSendGift`) | `ui/room/RoomAdminSheet.kt:142` | PARTIAL | Opens gift flow for that user; send itself is local-only. |
-| Gift count selector chips (1, 7, 77, 177, 777, 7777) | `screens/room_screen.dart:4416` | — none — | — | MISSING | No count picker anywhere in `GiftPanel.kt`; every native send is 1 copy. |
+| Gift count selector chips (1, 7, 77, 177, 777, 7777) | `screens/room_screen.dart:4416` | `GiftCountStore` + `GiftPanel` selector | `ui/room/GiftCountStore.kt` / `ui/room/GiftPanel.kt` | PRESENT | Batch 2: count selector built (b2-roomgifts); `sendGiftToRecipients(..., count)` charges once. |
 | `_giftComboCount` / `_giftComboTotal` state | `screens/room_screen.dart:315-316` | `uiState.giftCombo` | `ui/room/RoomViewModel.kt` + `ui/room/GiftPanel.kt:179` | PARTIAL | Combo count tracked and shown ("Combo xN"); running total coins not surfaced. |
 | `_startGiftComboTimer` | `screens/room_screen.dart:11345` | — none — | — | MISSING | No combo countdown timer in native; combo button stays while `lastSentGift != null`. |
 | `_hideGiftCombo` | `screens/room_screen.dart:11353` | — none — | — | MISSING | Same — no timed combo hide. |
 | `_sendGiftCombo` | `screens/room_screen.dart:11373` | `comboSendLastGift()` | `ui/room/RoomViewModel.kt:510` | PARTIAL | Re-sends last gift to same recipients; no count multiplier, no server call. |
-| `_showGiftRibbon` (combo ribbon/banner, 4s timer) | `screens/room_screen.dart:8720` | — none — | — | MISSING | No ribbon banner exists anywhere in native (`ribbon` grep = 0 hits). |
-| `GiftRibbonBanner` widget (VIP level, sender/receiver/gift) | `widgets/gift_ribbon_banner.dart:41` | — none — | — | MISSING | Same as above. |
+| `_showGiftRibbon` (combo ribbon/banner, 4s timer) | `screens/room_screen.dart:8720` | `GiftRibbon` in shared top slot | `ui/room/GiftRibbon.kt`; `ui/room/RoomScreen.kt` | PRESENT | Batch 2: ribbon published from `applyGiftSend`, shared slot (right → 2s hold → left). |
+| `GiftRibbonBanner` widget (VIP level, sender/receiver/gift) | `widgets/gift_ribbon_banner.dart:41` | `GiftRibbon` banner | `ui/room/GiftRibbon.kt` | PRESENT | Batch 2: ribbon banner widget built + wired. |
 | Big live sent-count number | `screens/room_screen.dart:8782` (`_buildSeatGiftImpactEffect`) | `BigSentCount` / `bigSentCountText` | `ui/room/GiftEffectOverlay.kt:224` / `:213` | PRESENT | Big centre number driven by `giftCombo`. |
 | 2.0x sent-gift size rule | `screens/room_screen.dart:8604` (`_playGiftEffect`) | `giftDisplayScale` | `ui/room/GiftEffectOverlay.kt:97` | PRESENT | Exact 2.0x ratio: SVGA big 1.488 / small 0.744; static big 1.24 / small 0.62. |
 | Big-gift threshold | `screens/room_screen.dart:11012` (`_bigGiftCoinThreshold = 500000`) | `isBigGift` / `BIG_GIFT_COIN_THRESHOLD = 200000` | `ui/room/GiftEffectOverlay.kt:127` | PARTIAL | Thresholds differ: Flutter 500,000 vs native 200,000 for big display. |
@@ -1206,8 +1208,8 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | `_playGiftGlb` (3D gifts) | `screens/room_screen.dart:10735` | — none — | — | MISSING | No GLB/SceneView renderer in native; GLB appears only in comments; `StoreScreen.kt:66` notes "no SceneView yet". |
 | `_isDragonGift` (dragon gifts skip SVGA) | `screens/room_screen.dart:11030` | — none — | — | MISSING | Native plays dragon SVGA like any gift (`fire-dragon` has `svgaKey`, `GiftCatalog.kt:82`). |
 | Gift ranking `_load` | `screens/room_gift_ranking_screen.dart:68` | `GiftRankingScreen` | `ui/room/GiftRankingScreen.kt:78` | PARTIAL | Native has Daily/Weekly/Monthly tabs + "You" row but local placeholder rows; never calls `roomGiftRanking` (`BackendApi.kt:331`). |
-| Month top-gifter chip in room header | `screens/room_screen.dart:2391` (`_monthTopGifterInRoom`) | — none — | — | MISSING | No month-top-gifter chip anywhere in native. |
-| `monthTopGifterInRoom` (shows only while top gifter is in room) | `room/month_top_gifter.dart:7` | — none — | — | MISSING | Same as above. |
+| Month top-gifter chip in room header | `screens/room_screen.dart:2391` (`_monthTopGifterInRoom`) | `MonthTopGifterChip` in shared top slot | `ui/room/MonthTopGifter.kt`; `ui/room/RoomScreen.kt` | PRESENT | Batch 2: chip renders in the shared top slot; tap opens ranking. |
+| `monthTopGifterInRoom` (shows only while top gifter is in room) | `room/month_top_gifter.dart:7` | `MonthTopGifterChip` + `monthTopGifter` flow | `ui/room/MonthTopGifter.kt`; `ui/room/RoomViewModel.kt` | PRESENT | Batch 2: flow null until connect-time; chip shows when set. |
 | `_monthTopBanner` (ranking screen) | `screens/room_gift_ranking_screen.dart:132` | — none — | — | MISSING | Same — no month-top banner in native ranking. |
 | DM gifts `_sendGift` + `_DmGiftPicker` | `screens/conversation_screen.dart:502` | Gift picker in `MessageScreen` | `ui/message/MessageScreen.kt:667` | PARTIAL | Native DM gift picker exists but local-only; no mutual-friends gate, no server `kind='gift'` DM row. |
 | Gift panel categories (Flutter room panel: Normal, Lucky, CP, Country, Luxury, Backpack) | `screens/room_screen.dart:4013` | `GiftCategory` (10 entries) | `ui/gifts/GiftCatalog.kt:51` | PRESENT | Native is a superset (adds Popular, Gift Box, Exclusive, Custom); panel renders all 10 (`GiftPanel.kt:216`). |
@@ -1239,10 +1241,10 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | Flutter name | Flutter file:line | Native equivalent | Native file:line | Status | Gap note |
 |---|---|---|---|---|---|
 | `loadLocalSongs` (MediaStore) | `room/ktv_service.dart:247` | `queryLocalSongs` | `ui/room/BgmLibrary.kt:48` | PRESENT | All local phone songs via MediaStore. |
-| `search` (song search) | `room/ktv_service.dart:235` | — none — | — | MISSING | Zero `search` hits in `BgmPanel.kt` / `BgmLibrary.kt`. |
-| `importLocalSong` | `room/ktv_service.dart:297` | "Pick a song file" button | `ui/room/BgmPanel.kt:214` | PARTIAL | File picker exists, but no import/persist into the library. |
+| `search` (song search) | `room/ktv_service.dart:235` | BGM song search | `ui/room/BgmPanel.kt` | PRESENT | Batch 2: song search built (b2-roomgifts). |
+| `importLocalSong` | `room/ktv_service.dart:297` | import + persist | `ui/room/BgmPanel.kt` | PRESENT | Batch 2: import persists into the library. |
 | `_persistLocalSongs` | `room/ktv_service.dart:277` | — none — | — | MISSING | No local-song persistence. |
-| `removeLocalSongAndFile` / `removeLocalSong` | `room/ktv_service.dart:355` / `:377` | — none — | — | MISSING | No remove-song function. |
+| `removeLocalSongAndFile` / `removeLocalSong` | `room/ktv_service.dart:355` / `:377` | remove song | `ui/room/BgmPanel.kt` | PRESENT | Batch 2: remove-song built (b2-roomgifts). |
 | `localSongCount` / `canAddLocalSong` (max cap) | `room/ktv_service.dart:232` | — none — | — | MISSING | No song-count cap. |
 | `addToQueue` (queue) | `room/ktv_service.dart:394` | `ensurePlaylist` | `ui/room/BgmPlayer.kt:60` | PARTIAL | Playlist replace only; no add-one-to-queue. |
 | `giveUp` | `room/ktv_service.dart:417` | — none — | — | MISSING | No give-up/leave-queue. |
@@ -1293,8 +1295,8 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | Themes: official black-dragon default, free | `screens/room_screen.dart:14133` (`id: 'official'`, `price: 0`) | `RoomTheme.OFFICIAL` ("Free") + `roomThemeBackground` | `ui/room/RoomSettingsSheet.kt:239`, `:422` | PRESENT | Official default black-dragon, free; native has official + 3 local themes (Flutter store themes are server-driven). |
 | Room DP / name editing | `screens/room_screen.dart:2096` (`_roomInfoRow`) | General section (name + DP placeholder) | `ui/room/RoomSettingsSheet.kt:150` | PARTIAL | Name editable; DP is a placeholder ("upload comes later"). |
 | Join mode picker (Direct / Approval / Prohibit) | `screens/room_screen.dart:16034` | Join-mode picker in MODE section | `ui/room/RoomSettingsSheet.kt:211` | PARTIAL | Picker present; local only, never calls `setRoomJoinMode` API. |
-| Join requests review (`_ReviewApplicationTab`, approve/reject) | `screens/room_screen.dart:16217` | — none — | — | MISSING | `roomJoinRequests` / `resolveJoinRequest` exist in `BackendApi.kt:355/358` but no UI calls them. |
-| Blacklist page (`_showRoomBlacklist`: list, unblock, chat-ban toggle) | `screens/room_screen.dart:6510` | "Block" button (local `BlocklistStore`) | `ui/room/RoomAdminSheet.kt:218` | PARTIAL | Native block is a per-user local blocklist; no room blacklist page, no unblock UI in room, no chat-ban toggle. |
+| Join requests review (`_ReviewApplicationTab`, approve/reject) | `screens/room_screen.dart:16217` | `JoinRequestReviewSheet` | `ui/room/JoinRequestReviewSheet.kt` | PRESENT | Batch 2: review sheet built (b2-roomgifts) + wired as RoomSheet.JOIN_REQUESTS; approve/decline via `RoomViewModel`. |
+| Blacklist page (`_showRoomBlacklist`: list, unblock, chat-ban toggle) | `screens/room_screen.dart:6510` | `RoomBlacklistScreen` | `ui/room/RoomBlacklistScreen.kt` | PRESENT | Batch 2: blacklist page built (b2-roomgifts) + wired as RoomSheet.ROOM_BLACKLIST; unblock + chat-ban toggle. |
 | `_reportRoom` (7 feedback types + pic upload, max 8, mandatory for Other) | `screens/room_screen.dart:6002` | `reportRoom(reason)` | `ui/room/RoomViewModel.kt:1690` | PARTIAL | Native report is reason-only and local; no types, no screenshot upload, no `reportRoom` API call. |
 | Make admin (`setRoomAdmin`) | `infra/backend_api.dart:958` | `toggleAdmin` | `ui/room/RoomViewModel.kt:1257` + `ui/room/RoomAdminSheet.kt:203` | PARTIAL | Local only; never calls `setRoomAdmin` API. |
 | Kick user (`removeRoomMember`) | `infra/backend_api.dart:976` | `kickUser` | `ui/room/RoomViewModel.kt:1146` | PARTIAL | Local only. |
@@ -1303,7 +1305,7 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | Owner: ban user | `infra/backend_api.dart:976` (`removeRoomMember(ban: true)`) | `banUser` / `unbanUser` | `ui/room/RoomViewModel.kt:1163` / `:1176` | PARTIAL | Local only; banned user cannot re-sit (`sitDown` refuses). |
 | Owner: change ID (room ID = owner ID) | — lives in Flutter Unique ID store, not room owner panel — | `changeOwnerId` | `ui/room/RoomViewModel.kt:1222` | PARTIAL | Native moves room ID with owner ID (1-digit allowed, confirm step); local only. |
 | Owner: Treasury | — no treasury found in Flutter — | — removed from app — | NOT IN APP | Treasury/Dashboard/Manage live in the Owner Panel (web) only (Mr. Wrong, 2026-12-08 ~15:51 IST) — removed from the native app. In-room Room Owner Panel (ban/delete/close) stays in the app. |
-| `_RoomScoreListSheet` (Score List) | `screens/room_screen.dart:15649` | — none — | — | MISSING | No score-list UI in native; no such entry in `RoomTool` enum. |
+| `_RoomScoreListSheet` (Score List) | `screens/room_screen.dart:15649` | `ScoreListSheet` | `ui/room/ScoreListSheet.kt` | PRESENT | Batch 2: score list built (b2-roomgifts) + wired as RoomSheet.SCORE_LIST. |
 | `_RoomActivitiesSheet` (launch event / activities) | `screens/room_screen.dart:14642` | `LAUNCH_EVENT` → `RocketSheet` | `ui/room/RoomScreen.kt:316` | PARTIAL | Native routes launch event to the rocket sheet; Flutter activities-sheet content not matched. |
 | `_partyModeCard` | `screens/room_screen.dart:9562` | — none found — | — | MISSING | No verified native equivalent in `RoomScreen.kt` / `RoomToolsPanel.kt` greps. |
 | `_showRoomToast` | `screens/room_screen.dart:10297` | `notice()` lambdas in sheets | e.g. `ui/room/BgmPanel.kt:158` | PRESENT | Same local toast/notice pattern. |
@@ -1312,7 +1314,7 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 
 | Flutter name | Flutter file:line | Native equivalent | Native file:line | Status | Gap note |
 |---|---|---|---|---|---|
-| H5 games overlay (75%, transparent top) | `screens/room_screen.dart:13632` (height × 0.75) | `GamesScreen` (native screens, no WebView overlay) | `ui/room/GamesScreen.kt:90` | PARTIAL | Native games are native screens (Ludo local, Girls Party, Greedy Girl, Fruit Party); no 75% H5 overlay; `H5Screen.kt` exists but is not wired as a room games overlay. |
+| H5 games overlay (75%, transparent top) | `screens/room_screen.dart:13632` (height × 0.75) | H5 games overlay (75%) | `ui/room/GamesScreen.kt` | PRESENT | Batch 2: 75% H5 overlay built (b2-roommisc) + wired as the room games overlay. |
 | Game live channel (push result into game WebView) | `screens/room_screen.dart:725` | `LiveSocket` `game:<key>` channel | `data/live/LiveSocket.kt:35`, `:92` | PARTIAL | Native has the game WebSocket channel; no WebView `pushLiveEvent` (no H5 game to push to). |
 | Lucky Number: create (`_showLuckyNumberSettings` → `createLuckyGame`) | `screens/room_screen.dart:10432` | `luckyPanelOpened` / `setLuckyPrice` / `setLuckyRange` | `ui/room/RoomViewModel.kt:1374` / `:1352` / `:1361` | PARTIAL | Local only; `BackendApi.createLuckyGame` (`:777`) never called. |
 | Lucky Number: join (`_joinSeat` → `joinLuckyGame`) | `screens/room_screen.dart:16418` | `luckyJoin` (wallet checked before join) | `ui/room/RoomViewModel.kt:1421` | PARTIAL | Local only. |
@@ -1333,7 +1335,7 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | rocket-fly H5 (42 px, level colour, 2.5 s, 720° spin) | `screens/room_screen.dart:1518` | — none — | — | MISSING | No H5 rocket-fly in native. |
 | Reward chest claim (`_claimPool` / `claimRoomRocketReward`) | `screens/rocket_room_screen.dart:194` | `claimRocketChest` + chest UI | `ui/room/RoomViewModel.kt:1659` + `ui/room/RocketSheet.kt:112` | PARTIAL | Local claim, fixed 1,000 coins; no API call, no pool amounts. |
 | Rocket level progress (`calculateRocketProgress`, `_buildProgressBar`) | `utils/rocket_progress.dart:26` + `screens/rocket_room_screen.dart:727` | Level progress (level−1)/17, "Level N of 18" | `ui/room/RocketSheet.kt:47`, `:91` | PARTIAL | Local session launches only; no server totals or stage targets. |
-| `RocketRoomPage` (full level page: header, ladder, rocket centre, top-3, reward cards, pool card) | `screens/rocket_room_screen.dart:34` | `RocketSheet` only | `ui/room/RocketSheet.kt:41` | PARTIAL | Native has a compact sheet only; no full level page. |
+| `RocketRoomPage` (full level page: header, ladder, rocket centre, top-3, reward cards, pool card) | `screens/rocket_room_screen.dart:34` | `RocketLevelScreen` | `ui/room/RocketLevelScreen.kt` | PRESENT | Batch 2: full rocket level page built (b2-roomgifts) + wired as RoomSheet.ROCKET_LEVEL. |
 | `rocketTopRewardsForLevel` / `_rewardForRank` (VIP days + launch coins per rank) | `utils/rocket_top_rewards.dart:140` | — none — | — | MISSING | Native chest is a fixed 1,000 coins; no per-level/per-rank rewards. |
 | `_showHelp` / `_showRecords` (rocket page) | `screens/rocket_room_screen.dart:239` / `:269` | — none — | — | MISSING | No help or records in native rocket sheet (only "Recent launches", last 5). |
 | `_openGiftRanking` (from rocket page) | `screens/rocket_room_screen.dart:481` | `GiftRankingScreen` (separate entry) | `ui/room/GiftRankingScreen.kt:78` | PARTIAL | Ranking reachable elsewhere, not linked from the rocket sheet. |
@@ -1383,10 +1385,28 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 
 **Row-level status flips is PR me NAHI kiye:** audit rows PARTIAL se PRESENT tabhi flip hongi jab CI green ho aur per-row mapping verify ho (ek method kai rows cover karta hai; kuch rows ko Batch 2 UI bhi chahiye). Is section me wired methods + counts likhe hain; row-level re-tally CI green ke baad verification pass me hogi.
 
+
+# Batch 2 — DONE (pure-local builds + integration wiring, branch `batch2-local`, 2026-12-08 ~18:30 IST)
+
+**Kya hua:** 4 Batch 2 workers (b2-search, b2-calls, b2-roomgifts, b2-roommisc) ne pure-local builds banaye (apni branches, apne files); coordinator ne sabko `batch2-local` branch par merge karke app me wire kiya (entry points, ViewModel/Store wiring, gift-count fix). **60 rows flipped MISSING/PARTIAL → PRESENT** (per-row mapping ke saath, isi file me — git diff me exactly 60 added `PRESENT` lines). Totals ab: **886 rows — PRESENT 284 (32.0%) · PARTIAL 359 (40.5%) · MISSING 242 (27.3%) · NOT IN APP 1** (regex recount; header dekho).
+
+**Flips by area (row-level, isi file me verify karo):**
+- **§1 (+8):** Discover search-icon button → `GlobalSearchScreen`; `GlobalSearchScreen` (scaffold + autofocus); 350ms debounce, min 2 chars; `_runSearch` via `PartyViewModel.searchGlobal` (server `search` when connected, local filter when disconnected); rooms results; users results; `_openRoom`; `_openUser` → `PublicProfileHost`.
+- **§2 (+1):** `_showGiftRibbon` (VIP gift ribbon ab shared top slot me hai; Lucky-win banner pehle se tha).
+- **§3 (+16):** incoming-call poll (Batch 1) + `IncomingCallHost` dialog; Accept/Refuse + 45s auto-refuse; `respondDirectCall` + push `DirectCallScreen` on accept; ringtone in dialog; `_startCall` (chat header call button); `DirectCallScreen`; mic/speaker toggles; `_endCall`; `_closeSoon` (700ms); `CallAudioBackend` (Media3 ExoPlayer) + `CallRingtonePlayer`; `CallSettingsScreen._load`; mute-all; ringtone pick + preview; muted-users list + Unmute. **Nahi flip hue (honest):** 2s `directCallStatus` poll (rows 44–45) — `CallStore.onServerState` hook hai par koi consumer 2s par poll nahi karta; Batch 4/connect-time ka kaam hai. Per-peer call-mute popup (row 36) bhi nahi.
+- **§4 (+5):** `GiftRibbonTier`/styles + `GiftRibbonBanner`; `RankingScreen` tabs (Room/Send/Charm/Game — `GlobalRankingsScreen`); `_monthTopBanner`; `RocketRoomPage` full page (`RocketLevelScreen`).
+- **§5 (+10):** Lucky Draw Records card + screen; `FamilyRulesScreen` + `familyRulesSections` (11 verbatim — Flutter me 11 hain, audit ka '12' galat tha); monthly Charm/Wealth kinds + countdown; rename cooldown hint + rename dialog + `updateFamilyNameTag` call site; CP level/intimacy/love-days display + target math (`CpLevelScreen`).
+- **§6 (+7):** `TrendsScreen`, `WealthLevelScreen` (×2 rows), `TaskScreen`, `PublicProfileScreen` (whole), ringtone pick, `FeedbackScreen` (screenshot + device info + server submit).
+- **§7 (+13):** gift count selector (1/7/77/177/777/7777); ribbon banner (×2 rows); month top-gifter chip + `monthTopGifterInRoom`; BGM song search/import/remove; join-request review; blacklist page; Score List; H5 games overlay (75%); `RocketRoomPage` full level page.
+
+**Integration fixes (coordinator, `batch2-local`):** gift count — `sendGiftToRecipients(..., count)` ek baar charge karta hai (pehle 77-cap loop tha); `PublicProfileHost` (server fetch when connected, local row data otherwise); `PartyViewModel.searchGlobal` (rooms + users, server/local); `FamilyStore.renameFamily` (server when connected, local otherwise); `FamilyRecordsScreen` (server rows when connected); `monthlyRowsFor` + `globalRankingRows` pure helpers; `CallSettingsStore` hoisted (remember() conditional branch me nahi). **Naye tests:** `Batch2IntegrationTest` (5 tests: searchGlobal local/server, toRoomSummary round-trip, monthly rows, ranking rows).
+
+**Nahi hua (Batch 3/4 ke liye):** family EXP table (Batch 3), 2s call-status poll + voice-token mint + sendGift idempotency + join/leave/deleteRoom/follow/kick-status/report call sites + reset-password + welcome-pack + CP request send + Top Families UI + FamilyScreen join/leave (Batch 4, connect-time only). Phone verification abhi bhi pending.
+
 ## Caveats
 
 - Line numbers are as grepped in the working trees at audit time (2026-12-08 ~15:00–15:20 IST). Flutter local snapshot may be stale vs GitHub live state — re-verify line numbers before building a row.
-- Counts reconcile (recount): 225 + 370 + 293 + 1 NOT IN APP (Treasury, §20 in `FINAL-100-CHECK.md`) = 889 rows. Per-area totals were counted independently by each child agent from its own table; the coordinator's recount (see header "Totals correction") found +11 rows vs the children's summed subtotals — the header table is authoritative.
+- Counts reconcile (recount, Batch 2): 284 + 359 + 242 + 1 NOT IN APP (Treasury, §20 in `FINAL-100-CHECK.md`) = 886 rows (regex recount; audit-time recorded 889 — 3-row method gap, header dekho). Per-area totals were counted independently by each child agent from its own table; the coordinator's recount (see header "Totals correction") found +11 rows vs the children's summed subtotals — the header table is authoritative.
 - "MISSING on both sides" rows (e.g. §2 row 49 chat seen/delivered, §3 row 76 notification-tap routing) are parity gaps, not native-only gaps.
 - Native extras (not counted as Flutter functions): gift search/favorites, Discover chips + search history, win orb, gold coin rain, "Large lucky packages!" banner, blue Lucky send strip, VIP-only Room tool, Chat-clear tile, Owner-panel tile, Family Vault screen, Manager promotion, CP memory delete, weekly claim persistence, new-message picker, Seen ticks (local simulation), notification mark-read.
 

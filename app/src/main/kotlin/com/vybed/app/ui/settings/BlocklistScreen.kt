@@ -1,6 +1,7 @@
 package com.vybed.app.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
+import com.vybed.app.ui.profile.PublicProfileHost
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
@@ -62,6 +64,9 @@ fun BlocklistScreen(navGuard: NavGuard, onBack: () -> Unit) {
     val entries by store.entries.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    // Batch 2: tapping a row opens the user's public profile.
+    var openProfile by remember { mutableStateOf<BlockedUser?>(null) }
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
@@ -118,6 +123,9 @@ fun BlocklistScreen(navGuard: NavGuard, onBack: () -> Unit) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clickable {
+                                    navGuard.tryNavigate { openProfile = entry }
+                                }
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -164,6 +172,16 @@ fun BlocklistScreen(navGuard: NavGuard, onBack: () -> Unit) {
                     }
                 }
             }
+        }
+        // Batch 2: public profile overlay for the tapped row.
+        openProfile?.let { entry ->
+            PublicProfileHost(
+                userId = entry.userId,
+                displayName = entry.displayName,
+                publicId = entry.publicId,
+                navGuard = navGuard,
+                onBack = { openProfile = null },
+            )
         }
     }
 }

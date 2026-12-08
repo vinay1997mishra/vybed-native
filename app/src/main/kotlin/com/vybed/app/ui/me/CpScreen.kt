@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.components.UserAvatar
+import com.vybed.app.ui.cp.CpLevelScreen
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.store.CosmeticsStore
 import com.vybed.app.ui.store.StoreCatalog
@@ -106,6 +107,14 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     var partner by remember { mutableStateOf(store.cpPartner()) }
+    // Batch 2: CP level data for CpLevelScreen (server when
+    // connected; local defaults until then).
+    var cpLevel by remember { mutableStateOf(1) }
+    var cpIntimacy by remember { mutableStateOf(0L) }
+    var cpLevelSending by remember { mutableStateOf(0L) }
+    var cpLevelReceiving by remember { mutableStateOf(0L) }
+    var cpActivatedAt by remember { mutableStateOf(0L) }
+    var showLevelScreen by remember { mutableStateOf(false) }
     var ringOn by remember { mutableStateOf(store.cpRingOn()) }
     var memories by remember { mutableStateOf(store.cpMemories()) }
     var confirmDisconnect by remember { mutableStateOf(false) }
@@ -154,6 +163,12 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             val ring = cp.ringId != null
             store.setCpRing(ring)
             ringOn = ring
+            // Batch 2: level data for CpLevelScreen.
+            cpLevel = cp.level
+            cpIntimacy = cp.intimacy
+            cpLevelSending = cp.levelSending
+            cpLevelReceiving = cp.levelReceiving
+            cpActivatedAt = cp.activatedAt
         }
         val rows = cpStore.memoriesFromServer()
         if (rows != null) {
@@ -171,6 +186,22 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
 
     if (openScreen == "ranking") {
         CpRankingScreen(navGuard) { openScreen = null }
+        return
+    }
+
+    // Batch 2: tapping the partner opens the CP level screen.
+    if (showLevelScreen && partner != null) {
+        CpLevelScreen(
+            partnerName = partner ?: "",
+            partnerAvatarUrl = null,
+            level = cpLevel,
+            intimacy = cpIntimacy,
+            levelSending = cpLevelSending,
+            levelReceiving = cpLevelReceiving,
+            loveDays = loveDays(cpActivatedAt, System.currentTimeMillis()),
+            navGuard = navGuard,
+            onBack = { showLevelScreen = false },
+        )
         return
     }
 
@@ -387,8 +418,13 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                     }
                 }
             } else {
-                // ---- Partner state ----
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // ---- Partner state (tap → CP level screen) ----
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable {
+                        navGuard.tryNavigate { showLevelScreen = true }
+                    },
+                ) {
                 // GIF DP: CP partner avatar (animated .gif when the
                 // backend delivers an avatar URL).
                 UserAvatar(

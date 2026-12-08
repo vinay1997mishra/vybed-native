@@ -197,6 +197,21 @@ class GiftComboFastTest {
     }
 
     @Test
+    fun withGiftSendApplied_copiesScaleComboAndTotal() {
+        // Batch 2 integration: one call with copies=77 adds 77 to
+        // the combo and charges price x copies x recipients once;
+        // copies=1 keeps the old behaviour exactly.
+        val rose = GiftItem(id = "rose", name = "Rose", coinCost = 100, category = "normal")
+        val one = baseState().withGiftSendApplied(rose, listOf("Ara"))
+        assertEquals(1, one.giftCombo)
+        assertEquals(100L, one.giftLifetimeTotal)
+        val many = baseState().withGiftSendApplied(rose, listOf("Ara", "Rio"), copies = 77)
+        assertEquals(77, many.giftCombo)
+        assertEquals(100L * 77L * 2L, many.giftLifetimeTotal)
+        assertTrue(many.messages.last().text.contains("x154"))
+    }
+
+    @Test
     fun sentGiftSizes_followExactScaleFactors() {
         // SUPERSEDED (item 9, 2026-12-08 ~14:53 IST): the old split
         // sizes (small 240dp / big 360dp, ratio 1.5x) are gone — with

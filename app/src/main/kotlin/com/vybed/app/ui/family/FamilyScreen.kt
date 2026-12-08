@@ -46,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.api.FamilyLuckyDrawRecordRow
+import com.vybed.app.data.api.FamilyMonthlyRankingRow
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
@@ -81,6 +83,11 @@ private sealed class FamilyRoute {
     data object Vault : FamilyRoute()
     data object Weekly : FamilyRoute()
     data object TopFamilies : FamilyRoute()
+    /** Batch 2: detail-screen shortcuts. */
+    data object Rules : FamilyRoute()
+    data object Rename : FamilyRoute()
+    data object FamilyMonthly : FamilyRoute()
+    data object Records : FamilyRoute()
 }
 
 @Composable
@@ -152,6 +159,10 @@ fun FamilyScreen(
                             onOpenVault = { route = FamilyRoute.Vault },
                             onOpenWeekly = { route = FamilyRoute.Weekly },
                             onOpenRequests = { route = FamilyRoute.Requests },
+                            onOpenRules = { route = FamilyRoute.Rules },
+                            onOpenRename = { route = FamilyRoute.Rename },
+                            onOpenMonthly = { route = FamilyRoute.FamilyMonthly },
+                            onOpenRecords = { route = FamilyRoute.Records },
                         )
                     }
                 }
@@ -260,6 +271,64 @@ fun FamilyScreen(
                         }
                     },
                 )
+                // Batch 2: detail-screen shortcuts.
+                FamilyRoute.Rules -> FamilyRulesScreen(
+                    navGuard = navGuard,
+                    onBack = { route = FamilyRoute.Detail("mine") },
+                )
+                FamilyRoute.Rename -> {
+                    val currentFamily = family
+                    if (currentFamily == null) {
+                        LaunchedEffect(Unit) { route = FamilyRoute.Home }
+                        Box(modifier = Modifier.fillMaxSize())
+                    } else {
+                        FamilyRenameScreen(
+                            currentName = currentFamily.name,
+                            currentTag = currentFamily.tag,
+                            nameChangedAtMillis = 0L,
+                            tagChangedAtMillis = 0L,
+                            navGuard = navGuard,
+                            onBack = { route = FamilyRoute.Detail("mine") },
+                            onSave = { newName, newTag ->
+                                scope.launch {
+                                    if (store.renameFamily(newName, newTag)) {
+                                        notice("Family renamed.")
+                                        route = FamilyRoute.Detail("mine")
+                                    } else {
+                                        notice("Could not rename — try again.")
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+                FamilyRoute.FamilyMonthly -> {
+                    val currentFamily = family
+                    if (currentFamily == null) {
+                        LaunchedEffect(Unit) { route = FamilyRoute.Home }
+                        Box(modifier = Modifier.fillMaxSize())
+                    } else {
+                        FamilyMonthlyScreen(
+                            members = monthlyRowsFor(currentFamily),
+                            navGuard = navGuard,
+                            onBack = { route = FamilyRoute.Detail("mine") },
+                        )
+                    }
+                }
+                FamilyRoute.Records -> {
+                    val currentFamily = family
+                    if (currentFamily == null) {
+                        LaunchedEffect(Unit) { route = FamilyRoute.Home }
+                        Box(modifier = Modifier.fillMaxSize())
+                    } else {
+                        FamilyRecordsScreen(
+                            store = store,
+                            familyId = currentFamily.id,
+                            navGuard = navGuard,
+                            onBack = { route = FamilyRoute.Detail("mine") },
+                        )
+                    }
+                }
                 FamilyRoute.Home -> FamilyHomeContent(
                     family = family,
                     navGuard = navGuard,
@@ -660,5 +729,85 @@ private fun FamilyHomeContent(
             fontSize = 11.sp,
         )
         Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+/**
+ * Batch 2: local monthly rows for [FamilyMonthlyScreen] — members
+ * ranked by contribution; server rows replace these at connect time
+ * (`monthlyRankingFromServer`).
+ */
+internal fun monthlyRowsFor(family: Family): List<FamilyMonthlyRankingRow> =
+    family.members
+        .sortedByDescending { it.contribution }
+        .mapIndexed { index, member ->
+            FamilyMonthlyRankingRow(
+                rank = index + 1,
+                userId = member.id,
+                displayName = member.name,
+                publicId = "",
+                role = member.role.name.lowercase(),
+                givenExp = member.contribution,
+                receivedExp = 0L,
+                activeMinutes = 0L,
+                value = member.contribution,
+            )
+        }
+
+/**
+ * Batch 2: lucky-draw records screen — server rows when connected
+ * (`drawRecordsFromServer`), empty state until then. The card
+ * ([LuckyDrawRecordsCard]) existed with no screen until now.
+ */
+@Composable
+private fun FamilyRecordsScreen(
+    store: FamilyStore,
+    familyId: String,
+    navGuard: NavGuard,
+    onBack: () -> Unit,
+) {
+    BackHandler { onBack() }
+    var records by remember { mutableStateOf<List<FamilyLuckyDrawRecordRow>>(emptyList()) }
+    LaunchedEffect(familyId) {
+        val response = store.drawRecordsFromServer(familyId)
+        if (response?.ok == true) records = response.records
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.IconButton(
+                onClick = { navGuard.tryNavigate { onBack() } },
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Color.White,
+                )
+            }
+            Text(
+                text = "Lucky Draw Records",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Black,
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        if (records.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "No lucky draw records yet.",
+                    color = VybeDColors.Muted,
+                    fontSize = 14.sp,
+                )
+            }
+        } else {
+            LuckyDrawRecordsCard(records = records)
+        }
     }
 }

@@ -19,21 +19,25 @@ import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +56,13 @@ import com.vybed.app.ui.family.FamilyScreen
 import com.vybed.app.ui.family.FamilyStore
 import com.vybed.app.ui.family.WeeklyRewardsPopup
 import com.vybed.app.ui.family.shouldShowWeeklyOnLaunch
+import com.vybed.app.ui.me.MeLocalStore
 import com.vybed.app.ui.me.MeScreen
+import com.vybed.app.ui.me.WeeklySignInScreen
+import com.vybed.app.ui.me.WelcomePackScreen
+import com.vybed.app.ui.me.isValidInviteCode
+import com.vybed.app.ui.me.weeklyClaimedToday
+import com.vybed.app.ui.me.weeklyEpochDay
 import com.vybed.app.ui.message.MessageScreen
 import com.vybed.app.ui.navigation.rememberNavGuard
 import com.vybed.app.ui.party.PartyScreen
@@ -61,6 +71,8 @@ import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.party.withOwnerId
 import com.vybed.app.ui.room.RoomScreen
 import com.vybed.app.ui.theme.VybeDColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Home shell — mirrors the Dart `HomeShell` (`home_shell.dart`):
@@ -140,10 +152,83 @@ fun HomeShell(appState: AppState) {
     )
     val partyState by partyViewModel.uiState.collectAsState()
     val vipLevel by appState.vipLevel.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    fun notice(text: String) {
+        scope.launch { snackbarHostState.showSnackbar(text) }
+    }
 
     // Background wallet refresh after login (Dart parity).
     LaunchedEffect(Unit) {
         runCatching { appState.refreshWallet() }
+    }
+
+    // ---- Batch 2 part 4: HomeShell launch behaviours (Flutter
+    // `home_shell.dart` — weekly sign-in, VIP daily reward, welcome
+    // pack, invite-code prompt, 30s CP poll) ----
+    // One dialog at a time (Flutter `_anyDialogOpen`): the Family
+    // weekly popup goes first; this sequence starts only once it is
+    // gone, then runs weekly → VIP daily → welcome pack → invite
+    // prompt, once per launch, each step dismissed before the next.
+    // All local-only: the weekly screen, the daily claim, the
+    // welcome-pack claim and the invite-code entry all run on the
+    // local stores — no server calls.
+    val meStore = remember { MeLocalStore(context) }
+    val launchStore = remember { HomeLaunchStore(context) }
+    var launchShown by remember { mutableStateOf(setOf<HomeLaunchStep>()) }
+    var launchStep by remember { mutableStateOf<HomeLaunchStep?>(null) }
+    var showCpInvite by remember { mutableStateOf(false) }
+    var inviteCode by remember { mutableStateOf("") }
+
+    fun launchState(shown: Set<HomeLaunchStep>): HomeLaunchState {
+        val today = weeklyEpochDay(System.currentTimeMillis())
+        return HomeLaunchState(
+            weeklyReady = true,
+            weeklyClaimedToday = weeklyClaimedToday(
+                meStore.weeklyLastClaimEpochDay(), today,
+            ),
+            vipLevel = vipLevel,
+            vipDailyClaimedToday = meStore.vipDailyClaimedToday(),
+            welcomePackClaimed = meStore.welcomePackClaimed(),
+            invitePromptShown = launchStore.invitePromptShown(),
+            // Local-only: the 48h invite window comes from the server
+            // invite summary (Flutter returns early when disconnected),
+            // so the prompt stays dormant until the backend connects.
+            inviteWindowOpen = false,
+            inviteBound = false,
+            shownSteps = shown,
+        )
+    }
+
+    /** Dismisses [step] and advances to the next launch dialog (or none). */
+    fun dismissLaunchStep(step: HomeLaunchStep) {
+        val shown = launchShown + step
+        launchShown = shown
+        val next = nextHomeLaunchStep(launchState(shown))
+        launchStep = if (next == HomeLaunchStep.DONE) null else next
+    }
+
+    // The sequence starts once the Family weekly popup is gone (and
+    // no room is open). `launchStep == null` means "not started yet".
+    val launchReady = openRoom == null &&
+        !shouldShowWeeklyOnLaunch(weeklyPopupShown, weeklyPopupDismissed)
+    LaunchedEffect(launchReady) {
+        if (launchReady && launchStep == null && launchShown.isEmpty()) {
+            val next = nextHomeLaunchStep(launchState(emptySet()))
+            launchStep = if (next == HomeLaunchStep.DONE) null else next
+        }
+    }
+
+    // CP invite poll (Flutter `Timer.periodic(30s, _checkCpInvite)`):
+    // every 30s the local pending flag is checked. The flag is only
+    // ever set by a live connection, so locally this stays dormant.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(CP_INVITE_POLL_SECONDS * 1_000L)
+            if (launchStore.pendingCpInvite()) {
+                showCpInvite = true
+            }
+        }
     }
 
     Scaffold(
@@ -255,6 +340,21 @@ fun HomeShell(appState: AppState) {
                         }
                     },
                     onRoomDeleted = { partyViewModel.removeRoom(it) },
+                    // Cross-room top banner (Flutter `_onTopBannerTap`):
+                    // leave this room and open the target room.
+                    onOpenRoom = { targetId ->
+                        navGuard.tryNavigate {
+                            val target = partyState.rooms.firstOrNull {
+                                it.id == targetId || it.roomNumber == targetId
+                            }
+                            if (target != null) {
+                                partyViewModel.recordRecent(target.id)
+                                openRoom = target
+                            } else {
+                                notice("That room is not in the list right now.")
+                            }
+                        }
+                    },
                 )
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -316,7 +416,7 @@ fun HomeShell(appState: AppState) {
                     navGuard = navGuard,
                     vipLevel = vipLevel,
                     onSelectTab = { tab -> navGuard.tryNavigate { selectedTab = tab } },
-                    onOpenRoom = { navGuard.tryNavigate { openRoom = it } },
+                    onOpenRoom = { navGuard.tryNavigate { partyViewModel.recordRecent(it.id); openRoom = it } },
                 )
                 1 -> DiscoverScreen(
                     rooms = partyState.rooms,
@@ -324,14 +424,19 @@ fun HomeShell(appState: AppState) {
                     isRefreshing = partyState.isRefreshing,
                     onRefresh = { partyViewModel.refresh() },
                     navGuard = navGuard,
-                    onOpenRoom = { navGuard.tryNavigate { openRoom = it } },
+                    onOpenRoom = { navGuard.tryNavigate { partyViewModel.recordRecent(it.id); openRoom = it } },
                     searchResults = partyState.searchResults,
                     onSearch = { partyViewModel.search(it) },
+                    globalRooms = partyState.globalSearchRooms,
+                    globalUsers = partyState.globalSearchUsers,
+                    globalSearching = partyState.globalSearching,
+                    globalSearched = partyState.globalSearched,
+                    onGlobalSearch = { partyViewModel.searchGlobal(it) },
                 )
                 2 -> FamilyScreen(
                     appState = appState,
                     navGuard = navGuard,
-                    onOpenRoom = { navGuard.tryNavigate { openRoom = it } },
+                    onOpenRoom = { navGuard.tryNavigate { partyViewModel.recordRecent(it.id); openRoom = it } },
                 )
                 3 -> MessageScreen(navGuard = navGuard)
                 4 -> MeScreen(
@@ -401,6 +506,151 @@ fun HomeShell(appState: AppState) {
                         weeklyPopupShown = true
                         weeklyPopupDismissed = true
                     },
+                )
+            }
+
+            // ---- Batch 2 part 4: launch sequence dialogs ----
+            // One at a time, after the Family weekly popup is gone.
+            // Weekly sign-in opens its screen; VIP daily reward is a
+            // claim dialog (VIP5+, once a day, local); the welcome
+            // pack opens its screen (once ever); the invite-code
+            // prompt is a 7-digit entry dialog (dormant locally —
+            // the 48h window needs the server summary).
+            when (launchStep) {
+                HomeLaunchStep.WEEKLY_SIGN_IN -> {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        WeeklySignInScreen(
+                            appState = appState,
+                            navGuard = navGuard,
+                            onBack = { dismissLaunchStep(HomeLaunchStep.WEEKLY_SIGN_IN) },
+                        )
+                    }
+                }
+                HomeLaunchStep.VIP_DAILY_REWARD -> {
+                    val rewardCoins = MeLocalStore.vipDailyCoins(vipLevel)
+                    AlertDialog(
+                        onDismissRequest = {
+                            dismissLaunchStep(HomeLaunchStep.VIP_DAILY_REWARD)
+                        },
+                        title = { Text("Daily reward", color = Color.White) },
+                        text = {
+                            Text(
+                                "Your VIP$vipLevel daily reward: %,d coins. Claim once a day.".format(
+                                    rewardCoins,
+                                ),
+                                color = VybeDColors.Muted,
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    if (meStore.claimVipDaily()) {
+                                        meStore.addRewardRecord(
+                                            "VIP daily reward",
+                                            "+%,d coins".format(rewardCoins),
+                                        )
+                                        notice("Daily reward claimed.")
+                                    } else {
+                                        notice("Already claimed today.")
+                                    }
+                                    dismissLaunchStep(HomeLaunchStep.VIP_DAILY_REWARD)
+                                },
+                            ) { Text("Claim", color = VybeDColors.Gold) }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = {
+                                    dismissLaunchStep(HomeLaunchStep.VIP_DAILY_REWARD)
+                                },
+                            ) { Text("Later", color = Color.White) }
+                        },
+                        containerColor = VybeDColors.PurpleMid,
+                    )
+                }
+                HomeLaunchStep.WELCOME_PACK -> {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        WelcomePackScreen(
+                            appState = appState,
+                            navGuard = navGuard,
+                            onBack = { dismissLaunchStep(HomeLaunchStep.WELCOME_PACK) },
+                        )
+                    }
+                }
+                HomeLaunchStep.INVITE_CODE_PROMPT -> {
+                    AlertDialog(
+                        onDismissRequest = {
+                            launchStore.markInvitePromptShown()
+                            dismissLaunchStep(HomeLaunchStep.INVITE_CODE_PROMPT)
+                        },
+                        title = { Text("Got an invitation code?", color = Color.White) },
+                        text = {
+                            Column {
+                                Text(
+                                    "If a friend invited you to VybeD, enter their 7-digit invitation code. They earn 800,000 coins when you join.",
+                                    color = VybeDColors.Muted,
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                OutlinedTextField(
+                                    value = inviteCode,
+                                    onValueChange = { inviteCode = it.filter { ch -> ch.isDigit() }.take(7) },
+                                    label = { Text("Invitation code", color = VybeDColors.Muted) },
+                                    placeholder = { Text("7-digit user ID", color = VybeDColors.Muted) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    if (isValidInviteCode(inviteCode)) {
+                                        launchStore.markInvitePromptShown()
+                                        notice("Invite code saved locally — it will bind when the server connects.")
+                                        dismissLaunchStep(HomeLaunchStep.INVITE_CODE_PROMPT)
+                                    } else {
+                                        notice("Enter a valid 7-digit code.")
+                                    }
+                                },
+                            ) { Text("Bind", color = VybeDColors.Gold) }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = {
+                                    launchStore.markInvitePromptShown()
+                                    dismissLaunchStep(HomeLaunchStep.INVITE_CODE_PROMPT)
+                                },
+                            ) { Text("Skip", color = Color.White) }
+                        },
+                        containerColor = VybeDColors.PurpleMid,
+                    )
+                }
+                HomeLaunchStep.DONE, null -> Unit
+            }
+
+            // ---- CP invite (30s poll) ----
+            // Only ever set by a live connection; locally dormant.
+            if (showCpInvite) {
+                AlertDialog(
+                    onDismissRequest = {
+                        launchStore.setPendingCpInvite(false)
+                        showCpInvite = false
+                    },
+                    title = { Text("CP invite", color = Color.White) },
+                    text = {
+                        Text(
+                            "Someone sent you a CP invite. Open Me → CP to respond.",
+                            color = VybeDColors.Muted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                launchStore.setPendingCpInvite(false)
+                                showCpInvite = false
+                            },
+                        ) { Text("Got it", color = VybeDColors.Gold) }
+                    },
+                    containerColor = VybeDColors.PurpleMid,
                 )
             }
         }
