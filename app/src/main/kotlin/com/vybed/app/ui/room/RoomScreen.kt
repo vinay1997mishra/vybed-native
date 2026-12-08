@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
@@ -243,6 +245,12 @@ fun RoomScreen(
     val blocklistStore = remember(context) { BlocklistStore.get(context) }
     val blockedUsers by blocklistStore.entries.collectAsState()
     val blockedUserIds = remember(blockedUsers) { blockedUsers.map { it.userId }.toSet() }
+    // Seat-heart calculator (F2): the gift ledger's entries, as
+    // state — a gift landing re-renders the seat hearts below.
+    // The totals read [totalReceivedCoinsByUser]: Lucky gifts count
+    // only 20% (Mr. Wrong, 2026-12-09), normal gifts 100%.
+    val giftHistoryStore = remember(context) { GiftHistoryStore.get(context) }
+    val giftHistoryEntries by giftHistoryStore.entries.collectAsState()
     // Global Block gap d: a blocked user's chat lines, gift lines
     // and entry effect never render in this room.
     val visibleMessages = remember(uiState.messages, blockedUserIds) {
@@ -299,6 +307,15 @@ fun RoomScreen(
     }
     val mySeatIndex = seatedList.indexOf(viewModel.myUserId)
     val isSeated = mySeatIndex >= 0
+    // Received gift value per seated user, for the seat hearts (F2).
+    // Keyed on the ledger + the seat list, so a gift or a join
+    // refreshes every heart. Placeholder ids read 0 — the ledger
+    // only records real internal ids (see [GiftHistoryStore]).
+    val receivedCoinsByUser = remember(giftHistoryEntries, seatedList) {
+        seatedList.associateWith { userId ->
+            totalReceivedCoinsByUser(giftHistoryEntries, userId)
+        }
+    }
 
     // LiveKit wiring (2026-12-08): seat lene par LiveKit room join,
     // seat chhodne par leave. Join sirf tab hota hai jab session +
@@ -352,35 +369,51 @@ fun RoomScreen(
      */
     fun guestVehicleEmoji(): String = VipCatalog.vehicleEmojiForVipLevel(5)
 
-    fun onSeatTap(index: Int) {
-        when {
-            // Self seat tap: open my own profile card (Mr. Wrong,
-            // 2026-12-08) — same sheet as other users, with
-            // "Leave the microphone" instead of Kick/Mute/Block.
-            index == mySeatIndex -> adminUserId = viewModel.myUserId.also {
-                sheet = RoomSheet.ADMIN
-            }
-            index < seatedList.size -> adminUserId = seatedList[index].also {
-                sheet = RoomSheet.ADMIN
-            }
-            index in uiState.lockedSeats -> notice("That seat is locked.")
-            isSeated -> notice("You are already seated — tap your seat to open your profile card.")
-            else -> {
-                // Checked seat join (dedup work): tryTakeSeat says WHY
-                // a seat refuses (banned / locked / full / occupied /
-                // already seated) instead of a flat Boolean — a flat
-                // false is what turns into a wrong "not available".
-                when (val result = viewModel.tryTakeSeat(index)) {
-                    SeatJoinResult.OK -> viewModel.showEntryEffect(viewModel.myDisplayName, myVehicleEmoji(), viewModel.myUserId)
-                    SeatJoinResult.BANNED -> notice("You are banned from this room.")
-                    SeatJoinResult.KICKED -> notice("You were kicked from this room. Try again later.")
-                    SeatJoinResult.LOCKED -> notice("That seat is locked.")
-                    SeatJoinResult.FULL -> notice("That seat is not available.")
-                    SeatJoinResult.ALREADY_SEATED -> notice("You are already seated — tap your seat to open your profile card.")
-                    // Occupied seat: admin sheet, as `index < seatedList.size` does above.
-                    SeatJoinResult.OCCUPIED -> Unit
-                }
-            }
+    // F1 fix (2026-12-09): the popup opens for the user ID rendered
+    // in the tapped tile — NEVER a position in [seatedList]. The grid
+    // used to re-index that list by slot number, so after joining the
+    // popup opened for the NEXT user (Ara's seat -> Rio's popup, my
+    // seat -> Ara's popup) — and gift / kick / block could land on
+    // the wrong user. The ID comes from the same composition frame
+    // that drew the tile, so it cannot go stale; [seatedList] is now
+    // display-only (grid order, hearts, mentions) and the tap path
+    // never reads it. Joining refreshes it for free: it is derived
+    // state keyed on `uiState.seatedUserIds`, so a seat join updates
+    // the grid (and the hearts) on the next recomposition.
+    // F4 rides the same fix: my own tile passes my own id, so the
+    // self profile card opens (isMe in the admin sheet) instead of
+    // the next user's popup.
+    fun onSeatTap(seatIndex: Int, occupantId: String?) {
+        if (occupantId != null) {
+            // Occupied seat: this exact user — self included (my own
+            // tile passes my id, so my profile card opens with
+            // "Leave seat" instead of Kick / Mute / Block).
+            adminUserId = occupantId
+            sheet = RoomSheet.ADMIN
+            return
+        }
+        if (seatIndex in uiState.lockedSeats) {
+            notice("That seat is locked.")
+            return
+        }
+        if (isSeated) {
+            notice("You are already seated — tap your seat to open your profile card.")
+            return
+        }
+        // Empty seat: checked seat join (dedup work): tryTakeSeat
+        // says WHY a seat refuses (banned / locked / full / occupied
+        // / already seated) instead of a flat Boolean — a flat
+        // false is what turns into a wrong "not available".
+        when (val result = viewModel.tryTakeSeat(seatIndex)) {
+            SeatJoinResult.OK -> viewModel.showEntryEffect(viewModel.myDisplayName, myVehicleEmoji(), viewModel.myUserId)
+            SeatJoinResult.BANNED -> notice("You are banned from this room.")
+            SeatJoinResult.KICKED -> notice("You were kicked from this room. Try again later.")
+            SeatJoinResult.LOCKED -> notice("That seat is locked.")
+            SeatJoinResult.FULL -> notice("That seat is not available.")
+            SeatJoinResult.ALREADY_SEATED -> notice("You are already seated — tap your seat to open your profile card.")
+            // Occupied seat: the admin sheet, as the occupantId
+            // branch above does (unreachable here in practice).
+            SeatJoinResult.OCCUPIED -> Unit
         }
     }
 
@@ -756,6 +789,7 @@ fun RoomScreen(
                     },
                     roleFor = { userId -> viewModel.roleFor(userId) },
                     seatName = ::seatName,
+                    receivedCoinsFor = { userId -> receivedCoinsByUser[userId] ?: 0L },
                     onSeatTap = ::onSeatTap,
                 )
 
@@ -909,12 +943,16 @@ fun RoomScreen(
                 }
             }
 
-            // ---- (e) Floating Games button (Dart parity: floating side) ----
+            // ---- (e) Floating Games button (F7): NOT mid-screen any
+            // more — CenterEnd floated over the seats grid (row 2/3's
+            // 5th seat, Royal Darbar + Game Zone Live). It now sits at
+            // the side just above the bottom bar, over the chat area,
+            // stacked above the Combo button (same side, same zone).
             if (!showRanking && !showGames) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 8.dp)
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 12.dp, bottom = 200.dp)
                         .size(52.dp)
                         .clip(CircleShape)
                         .background(VybeDColors.Gold)
@@ -1267,7 +1305,12 @@ fun RoomScreen(
             // ---- Combo button (big pink/red circle, bottom right, video §5) ----
             // Appears after the first gift is sent in this room; tap =
             // re-send that gift to the same recipients, fast path.
-            if (lastSentGift != null) {
+            // F8: hidden while a full-screen overlay (ranking / games /
+            // sharing) is open, so it never floats over ranking rows
+            // or seats — it only ever sits over the chat area, above
+            // the bottom bar (bottom 132dp clears the input row +
+            // bottom bar).
+            if (lastSentGift != null && !showRanking && !showGames && !showSharing) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -1330,7 +1373,8 @@ private fun SeatGrid(
     vipLevelFor: (String) -> Int = { 0 },
     roleFor: (String) -> SeatRole,
     seatName: (String) -> String,
-    onSeatTap: (Int) -> Unit,
+    receivedCoinsFor: (String) -> Long = { 0L },
+    onSeatTap: (seatIndex: Int, occupantId: String?) -> Unit,
 ) {
     val seatSize = seatSizeDp(seatCount)
     LazyVerticalGrid(
@@ -1352,7 +1396,11 @@ private fun SeatGrid(
                 isSpeaking = occupantId != null && occupantId in speakingUserIds,
                 vipLevel = occupantId?.let { vipLevelFor(it) } ?: 0,
                 role = occupantId?.let { roleFor(it) } ?: SeatRole.MEMBER,
-                onTap = { onSeatTap(index) },
+                // F2: received gift value for this seat's heart.
+                receivedCoins = occupantId?.let { receivedCoinsFor(it) } ?: 0L,
+                // F1: the tile hands its OWN occupant id to the tap
+                // handler — the handler never re-indexes seatedList.
+                onTap = { onSeatTap(index, occupantId) },
             )
         }
     }
@@ -1584,6 +1632,7 @@ private fun SeatTile(
     isSpeaking: Boolean = false,
     vipLevel: Int = 0,
     role: SeatRole,
+    receivedCoins: Long = 0L,
     onTap: () -> Unit,
 ) {
     Column(
@@ -1695,28 +1744,6 @@ private fun SeatTile(
                         )
                     }
                 }
-                // Mic badge, bottom-right (local state: only my mic flips).
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isMuted) VybeDColors.Danger else VybeDColors.OnlineGreen,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (isMuted) {
-                            Icons.Default.MicOff
-                        } else {
-                            Icons.Default.Mic
-                        },
-                        contentDescription = if (isMuted) "Mic off" else "Mic on",
-                        tint = Color.Black,
-                        modifier = Modifier.size(11.dp),
-                    )
-                }
             } else if (isLocked) {
                 Text(
                     text = "\uD83D\uDD12",
@@ -1728,6 +1755,35 @@ private fun SeatTile(
                     contentDescription = "Empty seat — tap to sit",
                     tint = VybeDColors.Gold,
                     modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        // Mic badge, bottom-right (F9): a direct child of the OUTER
+        // box, NOT of the clipped avatar circle above — inside the
+        // circle the badge's outer half was cut off by the
+        // `.clip(CircleShape)`. Nudged 2dp in so it sits fully inside
+        // the tile (local state: only my mic flips).
+        if (occupantName != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = (-2).dp, y = (-2).dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isMuted) VybeDColors.Danger else VybeDColors.OnlineGreen,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isMuted) {
+                        Icons.Default.MicOff
+                    } else {
+                        Icons.Default.Mic
+                    },
+                    contentDescription = if (isMuted) "Mic off" else "Mic on",
+                    tint = Color.Black,
+                    modifier = Modifier.size(11.dp),
                 )
             }
         }
@@ -1743,8 +1799,40 @@ private fun SeatTile(
             textAlign = TextAlign.Center,
             modifier = Modifier.width(size + 16.dp),
         )
+        // Seat-heart calculator (F2): received gift value under the
+        // seat — heart + count, only once this user has received
+        // gifts (Lucky gifts count 20%, normal 100%). The row is
+        // always laid out at a fixed height so a gift landing never
+        // shifts the other seats in its row.
+        Row(
+            modifier = Modifier
+                .width(size + 16.dp)
+                .height(14.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (receivedCoins > 0L) {
+                Icon(
+                    imageVector = Icons.Default.Favorite,
+                    contentDescription = "Gifts received",
+                    tint = Color(0xFFFF4D6D),
+                    modifier = Modifier.size(10.dp),
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                Text(
+                    text = formatReceivedCoins(receivedCoins),
+                    color = Color(0xFFFF8FA3),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
+
+/** Seat-heart count: grouped digits (1,234), no decimals. */
+private fun formatReceivedCoins(coins: Long): String = "%,d".format(coins)
 
 /** One bottom-bar button: icon + label, always visible, never dead. */
 @Composable

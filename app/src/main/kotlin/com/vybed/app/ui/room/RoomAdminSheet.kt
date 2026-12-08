@@ -173,9 +173,13 @@ fun RoomAdminSheet(
                 fontWeight = FontWeight.Bold,
             )
         }
-        // Self card: "Leave the microphone" (Mr. Wrong, 2026-12-08) —
-        // same as the Flutter self profile card. Kick / Mute / Block
-        // stay hidden for self (the !isMe guards below).
+        // Self card: "Leave seat" (Mr. Wrong, 2026-12-09 — F5; the
+        // label was "Leave the microphone", Flutter self-card parity,
+        // same action: [RoomViewModel.standUp] + close, which also
+        // leaves the LiveKit voice room via the seat effect). Kick /
+        // Mute / Block stay hidden for self (the !isMe guards below).
+        // Reachable only since the F1 fix: my own tile now passes my
+        // own id, so this self card actually opens on my seat tap.
         if (isMe) {
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
@@ -185,7 +189,7 @@ fun RoomAdminSheet(
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Leave the microphone", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("Leave seat", color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
         if (!isMe && !isOwner) {

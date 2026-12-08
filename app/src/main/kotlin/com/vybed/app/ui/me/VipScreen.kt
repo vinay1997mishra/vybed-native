@@ -223,64 +223,77 @@ fun VipScreen(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (rewardClaimedToday) VybeDColors.PurpleLight else VybeDColors.Gold)
+                        .background(
+                            if (!rewardEligible) VybeDColors.Muted
+                            else if (rewardClaimedToday) VybeDColors.PurpleLight
+                            else VybeDColors.Gold,
+                        )
                         .clickable {
-                            navGuard.tryNavigate {
-                                if (!rewardEligible) {
-                                    notice("Daily reward is a VIP5 privilege — reach VIP5 to claim.")
-                                } else if (backendApi != null && !userId.isNullOrBlank()) {
-                                    scope.launch {
-                                        val claimed = claimVipDailyRewardOnServer(backendApi, userId)
-                                        when {
-                                            claimed == null -> {
-                                                notice("Connection failed — nothing claimed.")
-                                            }
-                                            claimed.duplicate -> {
-                                                // Server already counted
-                                                // today: mirror it locally.
-                                                store.claimVipDaily()
-                                                claimedToday = true
-                                                serverReward = claimed
-                                                notice("Already claimed today.")
-                                            }
-                                            else -> {
-                                                val serverCoins = claimed.reward
+                            // R4 F3: claiming is an ACTION, not navigation —
+                            // it must NOT go through NavGuard.tryNavigate
+                            // (700 ms debounce + overlay lock silently
+                            // swallow the tap, so the button looked dead).
+                            // The tap always runs now: locked -> notice,
+                            // eligible -> claim (local/server idempotent,
+                            // so a double-tap can never credit twice).
+                            if (!rewardEligible) {
+                                notice("Daily reward is a VIP5 privilege — reach VIP5 to claim.")
+                            } else if (backendApi != null && !userId.isNullOrBlank()) {
+                                scope.launch {
+                                    val claimed = claimVipDailyRewardOnServer(backendApi, userId)
+                                    when {
+                                        claimed == null -> {
+                                            notice("Connection failed — nothing claimed.")
+                                        }
+                                        claimed.duplicate -> {
+                                            // Server already counted
+                                            // today: mirror it locally.
+                                            store.claimVipDaily()
+                                            claimedToday = true
+                                            serverReward = claimed
+                                            notice("Already claimed today.")
+                                        }
+                                        else -> {
+                                            val serverCoins = claimed.reward
+                                                .takeIf { it > 0L }
+                                                ?: claimed.claimedCoins
                                                     .takeIf { it > 0L }
-                                                    ?: claimed.claimedCoins
-                                                        .takeIf { it > 0L }
-                                                    ?: rewardAmount
-                                                store.claimVipDaily()
-                                                claimedToday = true
-                                                store.addRewardRecord(
-                                                    "VIP daily reward",
-                                                    "+%,d coins".format(serverCoins),
-                                                )
-                                                // The credited coins
-                                                // arrive via the wallet.
-                                                appState.refreshWallet()
-                                                serverReward = claimed
-                                                notice("Daily reward claimed.")
-                                            }
+                                                ?: rewardAmount
+                                            store.claimVipDaily()
+                                            claimedToday = true
+                                            store.addRewardRecord(
+                                                "VIP daily reward",
+                                                "+%,d coins".format(serverCoins),
+                                            )
+                                            // The credited coins
+                                            // arrive via the wallet.
+                                            appState.refreshWallet()
+                                            serverReward = claimed
+                                            notice("Daily reward claimed.")
                                         }
                                     }
-                                } else if (store.claimVipDaily()) {
-                                    claimedToday = true
-                                    store.addRewardRecord(
-                                        "VIP daily reward",
-                                        "+%,d coins".format(MeLocalStore.vipDailyCoins(vipLevel)),
-                                    )
-                                    notice("Daily reward claimed.")
-                                } else {
-                                    notice("Already claimed today.")
                                 }
+                            } else if (store.claimVipDaily()) {
+                                claimedToday = true
+                                store.addRewardRecord(
+                                    "VIP daily reward",
+                                    "+%,d coins".format(MeLocalStore.vipDailyCoins(vipLevel)),
+                                )
+                                notice("Daily reward claimed.")
+                            } else {
+                                notice("Already claimed today.")
                             }
                         }
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (rewardClaimedToday) "Claimed" else "Claim",
-                        color = if (rewardClaimedToday) Color.White else Color.Black,
+                        text = if (!rewardEligible) "🔒 VIP5"
+                        else if (rewardClaimedToday) "Claimed"
+                        else "Claim",
+                        color = if (!rewardEligible) VybeDColors.DarkText
+                        else if (rewardClaimedToday) Color.White
+                        else Color.Black,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                     )

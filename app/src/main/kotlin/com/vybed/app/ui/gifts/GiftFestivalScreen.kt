@@ -218,14 +218,21 @@ fun GiftFestivalScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Uni
                                     textAlign = TextAlign.Center,
                                 )
                             }
+                            // R4 F10: names wrap instead of cutting off —
+                            // the longest catalogue names are 23 chars
+                            // ("Ultimate Royal Universe",
+                            // "Diamond Universe Throne"); the 3-column
+                            // tiles are wide enough for 2 lines at 11 sp
+                            // even on a 360 dp phone.
                             Text(
                                 text = gift.name,
                                 color = Color.White,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
+                                lineHeight = 14.sp,
                             )
                             Text(
                                 text = "${"%,d".format(gift.coinCost)} coins",

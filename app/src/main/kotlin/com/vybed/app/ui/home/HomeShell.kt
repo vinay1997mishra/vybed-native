@@ -1,5 +1,6 @@
 package com.vybed.app.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -230,6 +231,48 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
             if (launchStore.pendingCpInvite()) {
                 showCpInvite = true
             }
+        }
+    }
+
+    // ---- F6 (2026-12-09): system Back — the app has no NavController,
+    // so with no BackHandler here the Activity default finishes the app
+    // (room / Family page se Back dabane par app exit ho jata tha).
+    // Priority, topmost first: launch overlay -> notification sheet ->
+    // weekly popup -> open room (close + Party tab) -> any non-Party
+    // tab (Party tab). Inner screens register their own BackHandlers
+    // later (RoomScreen ranking/games, FamilyScreen sub-routes, Me
+    // sub-screens, Message chats), so those win while they are open.
+    // Direct state writes, NOT navGuard.tryNavigate: Back is not a tap,
+    // and the guard's 700ms debounce could swallow a legit Back press.
+    // AlertDialog steps (VIP daily, invite code, CP invite) handle Back
+    // themselves via onDismissRequest, so they are not listed here.
+    // On the Party tab with nothing open the handler stays disabled and
+    // Back exits the app, as normal.
+    val weeklyPopupVisible = openRoom == null &&
+        shouldShowWeeklyOnLaunch(weeklyPopupShown, weeklyPopupDismissed)
+    val backIntercept = launchStep == HomeLaunchStep.WEEKLY_SIGN_IN ||
+        launchStep == HomeLaunchStep.WELCOME_PACK ||
+        showNotifications ||
+        weeklyPopupVisible ||
+        openRoom != null ||
+        selectedTab != 0
+    BackHandler(enabled = backIntercept) {
+        when {
+            launchStep == HomeLaunchStep.WEEKLY_SIGN_IN ->
+                dismissLaunchStep(HomeLaunchStep.WEEKLY_SIGN_IN)
+            launchStep == HomeLaunchStep.WELCOME_PACK ->
+                dismissLaunchStep(HomeLaunchStep.WELCOME_PACK)
+            showNotifications -> dismissNotifications()
+            weeklyPopupVisible -> {
+                weeklyPopupShown = true
+                weeklyPopupDismissed = true
+            }
+            openRoom != null -> {
+                voiceController.leave()
+                openRoom = null
+                selectedTab = 0
+            }
+            selectedTab != 0 -> selectedTab = 0
         }
     }
 
