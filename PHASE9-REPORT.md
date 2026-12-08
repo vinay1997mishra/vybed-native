@@ -68,7 +68,7 @@ literals in the app, ~190 routes handled in the Worker).
 | 2.1 Auth / session / config | health, authConfig, apiConfig, email OTP start/verify/complete/login, Google session, bind-google, refresh | ✅ PR #27 (foundation, 17 endpoints) |
 | 2.2 Users / profile / social | userProfile, saveUserProfile, language, avatar, by-public-id, visitors, search, social stats, follow status/set, followers, following, blocked list/set, friends add/remove, profile media, profile trends, medals, ID level | ✅ PR #28 (22 methods; profile itself was already in PR #27) |
 | 2.3 Rooms | listRooms, createRoom, roomMembers, + seats/members/settings/requests/invites/locks/kick/ban/delete | ✅ PR #29 (40 methods; join/leave/delete, seat + controls + requests, settings, themes, messages + clear, gift events/ranking, global rankings, rocket reward, blacklist, join mode/requests, claim reward, report, follow, kick status, banners, room BGM) |
-| 2.4 Gifts / store / cosmetics / VIP | giftCatalog, + send gift, store, VIP | ⚠️ PARTIAL — catalog only (PR #27); rest in a later PR |
+| 2.4 Gifts / store / cosmetics / VIP | giftCatalog, + send gift, custom gifts, unique IDs, store/cosmetics, VIP | ✅ PR #30 (19 methods; send gift with fresh idempotency key per attempt, custom gifts GET + POST — POST still 403 `owner_panel_required` on the Worker, unique-ID catalog/purchase, cosmetics catalog/purchase/equip/unequip, VIP status/daily-reward/preferences/unique-id/say-hi/support-tickets). Recharge providers + Play Billing packs/verify stay in §2.5 (recharge). |
 | 2.5 Wallet / coins / diamonds / rewards | wallet, + ledger, transfers, role wallets, recharge | ⚠️ PARTIAL — wallet only (PR #27); rest in a later PR |
 | 2.6 Messages / DM / calls | — | ❌ NOT BUILT — later PR |
 | 2.7 Games | — | ❌ NOT BUILT — later PR |
@@ -107,9 +107,17 @@ Unit tests only (no network, no MockWebServer):
   `lock_code` ignored) / themes / messages / gift events / gift ranking
   / global rankings (room + user rows) / rocket reward / blacklist /
   claim-reward / banners / room BGM decode + request body encoding.
+- `ModelsGiftsTest` (14, PR #30): send gift (success + idempotent
+  duplicate) / custom gifts / unique-ID catalog + purchase (incl.
+  nested VIP status) / cosmetics catalog + owned rows (active 0/1) /
+  cosmetic purchase (incl. `vip_level_required` + `required_level`) /
+  equip-unequip / VIP status (capabilities + visuals + inactive) /
+  daily reward (status + claim + locked) / preferences / unique ID /
+  Say-Hi usage / support tickets (list + detail + create) decode +
+  request body encoding.
 
-**Count: 184 unit tests** (147 after PR #26 + 14 foundation in PR #27 +
-9 users in PR #28 + 14 rooms-core in PR #29). Full suite green on GitHub CI on every PR + every
+**Count: 198 unit tests** (147 after PR #26 + 14 foundation in PR #27 +
+9 users in PR #28 + 14 rooms-core in PR #29 + 14 gifts in PR #30). Full suite green on GitHub CI on every PR + every
 main run.
 
 ## §5 — Direct-connect design (so connect works in one go)
@@ -139,6 +147,7 @@ keys, session hook — all in place now.
 | #27 | `phase9-foundation` | Foundation: `Models.kt` + `BackendApi.kt` (17 endpoints: health/config, email OTP, Google session, bind-google, refresh, list/create rooms, room members, wallet, user profile, save profile, gift catalog) restored from `parked-backend/` with the session decoupled to providers; `BackendApiTest` + `ModelsTest` restored; this report created | _ | _ |
 | #28 | `phase9-users` | Users/social (§2.2): `ModelsUsers.kt` (all shapes verified against Worker handlers + Dart call sites) + 22 methods in interface/service/impl + `ModelsUsersTest` (9 tests) | _ | _ |
 | #29 | `phase9-rooms` | Rooms core (§2.3): `ModelsRooms.kt` (all shapes verified against Worker handlers + Dart call sites; `deleteRoom` documented — Worker still returns 403 `room_delete_owner_panel_only`, native Room Owner Panel deletes locally until the backend rule follows the 2026-12-08 order) + 40 methods in interface/service/impl + `ModelsRoomsTest` (14 tests) | _ | _ |
+| #30 | `phase9-gifts` | Gifts / store / cosmetics / VIP (§2.4): `ModelsGifts.kt` (all shapes verified against Worker handlers + Dart call sites; `createCustomGift` documented — Worker always returns 403 `owner_panel_required`; `purchaseCosmetic` sends no idempotency key, Dart parity) + 19 methods in interface/service/impl + `ModelsGiftsTest` (14 tests) | _ | _ |
 
 ## §7 — Blockers / honest limits
 
