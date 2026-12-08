@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,6 +35,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.voice.LiveKitJoinResult
+import com.vybed.app.data.voice.VoiceController
+import com.vybed.app.data.voice.liveKitRoomNameForCall
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
@@ -50,13 +54,12 @@ import kotlinx.coroutines.delay
  *   fallback — never emoji), where Flutter shows a generic person
  *   glow icon (`TinniGlowIcon`).
  *
- * LOCAL ONLY: no live voice, no token, no LiveKit join yet. The screen
- * runs the [CallStore] state machine on local transitions: it starts
- * RINGING (or CONNECTED + "Connecting…" when `initialState` is
- * `active`), mic/speaker toggle local state, End ends locally and
- * pops. At connect time the coordinator feeds the 2 s
- * `directCallStatus` poll into [CallStore.onServerState] and joins
- * voice via [CallStore.markVoiceJoined] / [CallStore.markVoiceFailed].
+ * LiveKit wiring (2026-12-08): CONNECTED + joining hote hi voice
+ * join hoti hai ([VoiceController.joinRoom], `call-<id>` room);
+ * ENDED hote hi leave. Local-only app me phase CONNECTED kabhi nahi
+ * banta (2 s `directCallStatus` poll Phase 4 ka hai), isliye join
+ * ki koshish hi nahi hoti — dead call nahi hai. Mic / speaker /
+ * End button engine ko bhi forward karte hain.
  *
  * Wiring is the coordinator's job (navigation entry point): this
  * screen takes its [store] (or creates one) and pops via [onClose]
@@ -70,6 +73,8 @@ fun DirectCallScreen(
     initialState: String = "ringing",
     onClose: () -> Unit,
     store: CallStore? = null,
+    /** LiveKit wiring (2026-12-08): null = voice nahi. */
+    voiceController: VoiceController? = null,
 ) {
     val callStore = store ?: remember { CallStore() }
     val uiState by callStore.state.collectAsState()
@@ -89,6 +94,27 @@ fun DirectCallScreen(
             delay(1000L)
             callStore.tickSecond()
         }
+    }
+
+    // LiveKit voice join / leave (2026-12-08): CONNECTED + joining
+    // hote hi join; ENDED hote hi leave. Join sirf tab hota hai jab
+    // session + backend configured hon (VoiceController ka guard).
+    LaunchedEffect(uiState.phase, uiState.joining) {
+        val controller = voiceController ?: return@LaunchedEffect
+        if (uiState.phase == CallPhase.CONNECTED && uiState.joining) {
+            when (controller.joinRoom(liveKitRoomNameForCall(callId), publishMic = true)) {
+                LiveKitJoinResult.Joining -> callStore.markVoiceJoined()
+                LiveKitJoinResult.NotReady ->
+                    callStore.markVoiceFailed(unavailable = !controller.isVoiceReady)
+            }
+        } else if (uiState.phase == CallPhase.ENDED) {
+            controller.leave()
+        }
+    }
+
+    // Screen band hote hi voice chhodo (safety net — leave idempotent hai).
+    DisposableEffect(callId) {
+        onDispose { voiceController?.leave() }
     }
 
     // Close request: 0 = pop now (End pressed), 700 ms = server
@@ -160,7 +186,10 @@ fun DirectCallScreen(
                 CallCircleButton(
                     enabled = micEnabled,
                     contentDescription = if (uiState.micMuted) "Unmute" else "Mute",
-                    onClick = { callStore.toggleMic() },
+                    onClick = {
+                        callStore.toggleMic()
+                        voiceController?.setMicMuted(callStore.state.value.micMuted)
+                    },
                 ) {
                     Icon(
                         imageVector = if (uiState.micMuted) Icons.Default.MicOff else Icons.Default.Mic,
@@ -172,7 +201,10 @@ fun DirectCallScreen(
                 CallCircleButton(
                     enabled = speakerEnabled,
                     contentDescription = if (uiState.speakerphoneOn) "Use earpiece" else "Use speaker",
-                    onClick = { callStore.toggleSpeaker() },
+                    onClick = {
+                        callStore.toggleSpeaker()
+                        voiceController?.setSpeakerphoneOn(callStore.state.value.speakerphoneOn)
+                    },
                 ) {
                     Icon(
                         imageVector = if (uiState.speakerphoneOn) Icons.Default.VolumeUp else Icons.Default.Hearing,
@@ -187,7 +219,10 @@ fun DirectCallScreen(
                         .size(66.dp)
                         .clip(CircleShape)
                         .background(Color(0xFFE53935))
-                        .clickable(enabled = !uiState.ending) { callStore.endCall() },
+                        .clickable(enabled = !uiState.ending) {
+                        callStore.endCall()
+                        voiceController?.leave()
+                    },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

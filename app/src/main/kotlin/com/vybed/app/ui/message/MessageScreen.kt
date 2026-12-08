@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.voice.VoiceController
 import com.vybed.app.ui.call.DirectCallScreen
 import com.vybed.app.ui.call.IncomingCall
 import com.vybed.app.ui.call.IncomingCallHost
@@ -122,6 +123,8 @@ fun MessageScreen(
     api: BackendApi? = null,
     /** Batch 1c: my user id for the server calls; null = disconnected. */
     userId: String? = null,
+    /** LiveKit wiring (2026-12-08): null = voice nahi. */
+    voiceController: VoiceController? = null,
 ) {
     val context = LocalContext.current
     val store = remember(api, userId) { MessageStore(context, api, userId) }
@@ -339,6 +342,7 @@ fun MessageScreen(
                         scope.launch { store.endDirectCall(callId) }
                         activeCall = null
                     },
+                    voiceController = voiceController,
                 )
             }
 

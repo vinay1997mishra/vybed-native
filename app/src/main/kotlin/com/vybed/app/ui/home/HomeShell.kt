@@ -63,6 +63,7 @@ import com.vybed.app.ui.me.WelcomePackScreen
 import com.vybed.app.ui.me.isValidInviteCode
 import com.vybed.app.ui.me.weeklyClaimedToday
 import com.vybed.app.ui.me.weeklyEpochDay
+import com.vybed.app.data.voice.VoiceController
 import com.vybed.app.ui.message.MessageScreen
 import com.vybed.app.ui.navigation.rememberNavGuard
 import com.vybed.app.ui.party.PartyScreen
@@ -106,7 +107,7 @@ import kotlinx.coroutines.launch
  * bubble was built in Phase 3 (see below).
  */
 @Composable
-fun HomeShell(appState: AppState) {
+fun HomeShell(appState: AppState, voiceController: VoiceController) {
     val navGuard = rememberNavGuard()
     var selectedTab by remember { mutableStateOf(0) }
     // Phase 2 part A: the open room, if any. While a room is open the room
@@ -326,7 +327,13 @@ fun HomeShell(appState: AppState) {
                 RoomScreen(
                     room = room,
                     appState = appState,
-                    onClose = { navGuard.tryNavigate { openRoom = null } },
+                    voiceController = voiceController,
+                    // Room band hone par voice bhi chhodo (minimize par
+                    // NAHI — minimized room ki voice chalti rehti hai).
+                    onClose = {
+                        voiceController.leave()
+                        navGuard.tryNavigate { openRoom = null }
+                    },
                     onMinimize = {
                         navGuard.tryNavigate {
                             minimizedRoom = room
@@ -438,7 +445,7 @@ fun HomeShell(appState: AppState) {
                     navGuard = navGuard,
                     onOpenRoom = { navGuard.tryNavigate { partyViewModel.recordRecent(it.id); openRoom = it } },
                 )
-                3 -> MessageScreen(navGuard = navGuard)
+                3 -> MessageScreen(navGuard = navGuard, voiceController = voiceController)
                 4 -> MeScreen(
                     appState = appState,
                     navGuard = navGuard,
@@ -484,7 +491,11 @@ fun HomeShell(appState: AppState) {
                             minimizedRoom = null
                         }
                     },
-                    onLeave = { minimizedRoom = null },
+                    // Bubble ka X — room hamesha ke liye chhoda, voice bhi chhodo.
+                    onLeave = {
+                        voiceController.leave()
+                        minimizedRoom = null
+                    },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 16.dp, bottom = 96.dp),

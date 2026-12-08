@@ -9,7 +9,10 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.google.firebase.messaging.FirebaseMessaging
+import com.vybed.app.data.session.SessionStore
 import com.vybed.app.data.state.AppState
+import com.vybed.app.data.voice.LiveKitVoiceConfig
+import com.vybed.app.data.voice.VoiceController
 import com.vybed.app.ui.VybeDApp
 import com.vybed.app.ui.message.MessagePushSync
 
@@ -56,6 +59,9 @@ class MainActivity : ComponentActivity() {
     /** Invite-code logic (deep link + saved code + Install Referrer). */
     private lateinit var inviteReferral: InviteReferral
 
+    /** LiveKit voice — ek hi controller poori app ke liye (onCreate me banta hai). */
+    private var voiceController: VoiceController? = null
+
     /** Latest resolved invite code, or null if none / not resolved yet. */
     val inviteCode get() = inviteReferral.inviteCode
 
@@ -76,6 +82,17 @@ class MainActivity : ComponentActivity() {
         // App foundation (APP-ONLY): local AppState, no backend.
         val appState = AppState(this)
 
+        // LiveKit wiring (2026-12-08): session store (device key +
+        // login JWT) aur ek hi VoiceController poori app ke liye.
+        // Backend URL sirf BuildConfig se aata hai (gradle property
+        // `livekitBackendBaseUrl`); khaali ho to voice NotReady rehti
+        // hai — source me koi IP hardcode nahi hai.
+        val sessionStore = SessionStore(this)
+        LiveKitVoiceConfig.backendBaseUrl =
+            BuildConfig.LIVEKIT_BACKEND_BASE_URL.takeIf { it.isNotBlank() }
+        val controller = VoiceController(this, sessionStore)
+        voiceController = controller
+
         // Batch 1c push hand-off ONLY: hand the FCM token to the
         // push-sync orchestrator ([MessagePushSync.noteToken]). No
         // BackendApi is built here and nothing is sent — the Message
@@ -85,7 +102,7 @@ class MainActivity : ComponentActivity() {
         getPushToken { token -> MessagePushSync.noteToken(token) }
 
         setContent {
-            VybeDApp(appState)
+            VybeDApp(appState, sessionStore, controller)
         }
     }
 
@@ -286,6 +303,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         pendingVoicePermissionResult = null
         pendingNotificationPermissionResult = null
+        voiceController?.release()
         super.onDestroy()
     }
 }

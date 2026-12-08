@@ -95,6 +95,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.vybed.app.data.state.AppState
+import com.vybed.app.data.voice.VoiceController
+import com.vybed.app.data.voice.liveKitRoomNameForRoom
 import com.vybed.app.ui.gifts.GiftCategory
 import com.vybed.app.ui.me.SharingScreen
 import com.vybed.app.ui.me.VipCatalog
@@ -159,6 +161,8 @@ fun RoomScreen(
     onRoomDeleted: ((String) -> Unit)? = null,
     /** Fired when a cross-room top banner is confirmed (Flutter `_onTopBannerTap`). */
     onOpenRoom: ((String) -> Unit)? = null,
+    /** LiveKit wiring (2026-12-08): null = voice nahi (preview/tests). */
+    voiceController: VoiceController? = null,
 ) {
     val viewModel: RoomViewModel = viewModel(
         factory = RoomViewModel.factory(room, appState),
@@ -276,6 +280,29 @@ fun RoomScreen(
     }
     val mySeatIndex = seatedList.indexOf(viewModel.myUserId)
     val isSeated = mySeatIndex >= 0
+
+    // LiveKit wiring (2026-12-08): seat lene par LiveKit room join,
+    // seat chhodne par leave. Join sirf tab hota hai jab session +
+    // backend configured hon (VoiceController ka guard) — bina login
+    // ke ye effect kuch nahi karta, dead call nahi hai. Minimize par
+    // screen dispose hoti hai lekin voice chalti rehti hai (HomeShell
+    // ka onClose / bubble-X hi leave karta hai).
+    LaunchedEffect(isSeated, room.id) {
+        val controller = voiceController ?: return@LaunchedEffect
+        if (isSeated) {
+            controller.joinRoom(
+                liveKitRoomNameForRoom(room.id),
+                publishMic = !uiState.muted,
+            )
+        } else {
+            controller.leave()
+        }
+    }
+    // Mic toggle forward: seat par baithe hue mute badle to engine
+    // ko bhi batao (publish on/off) — local mute state yahi rehti hai.
+    LaunchedEffect(isSeated, uiState.muted) {
+        if (isSeated) voiceController?.setPublishingMic(!uiState.muted)
+    }
 
     fun seatName(userId: String): String = when (userId) {
         room.ownerUserId -> room.ownerName
