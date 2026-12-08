@@ -10,8 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import io.livekit.android.events.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -206,11 +205,13 @@ class LiveKitVoiceClient(
     }
 
     private fun observeEvents(liveRoom: Room) {
-        // NOTE: `events.collect { }` yahan nahi chalta — `collect` ka
-        // no-arg overload resolve hota hai (CI compile error, PR #50).
-        // Isliye `onEach + launchIn` use hota hai, wahi kaam karta hai.
-        liveRoom.events
-            .onEach { event ->
+        // NOTE: `Room.events` Flow NAHI hai — LiveKit 2.31.0 me ye
+        // `EventListenable<RoomEvent>` hai. Isliye SDK ka apna
+        // extension `io.livekit.android.events.collect` use hota hai
+        // (`kotlinx.coroutines.flow.collect` galat overload deta hai
+        // — CI compile error, PR #50).
+        scope.launch {
+            liveRoom.events.collect { event ->
                 when (event) {
                     is RoomEvent.ParticipantConnected -> {
                         setRemotes(remoteIdentities + event.participant.identity.toString())
@@ -241,7 +242,7 @@ class LiveKitVoiceClient(
                     else -> Unit
                 }
             }
-            .launchIn(scope)
+        }
     }
 
     /**
