@@ -395,6 +395,94 @@ interface BackendApi {
      * detection; other callers keep [roomMembers].
      */
     suspend fun roomMembersOrNull(roomId: String): RoomMembersResponse?
+
+    // -- Gifts / store / cosmetics / VIP (Phase 9, group §2.4) ---------------
+
+    /**
+     * `POST /api/gifts/send` — send a gift. ONE request: gift +
+     * sender coins cut + receiver diamonds. `roomId` null = DM gift
+     * (no room). Money call: a fresh `idempotencyKey` is generated per
+     * attempt by default; a retry of the same attempt must pass the
+     * SAME key so the server returns the original event instead of a
+     * second gift.
+     */
+    suspend fun sendGift(
+        roomId: String? = null,
+        senderUserId: String,
+        receiverUserId: String,
+        giftId: String,
+        coinCost: Long,
+        count: Int = 1,
+        idempotencyKey: String = ApiClient.newIdempotencyKey(),
+    ): SendGiftResponse?
+
+    /** `GET /api/custom-gifts?user_id=` — owner's + approved custom gifts. */
+    suspend fun customGifts(userId: String): CustomGiftsResponse?
+
+    /**
+     * `POST /api/custom-gifts` — create a custom gift. NOTE: the
+     * Worker disables user-created gifts (always 403
+     * `owner_panel_required` — new gifts go through the Owner Panel
+     * catalog workflow); the method exists for contract parity and
+     * reports `ok == false` until the backend rule changes.
+     */
+    suspend fun createCustomGift(): OkResponse?
+
+    /**
+     * `GET /api/unique-ids/catalog` — buyable unique IDs. NOTE: the
+     * route takes no `user_id` (the session identifies the user); the
+     * parameter is kept for Dart call-site parity.
+     */
+    suspend fun uniqueIdCatalog(userId: String): UniqueIdCatalogResponse?
+
+    /** `POST /api/unique-ids/purchase` — buy a unique ID (`{user_id, public_id}`). */
+    suspend fun purchaseUniqueId(userId: String, publicId: String): PurchaseUniqueIdResponse?
+
+    /** `GET /api/cosmetics/:userId` — store catalog (priced) + owned items. */
+    suspend fun cosmetics(userId: String): CosmeticsResponse?
+
+    /**
+     * `POST /api/cosmetics/purchase` — buy a cosmetic (or gift it:
+     * `recipientUserId`). Dart parity: NO `idempotency_key` is sent —
+     * the Worker dedups via the `already_owned` check + refund.
+     */
+    suspend fun purchaseCosmetic(userId: String, itemId: String, recipientUserId: String? = null): PurchaseCosmeticResponse?
+
+    /** `POST /api/cosmetics/equip` — equip an owned cosmetic. */
+    suspend fun equipCosmetic(userId: String, itemId: String): EquipCosmeticResponse?
+
+    /** `POST /api/cosmetics/unequip` — take a cosmetic off. */
+    suspend fun unequipCosmetic(userId: String, itemId: String): EquipCosmeticResponse?
+
+    /** `GET /api/vip/:userId` — VIP status + capabilities + visuals. */
+    suspend fun vipStatus(userId: String): VipStatusResponse?
+
+    /** `GET /api/vip/:userId/daily-reward` — daily-reward status (VIP5+, once per UTC day). */
+    suspend fun vipDailyRewardStatus(userId: String): VipDailyRewardResponse?
+
+    /** `POST /api/vip/:userId/daily-reward` — claim the daily reward. */
+    suspend fun claimVipDailyReward(userId: String): VipDailyRewardResponse?
+
+    /** `POST /api/vip/:userId/preferences` — save a VIP preference. */
+    suspend fun updateVipPreference(userId: String, key: String, enabled: Boolean): VipPreferenceResponse?
+
+    /** `POST /api/vip/:userId/unique-id` — change the VIP unique ID (VIP15+). */
+    suspend fun changeVipUniqueId(userId: String, customId: String): ChangeVipUniqueIdResponse?
+
+    /** `POST /api/vip/:userId/say-hi` — VIP Say-Hi (VIP5+, max 30 words). */
+    suspend fun sendVipSayHi(userId: String, receiverUserId: String, message: String): VipSayHiResponse?
+
+    /** `GET /api/vip/:userId/support-tickets` — VIP support tickets (VIP9+). */
+    suspend fun vipSupportTickets(userId: String): VipSupportTicketsResponse?
+
+    /** `POST /api/vip/:userId/support-tickets` — open a support ticket. */
+    suspend fun createVipSupportTicket(userId: String, subject: String, message: String): CreateVipSupportTicketResponse?
+
+    /** `GET /api/vip/:userId/support-tickets/:ticketId` — one ticket + its messages. */
+    suspend fun vipSupportTicket(userId: String, ticketId: String): VipSupportTicketResponse?
+
+    /** `POST .../support-tickets/:ticketId/reply` — reply to a ticket. */
+    suspend fun replyVipSupportTicket(userId: String, ticketId: String, message: String): OkResponse?
 }
 
 /**
@@ -680,6 +768,72 @@ internal interface BackendService {
 
     @POST("/api/rooms/{id}/bgm/stop")
     suspend fun stopRoomBgm(@Path("id") roomId: String): Response<OkResponse>
+
+    // -- Gifts / store / cosmetics / VIP (Phase 9, group §2.4) ---------------
+
+    @POST("/api/gifts/send")
+    suspend fun sendGift(@Body body: SendGiftRequest): Response<SendGiftResponse>
+
+    @GET("/api/custom-gifts")
+    suspend fun customGifts(@Query("user_id") userId: String): Response<CustomGiftsResponse>
+
+    @POST("/api/custom-gifts")
+    suspend fun createCustomGift(@Body body: Map<String, String>): Response<OkResponse>
+
+    @GET("/api/unique-ids/catalog")
+    suspend fun uniqueIdCatalog(): Response<UniqueIdCatalogResponse>
+
+    @POST("/api/unique-ids/purchase")
+    suspend fun purchaseUniqueId(@Body body: PurchaseUniqueIdRequest): Response<PurchaseUniqueIdResponse>
+
+    @GET("/api/cosmetics/{userId}")
+    suspend fun cosmetics(@Path("userId") userId: String): Response<CosmeticsResponse>
+
+    @POST("/api/cosmetics/purchase")
+    suspend fun purchaseCosmetic(@Body body: PurchaseCosmeticRequest): Response<PurchaseCosmeticResponse>
+
+    @POST("/api/cosmetics/equip")
+    suspend fun equipCosmetic(@Body body: EquipCosmeticRequest): Response<EquipCosmeticResponse>
+
+    @POST("/api/cosmetics/unequip")
+    suspend fun unequipCosmetic(@Body body: EquipCosmeticRequest): Response<EquipCosmeticResponse>
+
+    @GET("/api/vip/{userId}")
+    suspend fun vipStatus(@Path("userId") userId: String): Response<VipStatusResponse>
+
+    @GET("/api/vip/{userId}/daily-reward")
+    suspend fun vipDailyRewardStatus(@Path("userId") userId: String): Response<VipDailyRewardResponse>
+
+    @POST("/api/vip/{userId}/daily-reward")
+    suspend fun claimVipDailyReward(@Path("userId") userId: String, @Body body: Map<String, String>): Response<VipDailyRewardResponse>
+
+    @POST("/api/vip/{userId}/preferences")
+    suspend fun updateVipPreference(@Path("userId") userId: String, @Body body: UpdateVipPreferenceRequest): Response<VipPreferenceResponse>
+
+    @POST("/api/vip/{userId}/unique-id")
+    suspend fun changeVipUniqueId(@Path("userId") userId: String, @Body body: ChangeVipUniqueIdRequest): Response<ChangeVipUniqueIdResponse>
+
+    @POST("/api/vip/{userId}/say-hi")
+    suspend fun sendVipSayHi(@Path("userId") userId: String, @Body body: SendVipSayHiRequest): Response<VipSayHiResponse>
+
+    @GET("/api/vip/{userId}/support-tickets")
+    suspend fun vipSupportTickets(@Path("userId") userId: String): Response<VipSupportTicketsResponse>
+
+    @POST("/api/vip/{userId}/support-tickets")
+    suspend fun createVipSupportTicket(@Path("userId") userId: String, @Body body: CreateVipSupportTicketRequest): Response<CreateVipSupportTicketResponse>
+
+    @GET("/api/vip/{userId}/support-tickets/{ticketId}")
+    suspend fun vipSupportTicket(
+        @Path("userId") userId: String,
+        @Path("ticketId") ticketId: String,
+    ): Response<VipSupportTicketResponse>
+
+    @POST("/api/vip/{userId}/support-tickets/{ticketId}/reply")
+    suspend fun replyVipSupportTicket(
+        @Path("userId") userId: String,
+        @Path("ticketId") ticketId: String,
+        @Body body: ReplyVipSupportTicketRequest,
+    ): Response<OkResponse>
 }
 
 /**
@@ -1022,6 +1176,76 @@ internal class BackendApiImpl(
 
     override suspend fun roomMembersOrNull(roomId: String): RoomMembersResponse? =
         safeCall { service.roomMembers(roomId) }
+
+    // -- Gifts / store / cosmetics / VIP (Phase 9, group §2.4) ---------------
+
+    override suspend fun sendGift(
+        roomId: String?,
+        senderUserId: String,
+        receiverUserId: String,
+        giftId: String,
+        coinCost: Long,
+        count: Int,
+        idempotencyKey: String,
+    ): SendGiftResponse? = safeCall {
+        service.sendGift(SendGiftRequest(roomId, senderUserId, receiverUserId, giftId, coinCost, count, idempotencyKey))
+    }
+
+    override suspend fun customGifts(userId: String): CustomGiftsResponse? =
+        safeCall { service.customGifts(userId) }
+
+    override suspend fun createCustomGift(): OkResponse? =
+        safeCall { service.createCustomGift(emptyMap()) }
+
+    override suspend fun uniqueIdCatalog(userId: String): UniqueIdCatalogResponse? =
+        // The route takes no user_id (the session identifies the user);
+        // the parameter is kept for Dart call-site parity.
+        safeCall { service.uniqueIdCatalog() }
+
+    override suspend fun purchaseUniqueId(userId: String, publicId: String): PurchaseUniqueIdResponse? =
+        safeCall { service.purchaseUniqueId(PurchaseUniqueIdRequest(userId, publicId)) }
+
+    override suspend fun cosmetics(userId: String): CosmeticsResponse? =
+        safeCall { service.cosmetics(userId) }
+
+    override suspend fun purchaseCosmetic(userId: String, itemId: String, recipientUserId: String?): PurchaseCosmeticResponse? =
+        safeCall { service.purchaseCosmetic(PurchaseCosmeticRequest(userId, itemId, recipientUserId)) }
+
+    override suspend fun equipCosmetic(userId: String, itemId: String): EquipCosmeticResponse? =
+        safeCall { service.equipCosmetic(EquipCosmeticRequest(userId, itemId)) }
+
+    override suspend fun unequipCosmetic(userId: String, itemId: String): EquipCosmeticResponse? =
+        safeCall { service.unequipCosmetic(EquipCosmeticRequest(userId, itemId)) }
+
+    override suspend fun vipStatus(userId: String): VipStatusResponse? =
+        safeCall { service.vipStatus(userId) }
+
+    override suspend fun vipDailyRewardStatus(userId: String): VipDailyRewardResponse? =
+        safeCall { service.vipDailyRewardStatus(userId) }
+
+    override suspend fun claimVipDailyReward(userId: String): VipDailyRewardResponse? =
+        safeCall { service.claimVipDailyReward(userId, emptyMap()) }
+
+    override suspend fun updateVipPreference(userId: String, key: String, enabled: Boolean): VipPreferenceResponse? =
+        safeCall { service.updateVipPreference(userId, UpdateVipPreferenceRequest(key, enabled)) }
+
+    override suspend fun changeVipUniqueId(userId: String, customId: String): ChangeVipUniqueIdResponse? =
+        safeCall { service.changeVipUniqueId(userId, ChangeVipUniqueIdRequest(customId)) }
+
+    override suspend fun sendVipSayHi(userId: String, receiverUserId: String, message: String): VipSayHiResponse? =
+        safeCall { service.sendVipSayHi(userId, SendVipSayHiRequest(receiverUserId, message)) }
+
+    override suspend fun vipSupportTickets(userId: String): VipSupportTicketsResponse? =
+        safeCall { service.vipSupportTickets(userId) }
+
+    override suspend fun createVipSupportTicket(userId: String, subject: String, message: String): CreateVipSupportTicketResponse? =
+        safeCall { service.createVipSupportTicket(userId, CreateVipSupportTicketRequest(subject, message)) }
+
+    override suspend fun vipSupportTicket(userId: String, ticketId: String): VipSupportTicketResponse? =
+        safeCall { service.vipSupportTicket(userId, ticketId) }
+
+    override suspend fun replyVipSupportTicket(userId: String, ticketId: String, message: String): OkResponse? =
+        safeCall { service.replyVipSupportTicket(userId, ticketId, ReplyVipSupportTicketRequest(message)) }
 }
 
 /**
