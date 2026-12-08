@@ -115,10 +115,14 @@ fun mergeBlockedEntries(
 fun blockedUserFromRow(row: SocialUserRow, existing: BlockedUser?): BlockedUser {
     val id = row.userId.ifBlank { row.id }.trim()
     return BlockedUser(
+        // Local wins: the name/public id the user was blocked under
+        // stay until unblocked; the server row only fills in users
+        // this device never blocked (fresh name + id from the server).
         userId = id,
-        displayName = row.displayName?.trim().orEmpty()
-            .ifEmpty { existing?.displayName ?: "VybeD User" },
-        publicId = row.publicId?.trim().orEmpty().ifEmpty { existing?.publicId ?: id },
+        displayName = existing?.displayName
+            ?: row.displayName?.trim().orEmpty().ifEmpty { "VybeD User" },
+        publicId = existing?.publicId
+            ?: row.publicId?.trim().orEmpty().ifEmpty { id },
         blockedAtMillis = existing?.blockedAtMillis ?: 0L,
     )
 }
