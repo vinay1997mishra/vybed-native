@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.vybed.app.data.session.SessionStore
 import com.vybed.app.data.state.AppState
@@ -70,6 +71,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Firebase init (2026-12-08 emulator crash): app khulte hi
+        // "Default FirebaseApp is not initialized" par crash ho rahi
+        // thi (getPushToken -> FirebaseMessaging.getInstance). Auto-init
+        // (google-services.json + plugin) ab sahi hai, lekin init yahan
+        // explicit bhi kar do — taaki auto-init kabhi na chale to bhi
+        // app crash na ho. Pehle se initialized ho to ye no-op hai.
+        // Fail ho to bhi app start honi chahiye (push bas null dega,
+        // getPushToken ka guard dekho) — isliye try/catch.
+        try {
+            FirebaseApp.initializeApp(this)
+        } catch (e: IllegalStateException) {
+            // Firebase unavailable in this build; push stays off.
+        }
+
         VybeDMessagingService.ensureChannel(this)
 
         // Invite codes: hand the launch intent over so source 1 (deep link)
