@@ -75,6 +75,7 @@ private data class PanelGift(
 @Composable
 fun GiftPanel(
     viewModel: RoomViewModel,
+    initialCategory: GiftCategory = GiftCategory.POPULAR,
     onNotice: (String) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -91,18 +92,21 @@ fun GiftPanel(
     val customGifts by customStore.gifts.collectAsState()
     val favoriteIds by favorites.ids.collectAsState()
 
-    var category by remember { mutableStateOf(GiftCategory.POPULAR) }
+    var category by remember(initialCategory) { mutableStateOf(initialCategory) }
     var search by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<GiftItem?>(null) }
     // null = "All in room" (every seated user). Tapping a person
     // switches to just that person; tapping more adds them.
     var selectedRecipientIds by remember { mutableStateOf<Set<String>?>(null) }
 
-    val recipients = viewModel.seatedRecipients
+    // One user, one row in the "To:" picker: the seated list is
+    // deduped by user id (first occurrence wins, order kept, nobody
+    // dropped) so the same person can never appear twice.
+    val recipients = dedupeRecipients(viewModel.seatedRecipients)
     val allRecipientIds = recipients.map { it.id }
     val effectiveRecipients = remember(selectedRecipientIds, recipients) {
         val wanted = selectedRecipientIds ?: allRecipientIds
-        recipients.filter { it.id in wanted }
+        dedupeRecipients(recipients.filter { it.id in wanted })
     }
 
     val backpackItems = remember(ownedBackpack) {

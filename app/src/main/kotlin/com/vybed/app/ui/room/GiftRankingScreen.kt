@@ -100,6 +100,9 @@ fun GiftRankingScreen(
                     if (entry.name == "You") entry.copy(coins = mySentTotal) else entry
                 }
                 .sortedByDescending { it.coins }
+                // One user, one row: a duplicate name keeps its best
+                // (highest-coins) row, every other user stays.
+                .let { dedupeByUserId(it) { entry -> entry.name } }
                 .mapIndexed { index, entry -> entry.copy(rank = index + 1) }
         }
     }

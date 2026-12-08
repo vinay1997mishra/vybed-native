@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,8 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.state.normalizeOwnerId
 import com.vybed.app.ui.theme.VybeDColors
 
 /**
@@ -43,6 +48,14 @@ import com.vybed.app.ui.theme.VybeDColors
  *   back ([RoomViewModel.sitDown] refuses while banned), and unban is
  *   here as well. Ban is owner-only — never for admins (the Ban button
  *   was removed from [RoomAdminSheet] for exactly this reason).
+ * - "Owner panel se ID change karne par room ID bhi wahi naya ID
+ *   dikhni chahiye" (Mr. Wrong, 2026-12-08 — FINAL): room ID = owner
+ *   ID, so "Change my ID" moves BOTH to the same new number at once
+ *   ([RoomViewModel.changeOwnerId]) — room screen, Party "My room"
+ *   and room info all show the new number, never the old one.
+ *   1-digit IDs ("5", "7") are allowed — no minimum length, no
+ *   maximum cap, digits only; empty, letters and all-zeros ("0") are
+ *   rejected. A confirm step stops accidental changes.
  *
  * Delete has a confirm step (no accidental deletes). Everything here
  * is local-only for now: the server-side delete + ban sync when the
@@ -55,9 +68,23 @@ fun RoomOwnerPanel(
     onRoomDeleted: () -> Unit,
     onNotice: (String) -> Unit,
     onClose: () -> Unit,
+    /**
+     * Fired AFTER a successful ID change, so the caller can sync the
+     * surfaces this ViewModel does not own — Party "My room"
+     * (PartyViewModel.syncOwnerId) and the open-room entry in
+     * HomeShell. Defaults to no-op: the existing RoomScreen call site
+     * keeps compiling until the coordinator wires it.
+     */
+    onOwnerIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
+    /** Opens the Treasury Dashboard (coordinator wires it to RoomSheet.TREASURY). */
+    onOpenTreasury: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    // Declared BEFORE the non-owner early return below: remember
+    // calls must run on every composition, whichever branch is taken.
+    var newIdText by remember { mutableStateOf("") }
+    var showIdConfirm by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -94,6 +121,102 @@ fun RoomOwnerPanel(
             }
             return@Column
         }
+
+        // ---- Change my ID (owner-only) ----
+        // Room ID = owner ID (Mr. Wrong, 2026-12-08 — FINAL): the new
+        // number becomes BOTH my ID and the room ID at once, everywhere.
+        // 1-digit IDs ("5", "7") are allowed — no minimum length, no
+        // maximum cap, digits only; empty, letters and all-zeros ("0")
+        // are rejected. Current ID is the internal id ([roomNumber]) —
+        // never displayId / publicId / a padded form.
+        Text(
+            text = "Change my ID",
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Current ID: ${uiState.room.roomNumber}",
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+            value = newIdText,
+            onValueChange = { newIdText = it.filter { ch -> ch.isDigit() } },
+            label = { Text("New ID (digits only)") },
+            placeholder = { Text("e.g. 5") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = {
+                val normalized = normalizeOwnerId(newIdText)
+                when {
+                    normalized == null -> onNotice(
+                        "Enter digits only — a 1-digit ID like 5 is fine, " +
+                            "but empty, letters and 0 are not allowed.",
+                    )
+                    normalized == uiState.room.roomNumber ->
+                        onNotice("This is already your ID.")
+                    else -> showIdConfirm = true
+                }
+            },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = VybeDColors.Gold,
+                contentColor = Color.Black,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Save new ID", fontWeight = FontWeight.ExtraBold)
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Room ID is your ID — changing it changes the room ID too, " +
+                "everywhere (room screen, Party \"My room\", room info). " +
+                "Change my ID works locally for now — the server syncs it " +
+                "when the backend connects.",
+            color = VybeDColors.Muted,
+            fontSize = 12.sp,
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // ---- Treasury wallet (owner-only) ----
+        // Central wallet: send coins to any user ID, withdraw them
+        // back, fund it from my own wallet, full history. Opens the
+        // Treasury Dashboard (ID search -> open user -> Manage).
+        Text(
+            text = "Treasury wallet",
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Send coins to any user ID, or withdraw them back. " +
+                "Search a user by ID and manage everything about them.",
+            color = VybeDColors.Muted,
+            fontSize = 12.sp,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = onOpenTreasury,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = VybeDColors.Gold,
+                contentColor = Color.Black,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Open Treasury", fontWeight = FontWeight.ExtraBold)
+        }
+        Spacer(modifier = Modifier.height(20.dp))
 
         // ---- Ban a user ----
         Text(
@@ -242,6 +365,54 @@ fun RoomOwnerPanel(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+        )
+    }
+
+    // ---- Change-ID confirm (no accidental changes) ----
+    if (showIdConfirm) {
+        val pendingId = normalizeOwnerId(newIdText)
+        AlertDialog(
+            onDismissRequest = { showIdConfirm = false },
+            title = { Text("Change your ID?") },
+            text = {
+                Text(
+                    "Your ID — and your room ID — will change from " +
+                        "${uiState.room.roomNumber} to ${pendingId ?: newIdText}. " +
+                        "This cannot be undone.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showIdConfirm = false
+                        val target = normalizeOwnerId(newIdText)
+                        if (target == null) {
+                            onNotice(
+                                "Enter digits only — a 1-digit ID like 5 is fine, " +
+                                    "but empty, letters and 0 are not allowed.",
+                            )
+                            return@TextButton
+                        }
+                        val oldId = uiState.room.roomNumber
+                        if (viewModel.changeOwnerId(target)) {
+                            newIdText = ""
+                            onOwnerIdChanged(oldId, target)
+                            onNotice(
+                                "Your ID — and your room ID — is now $target (local only).",
+                            )
+                        } else {
+                            onNotice("Only the room owner can change the ID.")
+                        }
+                    },
+                ) {
+                    Text("Change ID", color = VybeDColors.Gold, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showIdConfirm = false }) {
                     Text("Cancel", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },

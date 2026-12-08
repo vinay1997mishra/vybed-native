@@ -1,5 +1,6 @@
 package com.vybed.app.ui.room
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,14 +51,20 @@ import com.vybed.app.ui.theme.VybeDColors
  *    the local wallet (see [RoomViewModel.claimLuckyWin]).
  * 3. [LuckyComboButton] — big pink/red circle, bottom right, "Combo":
  *    re-sends the last sent gift through the fast send path.
+ * 4. [LuckyPackagesBanner] — orange/red pill at the top of the room
+ *    (video UPDATE §5, crop 09): gift icon + avatar circle +
+ *    "Large lucky packages!" + ">>". Shows ONLY while a Lucky
+ *    event/package is active ([isLuckyPackagesActive]); tap opens
+ *    the gift panel on its LUCKY tab.
  *
  * No network here: no sockets, no API calls.
  */
 
 /**
- * Top Lucky banner (video §1). Full width, purple-gold gradient with
- * a gold border, a gold "WIN" label and crown on top. One banner at
- * a time — the ViewModel keeps a single slot and the latest big win
+ * Top Lucky banner (video §1). Full width, gradient coloured by the
+ * win's multiplier tier ([luckyBannerGradientHex]) with a gold
+ * border, a gold "WIN" label and crown on top. One banner at a
+ * time — the ViewModel keeps a single slot and the latest big win
  * replaces the one showing (there is no pre-existing top-banner queue
  * in the native room to integrate with).
  */
@@ -82,11 +89,11 @@ fun LuckyTopBanner(banner: LuckyBanner) {
                 .clip(RoundedCornerShape(10.dp))
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFFD32F2F),
-                            Color(0xFFFF8F00),
-                            VybeDColors.PurpleMid,
-                        ),
+                        // Tier colours (video: the banner changes
+                        // colour with the multiplier/win) — one
+                        // mapping, see [luckyBannerGradientHex].
+                        colors = luckyBannerGradientHex(banner.multiplier)
+                            .map { Color(it) },
                     ),
                 )
                 .border(2.dp, VybeDColors.Gold, RoundedCornerShape(10.dp))
@@ -298,5 +305,83 @@ fun LuckyComboButton(onClick: () -> Unit) {
             fontWeight = FontWeight.Black,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+/**
+ * "Large lucky packages!" banner (video UPDATE §5, crop 09):
+ * orange/red pill at the top of the room — gift icon + avatar
+ * circle + "Large lucky packages!" + ">>" chevron.
+ *
+ * Shows ONLY while a Lucky event/package is active (see
+ * [isLuckyPackagesActive] — the caller passes the ViewModel's
+ * `luckyPackagesActive` state and hides the banner otherwise, so
+ * this composable also no-ops when [packagesActive] is false).
+ * Tap = open the gift panel on its LUCKY tab (the caller wires
+ * [onClick] to the same open path as the bottom-bar gift button —
+ * `sheet = RoomSheet.GIFT` — plus the LUCKY tab, see the wiring
+ * snippet in the Part B report).
+ *
+ * The avatar circle is a generic Lucky avatar (no winner is passed
+ * in — the signature stays minimal); the wiring may later pass the
+ * latest winner's name through an optional `winnerName` param.
+ */
+@Composable
+fun LuckyPackagesBanner(
+    packagesActive: Boolean,
+    onClick: () -> Unit,
+) {
+    if (!packagesActive) return
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        Color(0xFFFFA726),
+                        Color(0xFFFF7043),
+                        Color(0xFFE64A19),
+                    ),
+                ),
+            )
+            .border(2.dp, VybeDColors.GoldBright, RoundedCornerShape(28.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Gift icon (left): the red lucky pouch from the crop.
+            Text(text = "\uD83C\uDF81", fontSize = 26.sp)
+            Spacer(modifier = Modifier.width(8.dp))
+            // Avatar circle (centre-left): generic Lucky avatar.
+            UserAvatar(
+                imageUrl = null,
+                displayName = "Lucky",
+                modifier = Modifier.size(36.dp),
+                background = VybeDColors.PurpleDeep,
+                textColor = VybeDColors.Gold,
+                fontSize = 15.sp,
+                border = BorderStroke(2.dp, Color.White),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "Large lucky packages!",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            // ">>" chevron (right): tap to open the Lucky panel.
+            Text(
+                text = ">>",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Black,
+            )
+        }
     }
 }

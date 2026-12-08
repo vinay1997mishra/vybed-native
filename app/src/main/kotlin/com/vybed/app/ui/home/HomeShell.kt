@@ -49,12 +49,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.discover.DiscoverScreen
 import com.vybed.app.ui.family.FamilyScreen
+import com.vybed.app.ui.family.FamilyStore
+import com.vybed.app.ui.family.WeeklyRewardsPopup
+import com.vybed.app.ui.family.shouldShowWeeklyOnLaunch
 import com.vybed.app.ui.me.MeScreen
 import com.vybed.app.ui.message.MessageScreen
 import com.vybed.app.ui.navigation.rememberNavGuard
 import com.vybed.app.ui.party.PartyScreen
 import com.vybed.app.ui.party.PartyViewModel
 import com.vybed.app.ui.party.RoomItem
+import com.vybed.app.ui.party.withOwnerId
 import com.vybed.app.ui.room.RoomScreen
 import com.vybed.app.ui.theme.VybeDColors
 
@@ -111,6 +115,18 @@ fun HomeShell(appState: AppState) {
     val notifications by notificationStore.notifications.collectAsState()
     val unreadTotal = unreadNotificationCount(notifications)
     var showNotifications by remember { mutableStateOf(false) }
+
+    // Weekly Rewards launch popup (Mr. Wrong, 2026-12-08 —
+    // "App khule hi aaye lekin isme kuch dikhe to"): the app opens
+    // on Weekly Rewards with full content, dismissible; after
+    // dismiss it opens only on tap (Family -> Weekly). Flags are
+    // remember{} state, so they reset on the next app launch.
+    var weeklyPopupShown by remember { mutableStateOf(false) }
+    var weeklyPopupDismissed by remember { mutableStateOf(false) }
+    // HomeShell has no family variable — FamilyScreen builds its own
+    // store, so the popup reads the same store here.
+    val weeklyFamilyStore = remember { FamilyStore(context) }
+    val weeklyFamily by weeklyFamilyStore.family.collectAsState()
 
     /** Single dismiss path for the sheet — back, scrim, swipe and row
      * tap all come here, so the NavGuard overlay lock is always released. */
@@ -221,6 +237,12 @@ fun HomeShell(appState: AppState) {
                         navGuard.tryNavigate {
                             minimizedRoom = room
                             openRoom = null
+                        }
+                    },
+                    onOwnerIdChanged = { oldId, newId ->
+                        partyViewModel.syncOwnerId(oldId, newId)
+                        openRoom = openRoom?.let {
+                            if (it.ownerUserId == oldId || it.id == oldId) it.withOwnerId(newId) else it
                         }
                     },
                 )
@@ -349,6 +371,24 @@ fun HomeShell(appState: AppState) {
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 16.dp, bottom = 96.dp),
+                )
+            }
+
+            // Weekly Rewards launch popup — full content (tiers +
+            // progress + top-15 + Claim), never an empty page or raw
+            // JSON. Only when no room is open; dismissing hides it
+            // for this launch, tapping Family -> Weekly reopens it.
+            if (openRoom == null &&
+                shouldShowWeeklyOnLaunch(weeklyPopupShown, weeklyPopupDismissed)
+            ) {
+                WeeklyRewardsPopup(
+                    family = weeklyFamily,
+                    appState = appState,
+                    navGuard = navGuard,
+                    onDismiss = {
+                        weeklyPopupShown = true
+                        weeklyPopupDismissed = true
+                    },
                 )
             }
         }

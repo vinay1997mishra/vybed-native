@@ -136,7 +136,7 @@ fun VisitorsScreen(navGuard: NavGuard, onBack: () -> Unit) {
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
-                                    text = "ID ${entry.publicId}",
+                                    text = "ID ${entry.userId}",
                                     color = VybeDColors.Muted,
                                     fontSize = 12.sp,
                                 )

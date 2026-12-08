@@ -2,16 +2,21 @@ package com.vybed.app.ui.room
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import com.vybed.app.data.state.AppState
+import com.vybed.app.data.state.normalizeOwnerId
 import com.vybed.app.ui.games.luckyRangeBounds
 import com.vybed.app.ui.games.luckySplit
 import com.vybed.app.ui.games.resolveDraw
 import com.vybed.app.ui.gifts.GiftItem
 import com.vybed.app.ui.party.RoomItem
+import com.vybed.app.ui.party.withOwnerId
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -236,6 +241,41 @@ internal fun RoomUiState.withGiftSendApplied(
 }
 
 /**
+ * Pure owner-id change transition (Mr. Wrong, 2026-12-08 — FINAL):
+ * room ID = owner ID, so changing the owner id re-ids the room to
+ * the SAME new number. Every occurrence of any id in [oldUserIds]
+ * (the old room-owner id AND the old local-user id — they differ in
+ * placeholder rooms, where the owner is "user_aarav" etc. and I am
+ * "local-...") becomes [newUserId]: the room id + owner, the seated
+ * set, banned / muted / admin sets, seat requests + invites, and the
+ * Lucky joined ids + numbers. The old number survives nowhere in
+ * the state — [RoomItem.roomNumber] == [newUserId] afterwards.
+ * Pure + unit-testable (no Android runtime).
+ */
+internal fun RoomUiState.withOwnerIdChanged(
+    oldUserIds: Set<String>,
+    newUserId: String,
+): RoomUiState {
+    fun remap(ids: Set<String>): Set<String> =
+        ids.map { if (it in oldUserIds) newUserId else it }.toSet()
+    fun remapList(ids: List<String>): List<String> =
+        ids.map { if (it in oldUserIds) newUserId else it }
+    return copy(
+        room = room.withOwnerId(newUserId),
+        seatedUserIds = remap(seatedUserIds),
+        bannedUserIds = remap(bannedUserIds),
+        mutedUserIds = remap(mutedUserIds),
+        adminUserIds = remap(adminUserIds),
+        seatRequests = remapList(seatRequests),
+        seatInvites = remapList(seatInvites),
+        luckyJoinedIds = remap(luckyJoinedIds),
+        luckyNumbers = luckyNumbers.mapKeys { (id, _) ->
+            if (id in oldUserIds) newUserId else id
+        },
+    )
+}
+
+/**
  * Stale-clear guard for the gift effect overlay. The overlay clears
  * itself when ITS animation finishes — but with fast combo sends a
  * newer effect may already have replaced the old one by then, and an
@@ -277,12 +317,18 @@ fun placeholderRequesterName(userId: String): String? = when (userId) {
 }
 
 class RoomViewModel(
-    private val room: RoomItem,
+    private var room: RoomItem,
     private val appState: AppState,
 ) : ViewModel() {
 
-    /** Local user id (captured at open; "local-user" when never signed in). */
-    val myUserId: String = appState.userId.value ?: "local-user"
+    /**
+     * Local user id — read LIVE from AppState on every access, never
+     * captured at open, so an Owner Panel ID change takes effect at
+     * once: the room id, the owner id and my id are one value
+     * (Mr. Wrong, 2026-12-08 — FINAL). "local-user" when never
+     * signed in.
+     */
+    val myUserId: String get() = appState.userId.value ?: "local-user"
 
     /** Local display name for chat messages I send. */
     val myDisplayName: String =
@@ -348,9 +394,43 @@ class RoomViewModel(
     /** The big-win top banner, if one is showing. */
     val luckyBanner: StateFlow<LuckyBanner?> = _luckyBanner.asStateFlow()
 
+    private val _winOrb = MutableStateFlow<LuckyWin?>(null)
+    /**
+     * The centre win-orb popup (video UPDATE §4), if one is showing.
+     * Set on EVERY Lucky win with winCoins > 0 (this send's own win,
+     * not the strip's accumulated total); cleared on dismiss/timeout.
+     */
+    val winOrb: StateFlow<LuckyWin?> = _winOrb.asStateFlow()
+
+    private val _coinRain = MutableStateFlow(false)
+    /**
+     * Gold coin rain (video UPDATE §3): true only on a BIG Lucky win
+     * (multiplier >= [LUCKY_BIG_WIN_MULTIPLIER]); auto-clears after
+     * ~3s. A second big win while it is showing extends it — the
+     * generation guard stops the first win's timer clearing the
+     * second win's rain.
+     */
+    val coinRain: StateFlow<Boolean> = _coinRain.asStateFlow()
+
+    /** Generation counter for the coin-rain auto-clear (see above). */
+    private var coinRainGeneration = 0L
+
+    /**
+     * Room-session total of all Lucky wins (local only): backs the
+     * "Total won ..." chat line (video UPDATE §7). Only ever grows
+     * while this room is open; a new room starts a fresh ViewModel
+     * at 0.
+     */
+    private var totalLuckyWon = 0L
+
     private val _luckyPrizePool = MutableStateFlow(0L)
     /** Real-time prize pool (local): 10% of every Lucky spend joins it. */
     val luckyPrizePool: StateFlow<Long> = _luckyPrizePool.asStateFlow()
+
+    private val _luckyPackagesActive = MutableStateFlow(false)
+    /** True while a Lucky event/package is live in this room session. */
+    val luckyPackagesActive: StateFlow<Boolean> = _luckyPackagesActive.asStateFlow()
+    private var hasLuckyWinThisSession = false
 
     private val _lastSentGift = MutableStateFlow<GiftItem?>(null)
     /** The last gift sent in this room (drives the Combo button). */
@@ -387,6 +467,38 @@ class RoomViewModel(
         _luckyBanner.value = null
     }
 
+    /** Hides the centre win orb (auto-dismissed by the UI after ~3s). */
+    fun dismissWinOrb() {
+        _winOrb.value = null
+    }
+
+    /** Hides the gold coin rain (auto-clears ~3s after a big win). */
+    fun dismissCoinRain() {
+        _coinRain.value = false
+    }
+
+    /**
+     * Backstop for the orb's UI auto-dismiss: if the UI never calls
+     * [dismissWinOrb] (e.g. the popup left composition early), the
+     * state still clears ~3s after the win. The id guard stops a
+     * stale timer clearing a NEWER win's orb.
+     */
+    private fun launchWinOrbTimeout(winId: Long) {
+        viewModelScope.launch {
+            delay(LUCKY_WIN_ORB_VISIBLE_MS)
+            if (_winOrb.value?.id == winId) _winOrb.value = null
+        }
+    }
+
+    /** Backstop for the coin rain: clears ~2.8s after the LATEST big win. */
+    private fun launchCoinRainTimeout() {
+        val generation = ++coinRainGeneration
+        viewModelScope.launch {
+            delay(LUCKY_COIN_RAIN_MS)
+            if (coinRainGeneration == generation) _coinRain.value = false
+        }
+    }
+
     /**
      * Combo button: re-sends the last sent gift to the same recipients
      * through the SAME fast send path ([sendGiftToRecipients] — coins
@@ -413,12 +525,16 @@ class RoomViewModel(
     /**
      * Seated recipients for the gift panel, owner first then the rest
      * sorted. Read fresh from the current state on every access, so
-     * it always matches the seats grid.
+     * it always matches the seats grid. Deduped by user id
+     * ([dedupeRecipients]): one user, one row — a duplicate id can
+     * never show twice in the gift box, and no seated user is dropped.
      */
     val seatedRecipients: List<Recipient>
-        get() = _uiState.value.seatedUserIds
-            .sortedWith(compareBy<String>({ it != room.ownerUserId }, { it }))
-            .map { Recipient(it, recipientDisplayName(it)) }
+        get() = dedupeRecipients(
+            _uiState.value.seatedUserIds
+                .sortedWith(compareBy<String>({ it != room.ownerUserId }, { it }))
+                .map { Recipient(it, recipientDisplayName(it)) },
+        )
 
     private val _uiState = MutableStateFlow(
         RoomUiState(
@@ -452,7 +568,16 @@ class RoomViewModel(
             seatCount = room.seatCount,
             roomMode = room.roomMode.ifBlank { "Friends-making Party" },
             joinMode = JoinMode.DIRECT,
-            themeId = RoomTheme.OFFICIAL.id,
+            // Saved theme for this room (persisted) — a chosen theme
+            // survives leaving and re-entering the room; unknown ids
+            // (e.g. a server-side "dark") fall back to OFFICIAL, so
+            // the theme can never show and then vanish (Mr. Wrong,
+            // 2026-12-08 ~13:52 IST). Nothing else in the app writes
+            // themeId — no poll / refresh / settings open-close path
+            // touches it, so it stays put once set.
+            themeId = normalizeThemeId(
+                appState.savedRoomThemeId(room.id) ?: RoomTheme.OFFICIAL.id,
+            ),
             vipOnlyLevel = room.vipOnlyLevel,
             announcement = "",
             isPrivate = false,
@@ -529,6 +654,32 @@ class RoomViewModel(
         return true
     }
 
+    /**
+     * Take a specific seat ([seatIndex] in the grid) — the checked
+     * join: banned / already seated / occupied / locked / full are
+     * told apart ([SeatJoinResult]) instead of one flat false, so a
+     * free seat NEVER reports "not available" (Tinni bug class) and
+     * a locked or full seat reports exactly why. On [SeatJoinResult.OK]
+     * my id joins the seated set. Kept separate from [sitDown] (which
+     * only knows banned) so its existing callers keep working.
+     */
+    fun tryTakeSeat(seatIndex: Int): SeatJoinResult {
+        val state = _uiState.value
+        val result = seatJoinResult(
+            seatIndex = seatIndex,
+            seatedCount = state.seatedUserIds.size,
+            seatCount = state.seatCount,
+            lockedSeats = state.lockedSeats,
+            bannedUserIds = state.bannedUserIds,
+            userId = myUserId,
+            alreadySeated = myUserId in state.seatedUserIds,
+        )
+        if (result == SeatJoinResult.OK) {
+            _uiState.update { it.copy(seatedUserIds = it.seatedUserIds + myUserId) }
+        }
+        return result
+    }
+
     /** Stand up locally: my id leaves the seated set. No server call. */
     fun standUp() {
         _uiState.update { it.copy(seatedUserIds = it.seatedUserIds - myUserId) }
@@ -603,14 +754,37 @@ class RoomViewModel(
         recipientIds: List<String>,
         fromBackpack: Boolean = false,
     ): Boolean {
-        if (recipientIds.isEmpty()) return false
-        val totalCost = gift.coinCost * recipientIds.size.toLong()
+        // One id, one gift: the same id twice must never charge twice
+        // or count twice (Tinni gift-box bug class). First occurrence
+        // wins, order kept, every distinct recipient stays.
+        val ids = dedupeUserIds(recipientIds)
+        if (ids.isEmpty()) return false
+        val totalCost = gift.coinCost * ids.size.toLong()
         // Cut coins FIRST, synchronously — before any animation.
         if (!fromBackpack && !appState.adjustCoins(-totalCost)) return false
         // Names are a pure lookup — resolve them inline, no coroutine.
         // The whole send (combo, chat, ledger, effect) applies NOW,
         // on this thread, so a second rapid tap already sees combo +1.
-        applyGiftSend(gift, recipientIds, recipientIds.map { recipientDisplayName(it) }, totalCost, fromBackpack)
+        applyGiftSend(gift, ids, ids.map { recipientDisplayName(it) }, totalCost, fromBackpack)
+        // Gift history for the Manage screen (Gifts section): one
+        // entry per recipient, local only. Placeholder ids
+        // ("guest_…", "local-user") are not valid internal IDs, so
+        // recordGift skips them — the section stays honestly empty
+        // until real user IDs are gifted. Never let the ledger break
+        // a gift send.
+        try {
+            val history = GiftHistoryStore.get(appState.appContext)
+            ids.forEach { id ->
+                history.recordGift(
+                    fromUserId = myUserId,
+                    toUserId = id,
+                    giftName = gift.name,
+                    coins = gift.coinCost,
+                )
+            }
+        } catch (_: Exception) {
+            // Ledger is best-effort; the gift already sent.
+        }
         return true
     }
 
@@ -637,27 +811,69 @@ class RoomViewModel(
             val result = computeLuckyWin(gift, count)
             if (result.winCoins > 0L) {
                 _luckyPrizePool.value += result.poolContribution
+                totalLuckyWon = accumulateTotalWon(totalLuckyWon, result.winCoins)
                 // An unclaimed earlier win is never lost: it rolls
-                // into the new strip, so one receive claims it all.
-                val pending = _luckyWin.value
-                    ?.takeIf { !it.claimed }
-                    ?.winCoins ?: 0L
-                _luckyWin.value = LuckyWin(
+                // into the new strip, so one receive claims it all —
+                // BOTH the coins AND the ×N count accumulate (video:
+                // the strip count grows ×114 → ×268 across sends).
+                val pending = _luckyWin.value?.takeIf { !it.claimed }
+                _luckyWin.value = accumulateLuckyWin(
+                    pending = pending,
                     id = GiftEffectIds.next(),
                     senderName = myDisplayName,
                     gift = gift,
                     count = count,
                     multiplier = result.multiplier,
-                    winCoins = pending + result.winCoins,
+                    winCoins = result.winCoins,
                 )
-                if (shouldShowLuckyBanner(result.multiplier)) {
-                    _luckyBanner.value = LuckyBanner(
+                // "Large lucky packages!" banner (video UPDATE §5):
+                // live once a Lucky win has happened this session
+                // AND the prize pool is above zero.
+                hasLuckyWinThisSession = true
+                _luckyPackagesActive.value =
+                    isLuckyPackagesActive(_luckyPrizePool.value, hasLuckyWinThisSession)
+                // Win orb (video UPDATE §4): every win with
+                // winCoins > 0 gets the centre blue orb — this
+                // send's own win, not the strip's accumulated
+                // total (video: "Win 90000, 30 Times").
+                val orbWin = LuckyWin(
+                    id = GiftEffectIds.next(),
+                    senderName = myDisplayName,
+                    gift = gift,
+                    count = count,
+                    multiplier = result.multiplier,
+                    winCoins = result.winCoins,
+                )
+                _winOrb.value = orbWin
+                launchWinOrbTimeout(orbWin.id)
+                // Gold coin rain (video UPDATE §3): big wins only.
+                if (shouldShowCoinRain(result.multiplier)) {
+                    _coinRain.value = true
+                    launchCoinRainTimeout()
+                }
+                // Banner trigger uses the COMBO run's numbers, not
+                // one send's: the strip's accumulated ×N is the combo
+                // count (it grows across consecutive sends — video:
+                // ×114 → ×268), and the total value is price × that
+                // accumulated count. `count` here is only this send's
+                // recipient count — never the combo.
+                val comboCount = _luckyWin.value?.count ?: count
+                val comboTotalValue = gift.coinCost * comboCount.toLong()
+                if (shouldShowLuckyBanner(result.multiplier, comboTotalValue, comboCount)) {
+                    val banner = LuckyBanner(
                         winnerName = myDisplayName,
                         winnerLevel = appState.vipLevel.value,
                         giftName = gift.name,
                         winCoins = result.winCoins,
                         multiplier = result.multiplier,
                     )
+                    // Own-room slot stays as-is...
+                    _luckyBanner.value = banner
+                    // ...AND the win is broadcast app-wide: the
+                    // banner shows in EVERY room, winning room
+                    // included (see [LuckyWinBroadcast] dedup rule —
+                    // the shared flow is the single rendered source).
+                    LuckyWinBroadcast.publish(banner)
                 }
                 addSystemMessage(
                     luckyChatLine(
@@ -667,6 +883,11 @@ class RoomViewModel(
                         toAll = count == _uiState.value.seatedUserIds.size,
                         recipientNames = recipientNames,
                     ),
+                )
+                // Session total (video UPDATE §7): "Total won
+                // 1500000 by sending 1x250000 coins".
+                addSystemMessage(
+                    totalWonChatLine(totalLuckyWon, count, gift.coinCost),
                 )
             }
         }
@@ -875,7 +1096,11 @@ class RoomViewModel(
         // or a server-side "dark") falls back to the OFFICIAL
         // black-dragon default — the default can never be overwritten
         // by an unknown id. Called only from the theme picker.
-        _uiState.update { it.copy(themeId = normalizeThemeId(themeId)) }
+        // Persisted per room, so the theme is still there when the
+        // room is re-entered (Mr. Wrong, 2026-12-08 ~13:52 IST).
+        val safe = normalizeThemeId(themeId)
+        appState.saveRoomThemeId(room.id, safe)
+        _uiState.update { it.copy(themeId = safe) }
     }
 
     fun setVipOnlyLevel(level: Int): Boolean {
@@ -975,6 +1200,35 @@ class RoomViewModel(
     fun deleteRoom(): Boolean {
         if (!isRoomOwner) return false
         addSystemMessage("Room deleted (local only).")
+        return true
+    }
+
+    /**
+     * Change my ID — OWNER ONLY, from the Room Owner Panel
+     * (Mr. Wrong, 2026-12-08 — FINAL): the room ID IS the owner ID,
+     * so both move to the same new number at once — the AppState
+     * user id (+ prefs KEY_USER_ID, so login restore keeps it), this
+     * room's id + ownerUserId, and every seat / admin / ban reference
+     * to the old id ([RoomUiState.withOwnerIdChanged]). 1-digit IDs
+     * ("5", "7") are allowed — no minimum length, no maximum cap,
+     * digits only; empty and all-zeros ("0") are rejected
+     * ([normalizeOwnerId]). Returns false — and changes NOTHING —
+     * when the caller is not the owner, the id is invalid, or the id
+     * is already the current one. Local only — the server syncs it
+     * when the backend connects. The Party "My room" entry is synced
+     * by the caller via PartyViewModel.syncOwnerId (see the panel's
+     * onOwnerIdChanged callback — RoomScreen/HomeShell wire it).
+     */
+    fun changeOwnerId(newId: String): Boolean {
+        if (!isRoomOwner) return false
+        val normalized = normalizeOwnerId(newId) ?: return false
+        val oldOwnerId = _uiState.value.room.ownerUserId
+        val oldMyId = myUserId
+        if (normalized == oldOwnerId && normalized == oldMyId) return false
+        if (!appState.updateUserId(normalized)) return false
+        room = room.withOwnerId(normalized)
+        _uiState.update { it.withOwnerIdChanged(setOf(oldOwnerId, oldMyId), normalized) }
+        addSystemMessage("Room ID changed to $normalized (local only).")
         return true
     }
 

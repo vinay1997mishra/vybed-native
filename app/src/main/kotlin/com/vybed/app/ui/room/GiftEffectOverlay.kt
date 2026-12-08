@@ -59,6 +59,23 @@ internal val SENT_GIFT_BIG_SIZE = 360.dp
 internal const val SENT_GIFT_BIG_EMOJI = 192
 
 /**
+ * BIG-gift threshold — FINAL (Mr. Wrong, 2026-12-08 ~13:21 IST:
+ * "200k se upar wala"): a gift whose price is OVER 200,000 coins is a
+ * BIG gift and gets the big display (360dp + full-screen gold glow,
+ * ~2s). 200,000 or less is a normal gift: mid-screen pause, then it
+ * flies up-right toward the receiver DP and fades. Category-agnostic —
+ * Normal, Lucky, CP, any gift: ONLY the price decides, never the
+ * category. Single source of truth — change the threshold here only.
+ * (Was 500,000 — superseded by the 200k order; no 500k remains in
+ * this file. The 20,000 SVGA-animation gate in [shouldPlaySvga] is a
+ * separate Flutter rule and is NOT this threshold.)
+ */
+internal const val BIG_GIFT_COIN_THRESHOLD: Long = 200_000L
+
+/** Pure rule: is this gift a BIG gift? Price strictly OVER the threshold. */
+internal fun isBigGift(coinCost: Long): Boolean = coinCost > BIG_GIFT_COIN_THRESHOLD
+
+/**
  * The gift's VISUAL — real SVGA animation when the Flutter rule says so,
  * MP4 video gift next, emoji circle otherwise. (Phase 8 follow-up, SVGA;
  * FINAL 100% check Part B, video.)
@@ -196,7 +213,7 @@ private fun BigSentCount(combo: Int, fontSize: TextUnit) {
 @Composable
 fun GiftEffectOverlay(effect: GiftEffect?, combo: Int, onClear: () -> Unit) {
     val current = effect ?: return
-    val isBig = current.gift.coinCost >= 500_000L
+    val isBig = isBigGift(current.gift.coinCost)
     if (isBig) {
         BigGiftEffect(
             effect = current,
@@ -213,7 +230,7 @@ fun GiftEffectOverlay(effect: GiftEffect?, combo: Int, onClear: () -> Unit) {
 }
 
 /**
- * SMALL gift (< 500,000 coins): the glyph pops in big at the centre
+ * SMALL gift (<= 200,000 coins): the glyph pops in big at the centre
  * with a gold ring + glow, pauses ~600ms, then flies up-right toward
  * the receiver DP area and fades (~900ms total), then clears.
  *
@@ -298,7 +315,7 @@ private fun SmallGiftEffect(
 }
 
 /**
- * BIG gift (>= 500,000 coins): full-screen gold radial glow, big
+ * BIG gift (> 200,000 coins): full-screen gold radial glow, big
  * glyph in a gold ring, gift name, "Combo xN", recipient names —
  * ~2s, then clears. Premium gold/purple styling, never a flat
  * cartoon emoji. No click handler — taps pass through.

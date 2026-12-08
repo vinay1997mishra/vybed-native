@@ -188,13 +188,47 @@ class LuckyGiftTest {
     }
 
     @Test
-    fun bigWinBanner_onlyAt100xAndAbove() {
-        assertFalse(shouldShowLuckyBanner(0.5))
-        assertFalse(shouldShowLuckyBanner(25.0))
-        assertFalse(shouldShowLuckyBanner(99.9))
-        assertTrue(shouldShowLuckyBanner(100.0))
-        assertTrue(shouldShowLuckyBanner(250.0))
-        assertTrue(shouldShowLuckyBanner(1000.0))
+    fun bigWinBanner_onlyAt100xAndAboveAnd400kTotal() {
+        assertFalse(shouldShowLuckyBanner(0.5, 500_000L, 1))
+        assertFalse(shouldShowLuckyBanner(25.0, 500_000L, 1))
+        assertFalse(shouldShowLuckyBanner(99.9, 500_000L, 1))
+        assertTrue(shouldShowLuckyBanner(100.0, 500_000L, 1))
+        assertTrue(shouldShowLuckyBanner(250.0, 500_000L, 1))
+        assertTrue(shouldShowLuckyBanner(1000.0, 500_000L, 1))
+    }
+
+    @Test
+    fun bigWinBanner_needs400kTotalSendValue() {
+        assertEquals(400_000L, LUCKY_BANNER_MIN_TOTAL_VALUE)
+        // Big multiplier, small TOTAL send value: no banner.
+        assertFalse(shouldShowLuckyBanner(1000.0, 399_999L, 1))
+        assertFalse(shouldShowLuckyBanner(250.0, 3_000L, 1))
+        // Exactly 400k total: banner runs.
+        assertTrue(shouldShowLuckyBanner(100.0, 400_000L, 1))
+        assertTrue(shouldShowLuckyBanner(1000.0, 400_000L, 1))
+        // Combo total: cheap gift × big count reaches the threshold
+        // (price 4,000 × count 100 = 400,000) — unit price alone
+        // would NOT trigger it.
+        assertTrue(shouldShowLuckyBanner(250.0, 4_000L * 100L, 100))
+        // Tinni's example (200 × 100 = 20,000) is BELOW VybeD's
+        // 400k threshold — no VybeD banner for it.
+        assertFalse(shouldShowLuckyBanner(1000.0, 200L * 100L, 100))
+    }
+
+    @Test
+    fun bigWinBanner_77ComboAlwaysRuns() {
+        assertEquals(77, LUCKY_BANNER_COMBO_TRIGGER)
+        // 77 combo, TINY total value, big multiplier: banner runs —
+        // gift small or big, no price check at 77.
+        assertTrue(shouldShowLuckyBanner(1000.0, 100L, 77))
+        assertTrue(shouldShowLuckyBanner(250.0, 3_000L, 77))
+        // Neighbour counts do NOT get the free pass.
+        assertFalse(shouldShowLuckyBanner(1000.0, 100L, 76))
+        assertFalse(shouldShowLuckyBanner(1000.0, 100L, 78))
+        assertFalse(shouldShowLuckyBanner(1000.0, 100L, 1))
+        // The multiplier gate still holds: 77 combo with a SMALL
+        // multiplier is not a big win, so no banner.
+        assertFalse(shouldShowLuckyBanner(25.0, 500_000L, 77))
     }
 
     @Test
@@ -213,5 +247,45 @@ class LuckyGiftTest {
         val result = computeLuckyWin(luckyBoat, 14, random = Random(99L))
         assertTrue(result.winCoins in 8_400L..42_000_000L)
         assertEquals(4_200L, result.poolContribution)
+    }
+
+    // ---- "Large lucky packages!" banner rule (Part B, video UPDATE §5) ----
+
+    @Test
+    fun packagesBanner_poolZero_inactiveEvenAfterWin() {
+        // Pool 0 -> inactive, even if a win happened (no pool means
+        // no Lucky spend has landed yet — cannot happen in practice,
+        // the win always grows the pool, but the rule must hold).
+        assertFalse(isLuckyPackagesActive(prizePoolCoins = 0L, hasLuckyWinThisSession = true))
+        assertFalse(isLuckyPackagesActive(prizePoolCoins = 0L, hasLuckyWinThisSession = false))
+        // A negative pool is never active either.
+        assertFalse(isLuckyPackagesActive(prizePoolCoins = -100L, hasLuckyWinThisSession = true))
+    }
+
+    @Test
+    fun packagesBanner_poolPositiveButNoWinYet_inactive() {
+        // Pool > 0 but no Lucky win yet in this room session -> the
+        // event is not live yet, no banner.
+        assertFalse(isLuckyPackagesActive(prizePoolCoins = 4_200L, hasLuckyWinThisSession = false))
+        assertFalse(isLuckyPackagesActive(prizePoolCoins = 1L, hasLuckyWinThisSession = false))
+    }
+
+    @Test
+    fun packagesBanner_poolPositiveAndWinHappened_active() {
+        // Pool > 0 AND a Lucky win happened in this room session ->
+        // the event is live, the orange banner shows.
+        assertTrue(isLuckyPackagesActive(prizePoolCoins = 4_200L, hasLuckyWinThisSession = true))
+        assertTrue(isLuckyPackagesActive(prizePoolCoins = 1L, hasLuckyWinThisSession = true))
+        // A real Lucky send grows the pool and rolls a win, so the
+        // pair it produces is active by construction.
+        val result = computeLuckyWin(luckyBoat, 14, random = Random(99L))
+        assertTrue(result.poolContribution > 0L)
+        assertTrue(result.winCoins > 0L)
+        assertTrue(
+            isLuckyPackagesActive(
+                prizePoolCoins = result.poolContribution,
+                hasLuckyWinThisSession = result.winCoins > 0L,
+            ),
+        )
     }
 }

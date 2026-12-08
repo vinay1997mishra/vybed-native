@@ -76,7 +76,9 @@ fun SeatManageSheet(
             if (uiState.seatRequests.isEmpty()) {
                 Text(text = "No pending requests.", color = VybeDColors.Muted, fontSize = 13.sp)
             } else {
-                uiState.seatRequests.forEach { requesterId ->
+                // One requester, one row: the same id twice (e.g. a
+                // re-sent request) renders once, nobody is dropped.
+                dedupeUserIds(uiState.seatRequests).forEach { requesterId ->
                     val name = placeholderRequesterName(requesterId) ?: requesterId
                     Row(
                         modifier = Modifier

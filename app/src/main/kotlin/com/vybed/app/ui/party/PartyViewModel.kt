@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.vybed.app.data.state.AppState
+import com.vybed.app.data.state.normalizeOwnerId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -167,6 +168,32 @@ class PartyViewModel(
                 myRooms = createdRooms.toList(),
             )
         }
+    }
+
+    /**
+     * Syncs "My room" after an Owner Panel ID change (Mr. Wrong,
+     * 2026-12-08 — FINAL): room ID = owner ID, so every locally
+     * created room owned by [oldUserId] is re-id'd to [newUserId]
+     * (id + owner together — see [syncRoomOwnerId]). Placeholder
+     * rooms are never touched (they belong to other owners), and a
+     * later [refresh] rebuilds from the same synced [createdRooms],
+     * so the new id survives pull-to-refresh. Called by HomeShell via
+     * RoomScreen's onOwnerIdChanged — the Party list itself never
+     * invents the change. No-op when the id is invalid, unchanged,
+     * or nothing is owned by [oldUserId].
+     */
+    fun syncOwnerId(oldUserId: String, newUserId: String) {
+        val normalized = normalizeOwnerId(newUserId) ?: return
+        if (normalized == oldUserId) return
+        val updated = syncRoomOwnerId(createdRooms, oldUserId, normalized)
+        if (updated == createdRooms) return
+        createdRooms.clear()
+        createdRooms.addAll(updated)
+        val myId = appState.userId.value
+        val rooms = (updated + placeholderRooms())
+            .filter { it.id.isNotBlank() }
+            .filter { it.online > 0 || it.ownerUserId == myId }
+        _uiState.update { it.copy(rooms = rooms, myRooms = updated.toList()) }
     }
 
     companion object {
