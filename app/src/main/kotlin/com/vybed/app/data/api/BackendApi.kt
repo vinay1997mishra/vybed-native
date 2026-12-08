@@ -483,6 +483,106 @@ interface BackendApi {
 
     /** `POST .../support-tickets/:ticketId/reply` — reply to a ticket. */
     suspend fun replyVipSupportTicket(userId: String, ticketId: String, message: String): OkResponse?
+
+    // -- Wallet / coins / diamonds / rewards (Phase 9, group §2.5) ---------
+
+    /** `GET /api/recharge-providers` — coin sellers + merchants (sellers first). */
+    suspend fun rechargeProviders(): RechargeProvidersResponse?
+
+    /** `GET /api/play/packs` — Play Billing packs + first-recharge flag. */
+    suspend fun playPacks(): PlayPacksResponse?
+
+    /**
+     * `POST /api/play/verify` — verify a Play purchase server-side and
+     * credit the coins. VERIFY-BEFORE-CONSUME: the caller must only
+     * complete (consume) the purchase when this returns `ok == true`.
+     */
+    suspend fun verifyPlayPurchase(productId: String, purchaseToken: String): VerifyPlayPurchaseResponse?
+
+    /** `GET /api/wallet/coins/history?user_id=` — sent gifts + seller receipts. */
+    suspend fun coinsHistory(userId: String): CoinsHistoryResponse?
+
+    /** `GET /api/wallet/diamonds/history?user_id=` — received gifts + conversions. */
+    suspend fun diamondsHistory(userId: String): DiamondsHistoryResponse?
+
+    /**
+     * `POST /api/wallet/diamonds/convert` — exchange diamonds for
+     * coins at a fixed 0.6 rate. `diamonds` MUST be a multiple of 5
+     * (5 diamonds = 3 coins), else the Worker rejects it.
+     */
+    suspend fun convertDiamonds(userId: String, diamonds: Long): ConvertDiamondsResponse?
+
+    /** `GET /api/wallet/role-detail?user_id=&wallet_type=` — role wallet detail. */
+    suspend fun roleWalletDetail(userId: String, walletType: String): RoleWalletDetailResponse?
+
+    /**
+     * `POST /api/wallet/role-credential` — set/change a role-wallet
+     * credential. Coin-seller PIN = exactly 4 digits; merchant = 6–32
+     * chars; changing a set credential needs `oldCredential`.
+     */
+    suspend fun setRoleWalletCredential(userId: String, walletType: String, credential: String, oldCredential: String? = null): RoleWalletCredentialResponse?
+
+    /**
+     * `POST /api/wallet/role-coins/transfer` — move coins out of a
+     * role wallet. Money call: a fresh `idempotencyKey` is generated
+     * per attempt by default; a retry of the same attempt must pass
+     * the SAME key so the server returns the original transfer.
+     */
+    suspend fun roleWalletCoinTransfer(
+        userId: String,
+        walletType: String,
+        receiverUserId: String,
+        receiverWalletType: String? = null,
+        coins: Long,
+        credential: String,
+        idempotencyKey: String = ApiClient.newIdempotencyKey(),
+    ): RoleWalletTransferResponse?
+
+    /**
+     * `POST /api/wallet/coin-seller-transfer` — legacy coin-seller
+     * transfer (same shared orchestration as the role-coins route).
+     * Money call: fresh `idempotencyKey` per attempt by default.
+     */
+    suspend fun coinSellerTransfer(
+        sellerUserId: String,
+        receiverUserId: String,
+        coins: Long,
+        pin: String,
+        idempotencyKey: String = ApiClient.newIdempotencyKey(),
+    ): RoleWalletTransferResponse?
+
+    /** `GET /api/rewards/weekly-signin?user_id=` — 7-day sign-in status. */
+    suspend fun weeklySignInStatus(userId: String): WeeklySignInResponse?
+
+    /** `POST /api/rewards/weekly-signin` — claim today's sign-in reward. */
+    suspend fun claimWeeklySignIn(userId: String): WeeklySignInClaimResponse?
+
+    /** `GET /api/tasks?user_id=` — Mine tasks (fixed five). */
+    suspend fun mineTasks(userId: String): MineTasksResponse?
+
+    /** `POST /api/tasks/claim` — claim a completed Mine task. */
+    suspend fun claimMineTask(userId: String, taskId: String): ClaimMineTaskResponse?
+
+    /** `GET /api/invite/summary?user_id=` — invite/referral summary + link. */
+    suspend fun inviteSummary(userId: String): InviteSummaryResponse?
+
+    /**
+     * `POST /api/invite/bind` — bind an invitation code. `deviceKey`
+     * is sent only when known (one device, one invite code).
+     */
+    suspend fun bindInvitationCode(userId: String, invitationCode: String, deviceKey: String? = null): BindInvitationResponse?
+
+    /**
+     * `POST /api/invite/withdraw` — withdraw referral dollars to a
+     * coin seller / merchant (min $3). Money call: fresh
+     * `idempotencyKey` per attempt by default.
+     */
+    suspend fun withdrawInviteDollars(
+        userId: String,
+        providerUserId: String,
+        amountUsdCents: Long,
+        idempotencyKey: String = ApiClient.newIdempotencyKey(),
+    ): WithdrawInviteDollarsResponse?
 }
 
 /**
@@ -834,6 +934,62 @@ internal interface BackendService {
         @Path("ticketId") ticketId: String,
         @Body body: ReplyVipSupportTicketRequest,
     ): Response<OkResponse>
+
+    // -- Wallet / coins / diamonds / rewards (Phase 9, group §2.5) ---------
+
+    @GET("/api/recharge-providers")
+    suspend fun rechargeProviders(): Response<RechargeProvidersResponse>
+
+    @GET("/api/play/packs")
+    suspend fun playPacks(): Response<PlayPacksResponse>
+
+    @POST("/api/play/verify")
+    suspend fun verifyPlayPurchase(@Body body: VerifyPlayPurchaseRequest): Response<VerifyPlayPurchaseResponse>
+
+    @GET("/api/wallet/coins/history")
+    suspend fun coinsHistory(@Query("user_id") userId: String): Response<CoinsHistoryResponse>
+
+    @GET("/api/wallet/diamonds/history")
+    suspend fun diamondsHistory(@Query("user_id") userId: String): Response<DiamondsHistoryResponse>
+
+    @POST("/api/wallet/diamonds/convert")
+    suspend fun convertDiamonds(@Body body: ConvertDiamondsRequest): Response<ConvertDiamondsResponse>
+
+    @GET("/api/wallet/role-detail")
+    suspend fun roleWalletDetail(
+        @Query("user_id") userId: String,
+        @Query("wallet_type") walletType: String,
+    ): Response<RoleWalletDetailResponse>
+
+    @POST("/api/wallet/role-credential")
+    suspend fun setRoleWalletCredential(@Body body: SetRoleWalletCredentialRequest): Response<RoleWalletCredentialResponse>
+
+    @POST("/api/wallet/role-coins/transfer")
+    suspend fun roleWalletCoinTransfer(@Body body: RoleWalletCoinTransferRequest): Response<RoleWalletTransferResponse>
+
+    @POST("/api/wallet/coin-seller-transfer")
+    suspend fun coinSellerTransfer(@Body body: CoinSellerTransferRequest): Response<RoleWalletTransferResponse>
+
+    @GET("/api/rewards/weekly-signin")
+    suspend fun weeklySignInStatus(@Query("user_id") userId: String): Response<WeeklySignInResponse>
+
+    @POST("/api/rewards/weekly-signin")
+    suspend fun claimWeeklySignIn(@Body body: ClaimWeeklySignInRequest): Response<WeeklySignInClaimResponse>
+
+    @GET("/api/tasks")
+    suspend fun mineTasks(@Query("user_id") userId: String): Response<MineTasksResponse>
+
+    @POST("/api/tasks/claim")
+    suspend fun claimMineTask(@Body body: ClaimMineTaskRequest): Response<ClaimMineTaskResponse>
+
+    @GET("/api/invite/summary")
+    suspend fun inviteSummary(@Query("user_id") userId: String): Response<InviteSummaryResponse>
+
+    @POST("/api/invite/bind")
+    suspend fun bindInvitationCode(@Body body: BindInvitationCodeRequest): Response<BindInvitationResponse>
+
+    @POST("/api/invite/withdraw")
+    suspend fun withdrawInviteDollars(@Body body: WithdrawInviteDollarsRequest): Response<WithdrawInviteDollarsResponse>
 }
 
 /**
@@ -1246,6 +1402,81 @@ internal class BackendApiImpl(
 
     override suspend fun replyVipSupportTicket(userId: String, ticketId: String, message: String): OkResponse? =
         safeCall { service.replyVipSupportTicket(userId, ticketId, ReplyVipSupportTicketRequest(message)) }
+
+    // -- Wallet / coins / diamonds / rewards (Phase 9, group §2.5) ---------
+
+    override suspend fun rechargeProviders(): RechargeProvidersResponse? =
+        safeCall { service.rechargeProviders() }
+
+    override suspend fun playPacks(): PlayPacksResponse? =
+        safeCall { service.playPacks() }
+
+    override suspend fun verifyPlayPurchase(productId: String, purchaseToken: String): VerifyPlayPurchaseResponse? =
+        safeCall { service.verifyPlayPurchase(VerifyPlayPurchaseRequest(productId, purchaseToken)) }
+
+    override suspend fun coinsHistory(userId: String): CoinsHistoryResponse? =
+        safeCall { service.coinsHistory(userId) }
+
+    override suspend fun diamondsHistory(userId: String): DiamondsHistoryResponse? =
+        safeCall { service.diamondsHistory(userId) }
+
+    override suspend fun convertDiamonds(userId: String, diamonds: Long): ConvertDiamondsResponse? =
+        safeCall { service.convertDiamonds(ConvertDiamondsRequest(userId, diamonds)) }
+
+    override suspend fun roleWalletDetail(userId: String, walletType: String): RoleWalletDetailResponse? =
+        safeCall { service.roleWalletDetail(userId, walletType) }
+
+    override suspend fun setRoleWalletCredential(userId: String, walletType: String, credential: String, oldCredential: String?): RoleWalletCredentialResponse? =
+        safeCall { service.setRoleWalletCredential(SetRoleWalletCredentialRequest(userId, walletType, credential, oldCredential)) }
+
+    override suspend fun roleWalletCoinTransfer(
+        userId: String,
+        walletType: String,
+        receiverUserId: String,
+        receiverWalletType: String?,
+        coins: Long,
+        credential: String,
+        idempotencyKey: String,
+    ): RoleWalletTransferResponse? = safeCall {
+        service.roleWalletCoinTransfer(RoleWalletCoinTransferRequest(userId, walletType, receiverUserId, receiverWalletType, coins, credential, idempotencyKey))
+    }
+
+    override suspend fun coinSellerTransfer(
+        sellerUserId: String,
+        receiverUserId: String,
+        coins: Long,
+        pin: String,
+        idempotencyKey: String,
+    ): RoleWalletTransferResponse? = safeCall {
+        service.coinSellerTransfer(CoinSellerTransferRequest(sellerUserId, receiverUserId, coins, pin, idempotencyKey))
+    }
+
+    override suspend fun weeklySignInStatus(userId: String): WeeklySignInResponse? =
+        safeCall { service.weeklySignInStatus(userId) }
+
+    override suspend fun claimWeeklySignIn(userId: String): WeeklySignInClaimResponse? =
+        safeCall { service.claimWeeklySignIn(ClaimWeeklySignInRequest(userId)) }
+
+    override suspend fun mineTasks(userId: String): MineTasksResponse? =
+        safeCall { service.mineTasks(userId) }
+
+    override suspend fun claimMineTask(userId: String, taskId: String): ClaimMineTaskResponse? =
+        safeCall { service.claimMineTask(ClaimMineTaskRequest(userId, taskId)) }
+
+    override suspend fun inviteSummary(userId: String): InviteSummaryResponse? =
+        safeCall { service.inviteSummary(userId) }
+
+    override suspend fun bindInvitationCode(userId: String, invitationCode: String, deviceKey: String?): BindInvitationResponse? =
+        safeCall { service.bindInvitationCode(BindInvitationCodeRequest(userId, invitationCode, deviceKey)) }
+
+    override suspend fun withdrawInviteDollars(
+        userId: String,
+        providerUserId: String,
+        amountUsdCents: Long,
+        idempotencyKey: String,
+    ): WithdrawInviteDollarsResponse? = safeCall {
+        service.withdrawInviteDollars(WithdrawInviteDollarsRequest(userId, providerUserId, amountUsdCents, idempotencyKey))
+    }
 }
 
 /**

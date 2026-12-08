@@ -69,7 +69,7 @@ literals in the app, ~190 routes handled in the Worker).
 | 2.2 Users / profile / social | userProfile, saveUserProfile, language, avatar, by-public-id, visitors, search, social stats, follow status/set, followers, following, blocked list/set, friends add/remove, profile media, profile trends, medals, ID level | ✅ PR #28 (22 methods; profile itself was already in PR #27) |
 | 2.3 Rooms | listRooms, createRoom, roomMembers, + seats/members/settings/requests/invites/locks/kick/ban/delete | ✅ PR #29 (40 methods; join/leave/delete, seat + controls + requests, settings, themes, messages + clear, gift events/ranking, global rankings, rocket reward, blacklist, join mode/requests, claim reward, report, follow, kick status, banners, room BGM) |
 | 2.4 Gifts / store / cosmetics / VIP | giftCatalog, + send gift, custom gifts, unique IDs, store/cosmetics, VIP | ✅ PR #30 (19 methods; send gift with fresh idempotency key per attempt, custom gifts GET + POST — POST still 403 `owner_panel_required` on the Worker, unique-ID catalog/purchase, cosmetics catalog/purchase/equip/unequip, VIP status/daily-reward/preferences/unique-id/say-hi/support-tickets). Recharge providers + Play Billing packs/verify stay in §2.5 (recharge). |
-| 2.5 Wallet / coins / diamonds / rewards | wallet, + ledger, transfers, role wallets, recharge | ⚠️ PARTIAL — wallet only (PR #27); rest in a later PR |
+| 2.5 Wallet / coins / diamonds / rewards | wallet, + ledger, transfers, role wallets, recharge | ✅ PR #31 (17 methods; ledger histories, diamond convert (multiple-of-5), role wallets + PIN flows, coin-seller transfer, recharge providers, Play Billing packs/verify — verify-before-consume, weekly sign-in, Mine tasks, invite summary/bind/withdraw with fresh idempotency keys). Welcome pack has no endpoint — derived from VIP status `grant_source == 'welcome_pack'`, already covered by §2.4 `vipStatus`. |
 | 2.6 Messages / DM / calls | — | ❌ NOT BUILT — later PR |
 | 2.7 Games | — | ❌ NOT BUILT — later PR |
 | 2.8 Family | — | ❌ NOT BUILT — later PR |
@@ -116,8 +116,18 @@ Unit tests only (no network, no MockWebServer):
   Say-Hi usage / support tickets (list + detail + create) decode +
   request body encoding.
 
-**Count: 198 unit tests** (147 after PR #26 + 14 foundation in PR #27 +
-9 users in PR #28 + 14 rooms-core in PR #29 + 14 gifts in PR #30). Full suite green on GitHub CI on every PR + every
+- `ModelsWalletTest` (16, PR #31): recharge providers / Play packs +
+  verify (first-recharge double + duplicate) / coins + diamonds
+  histories / diamond convert (multiple-of-5 + insufficient) / role
+  wallet detail (incl. `<type>_role_required`) + credential / role
+  transfers (normal + seller-wallet receipts, duplicate, warning,
+  PIN locked) / weekly sign-in (status + claim + same-day duplicate)
+  / Mine tasks (list + claim + already-claimed) / invite summary /
+  bind (fresh + already-bound + device error) / withdraw (success +
+  duplicate + below-minimum) decode + request body encoding.
+
+**Count: 214 unit tests** (147 after PR #26 + 14 foundation in PR #27 +
+9 users in PR #28 + 14 rooms-core in PR #29 + 14 gifts in PR #30 + 16 wallet in PR #31). Full suite green on GitHub CI on every PR + every
 main run.
 
 ## §5 — Direct-connect design (so connect works in one go)
@@ -148,6 +158,7 @@ keys, session hook — all in place now.
 | #28 | `phase9-users` | Users/social (§2.2): `ModelsUsers.kt` (all shapes verified against Worker handlers + Dart call sites) + 22 methods in interface/service/impl + `ModelsUsersTest` (9 tests) | _ | _ |
 | #29 | `phase9-rooms` | Rooms core (§2.3): `ModelsRooms.kt` (all shapes verified against Worker handlers + Dart call sites; `deleteRoom` documented — Worker still returns 403 `room_delete_owner_panel_only`, native Room Owner Panel deletes locally until the backend rule follows the 2026-12-08 order) + 40 methods in interface/service/impl + `ModelsRoomsTest` (14 tests) | _ | _ |
 | #30 | `phase9-gifts` | Gifts / store / cosmetics / VIP (§2.4): `ModelsGifts.kt` (all shapes verified against Worker handlers + Dart call sites; `createCustomGift` documented — Worker always returns 403 `owner_panel_required`; `purchaseCosmetic` sends no idempotency key, Dart parity) + 19 methods in interface/service/impl + `ModelsGiftsTest` (14 tests) | _ | _ |
+| #31 | `phase9-wallet` | Wallet / coins / diamonds / rewards (§2.5): `ModelsWallet.kt` (all shapes verified against Worker handlers + Dart call sites; `verifyPlayPurchase` sends camelCase `productId`/`purchaseToken` — the one Dart-parity quirk; diamond convert needs a multiple of 5 at 0.6; weekly sign-in rewards are the 2026-12-06 values 1m/700k/1m/1.2m/1m/1.4m/2m, not the older 70k/90k values in AUDIT §2.5; a same-day weekly re-claim returns ok + `duplicate: true`, never the `already_claimed_today` error the Dart client maps; welcome pack has no endpoint — derived from VIP status `grant_source`) + 17 methods in interface/service/impl + `ModelsWalletTest` (16 tests) | _ | _ |
 
 ## §7 — Blockers / honest limits
 
