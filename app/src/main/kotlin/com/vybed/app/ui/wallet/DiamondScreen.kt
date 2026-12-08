@@ -43,6 +43,7 @@ import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Diamonds screen — LOCAL ONLY.
@@ -66,6 +67,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun DiamondScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 

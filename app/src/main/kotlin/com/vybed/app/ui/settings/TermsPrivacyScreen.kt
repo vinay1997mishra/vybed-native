@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+import androidx.activity.compose.BackHandler
 
 /**
  * Terms & Privacy — Phase 8 (was a dead "comes in Phase 2" notice on
@@ -38,6 +39,7 @@ import com.vybed.app.ui.theme.VybeDColors
  */
 @Composable
 fun TermsPrivacyScreen(navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     Scaffold(containerColor = Color.Transparent) { padding ->
         Column(
             modifier = Modifier

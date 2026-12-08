@@ -70,6 +70,7 @@ val RoomModes: List<String> = listOf(
 fun RoomSettingsSheet(
     viewModel: RoomViewModel,
     initialSection: RoomSettingsSection = RoomSettingsSection.GENERAL,
+    onNotice: (String) -> Unit = {},
     onClose: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -320,8 +321,16 @@ fun RoomSettingsSheet(
         stepperRow(
             label = "Minimum VIP level",
             valueText = if (uiState.vipOnlyLevel == 0) "Off" else "VIP ${uiState.vipOnlyLevel}+",
-            onDecrease = { viewModel.setVipOnlyLevel(uiState.vipOnlyLevel - 1) },
-            onIncrease = { viewModel.setVipOnlyLevel(uiState.vipOnlyLevel + 1) },
+            onDecrease = {
+                if (!viewModel.setVipOnlyLevel(uiState.vipOnlyLevel - 1)) {
+                    onNotice("VIP-only rooms need VIP10+.")
+                }
+            },
+            onIncrease = {
+                if (!viewModel.setVipOnlyLevel(uiState.vipOnlyLevel + 1)) {
+                    onNotice("VIP-only rooms need VIP10+.")
+                }
+            },
             decreaseEnabled = uiState.vipOnlyLevel > 0,
             increaseEnabled = uiState.vipOnlyLevel < 18,
         )
@@ -411,8 +420,13 @@ fun RoomSettingsSheet(
 
 /** Background colour for a local theme id (applied to the room screen). */
 fun roomThemeBackground(themeId: String): Color = when (themeId) {
+    // OFFICIAL is the default (black dragon, free): its background is
+    // the deep purple, stated explicitly — never an implicit fallthrough.
+    RoomTheme.OFFICIAL.id -> VybeDColors.PurpleDeep
     RoomTheme.MIDNIGHT.id -> Color(0xFF0D0620)
     RoomTheme.GOLDEN.id -> Color(0xFF2A1A05)
     RoomTheme.OCEAN.id -> Color(0xFF061A2A)
+    // Unknown id (e.g. a server-side "dark") renders as the OFFICIAL
+    // default, never as another theme — the default cannot be lost.
     else -> VybeDColors.PurpleDeep
 }

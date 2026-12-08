@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * ID level screen — LOCAL ONLY (Phase 4, page 4 of 4).
@@ -50,6 +51,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun IdLevelScreen(navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }

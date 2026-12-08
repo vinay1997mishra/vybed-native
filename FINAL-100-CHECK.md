@@ -99,11 +99,12 @@ Total diff vs main `653e1fa`: **25 files, +875 / −91** (24 files code/tests + 
 ## 6. PR — CI / merge status
 
 - Branch `final-100-check` (main `653e1fa` se)
-- PR: (link added after creation) — "update"
-- CI runs: (added as they happen)
-- Merge: (added after merge)
-- Main CI after merge: (added after merge)
-- Remote + local branch deleted after merge; local main synced.
+- PR: [#38](https://github.com/vinay1997mishra/vybed-native/pull/38) — "update", 25 files, +875 / −91
+- CI run 47991740274 (head `fac0fb3c`) — **SUCCESS** (pull_request)
+- Merge: **PR #38 merged**, merge commit `bac55018da9c97a11e635fa85482ff909ff0b04f`
+- Main CI after merge: run 47992839119 (head `bac55018`) — **SUCCESS** (push) — Build debug APK ✅, unit tests ✅, Upload debug APK ✅ (APK-PEHLE satisfied)
+- Remote branch `final-100-check` deleted (204). Local branch deleted; local main synced (`bac5501`, tree = merge tree).
+- §6 ka ye update local file me hai — agle phase ki PR me jayega (Phase 3/4/5/6/7 pattern).
 
 ## 7. Final verdict (honest)
 
@@ -117,3 +118,93 @@ every PARTIAL names its exact gap, and every gap is either backend-later
 named item in §5 above. **What this check does NOT claim:** phone
 behaviour, release APK, FCM delivery, or anything live — those need a
 device, a keystore decision, and the backend connect order.
+
+## 8. Part C — mini-pages / popups audit fixes (branch `notif-panel`, 2026-12-08)
+
+**Audit base:** `MINI-PAGES-POPUPS-AUDIT.md` (untracked in this PR) — full
+re-check of every mini-page, popup, page and button against main
+`bac5501` (PR #38 merged). Verdicts at that base: **mini-pages 34 —
+26 ✅ / 7 ⚠️ / 1 ❌** (the ❌ is the notification panel, missing at
+HEAD; the working-tree implementation of it is commit `a0b9bfe` on
+this branch, NOT re-built here); **popups 24 — 22 ✅ / 2 ⚠️ / 0 ❌**;
+**pages 47 — 44 ✅ / 3 ⚠️ / 0 ❌**. The notification panel itself was
+already built (bell + 62% sheet + store + 8 tests) and is committed
+as `a0b9bfe` on this branch — this section covers only the Part C gap
+fixes on top of it (G2–G4, G8, G10, G13, G15 + the MessageStore NPE).
+
+### Fixed in this PR
+
+| Gap | Fix | Evidence |
+|---|---|---|
+| G2 (P0) system-back exits the app from ~30 sub-screens | `BackHandler { onBack() }` wired to the existing header-back lambda in 41 screens + 1 About page (42 total): all Settings sub-screens, ProfileEdit, Wallet + Festival/Backpack/Diamonds/Role wallets, Store + detail/bag, VIP + level/support/catalogue/detail/Say-Hi, IdLevel, Invite, Medal + detail, UniqueId, CP + ranking, Visitors, Reward Records, Weekly sign-in, Welcome pack, Feedback, Message chat/picker/official feed, BettingGame (Girls/Greedy/Fruit all delegate to it), Ludo chooser/board, Game Rooms, Game Room (closes gift/game overlays first), Games hub (sheet-only). ProfileEdit closes its picker dialog first. | `SettingsScreen.kt`, `ProfileEditScreen.kt`, `WalletScreen.kt`, `StoreScreen.kt`, `VipScreen.kt`, `VipCatalogScreen.kt`, `MessageScreen.kt`, `BettingGame.kt`, `LocalLudoScreen.kt`, `GameRoomsScreen.kt`, `GameRoomScreen.kt`, `GamesScreen.kt` (+ 14 more files) |
+| G3 (P0) RoomAdminSheet kick/mute/make-admin ungated | `kickUser` / `toggleMuteUser` / `toggleAdmin` now return Boolean and refuse non-managers via the same `canManageRoom` (owner‖admin) gate `clearChat`/ban/delete use; the sheet shows a denial notice on refused tap (same pattern as the BGM STOP gate). Fake profile stats removed — "Level: LV.2 / Followers 12 / Fans 34" are gone; the profile shows only real local data (name, UID, role, mic). | `RoomViewModel.kt:760` (kick), `:825` (mute), `:842` (admin), `RoomAdminSheet.kt:128` (stats removed), `:169-206` (gated buttons) |
+| G4 (P1) VIP-only gate missing in Room Settings | `setVipOnlyLevel` now returns Boolean and refuses any level > 0 below VIP10 (pure rule `canMakeVipOnly = vipLevel >= 10`, same as the create-room sheet); turning it off (0) stays allowed. The settings sheet shows "VIP-only rooms need VIP10+." on refusal via a new `onNotice` channel wired to the room snackbar. | `RoomViewModel.kt:720-727`, `:1332`, `RoomSettingsSheet.kt:321-335`, `RoomScreen.kt:554-559` |
+| MessageStore NPE (fresh-install crash) | `load()` no longer calls `save()` — the first-run seed persist moved into an `init` block, the same fix already in `NotificationStore`. Checked the same `MutableStateFlow(load())` pattern in `GameResultsStore` (its `load()` never saves — safe) and `GameRoomStore` (its `load()` saves prefs only, never the flow — safe); no fix needed there. The other `load()` stores (Visitor/CP/Blocklist/Backpack/CustomGift) never call `save()` from `load()` either. | `MessageData.kt:186-212` |
+| G8 (P2) Settings About notice-only | Real small About page: app name VybeD, version local 1.0.0, local-build note, rows to Language + Terms & Privacy. Clear cache now actually clears the Coil image cache (memory + disk) and the HTTP response cache, with a notice only for the result. | `SettingsScreen.kt:220` (About row), `:259-278` (`clearLocalCaches`), `:280+` (AboutScreen) |
+| G13 (P2) BGM volume/mute not persisted | Volume + mute saved to SharedPreferences `vybed_local` on every change (`AppState.setBgmVolume` / `setBgmMuted`, keys `bgm_volume` / `bgm_muted`) and restored into the ViewModel's initial state, which the BGM panel already applies to the player on open. | `AppState.kt` (`KEY_BGM_VOLUME`, `KEY_BGM_MUTED`, `setBgmVolume`, `setBgmMuted`), `RoomViewModel.kt:346-347,609-631` |
+| G15 (P3) dead `roomDeleted` state | Removed — grep proved zero reads (only the declaration, the init and the write existed). `deleteRoom()` still returns owner-only Boolean; the panel still leaves via `onRoomDeleted`. | `RoomViewModel.kt` (field, init and write removed) |
+| G10 (P2) Games hub inner sheets | Lucky/Pouch/Rocket custom overlay converted to a real `ModalBottomSheet` (`onDismissRequest = { open = null }`) — swipe-down + scrim-tap + system-back close only the sheet. The sheet content composables are unchanged (they are plain content, already hosted in a real sheet by RoomScreen). A sheet-only `BackHandler` is kept as belt-and-braces. | `GamesScreen.kt:98,223-247` |
+
+### Left (deliberately, per the task)
+
+- **G5** H5 `example.com` placeholders, **G6** sample gift ranking, **G7** gift `assetKey` images, **G9** camera/photo upload, **G11** invite bind, **G12** Wishing Well entry, **G14** hardcoded flags/levels (except the RoomAdminSheet fake stats fixed above) — backend-later by Mr. Wrong's order, or out of scope for this PR.
+- **G16** docs-only — covered by this section.
+- No new notice-only buttons were added; every new button does something real (About opens a page, Clear cache clears caches, gated mod buttons act or deny with a notice).
+
+### Corrected test counts (re-counted in this PR)
+
+- **At audit base `bac5501`: 318 unit `@Test` (33 tracked files) and 12 UI `@Test`** — FINAL-100 §1 #20's "304 / 5" is stale (this is audit gap G16).
+- **On this branch now: 330 unit `@Test` and 19 UI `@Test`** — branch base adds the 8 NotificationStore unit tests; this PR adds 4 unit tests (`canMakeVipOnly` + 3 MessageStore seed tests) and 7 instrumented tests (3 MessageStore first-run: no-crash + seed + persisted; 4 RoomAdminGate: guest-refused / owner-allowed / VIP10 gate / BGM persist). Unit tests run on CI; instrumented tests are compile-checked on CI and execute on a device/emulator (`connectedDebugAndroidTest`), like the other androidTests.
+
+### Verification (this PR, local)
+
+- Brace/paren/bracket balance checked on all 42 touched files — 0 unbalanced.
+- `Saaky` in `app/src`: 0. No new Retrofit/OkHttp. No `BackendApi(` calls from UI. No `roomDeleted` references left.
+- Full verification is CI (coordinator assembles + PRs; this branch was NOT pushed and no PR was created).
+
+## 9. Flutter ke 3 fixes — NATIVE me bhi (Mr. Wrong, 2026-12-08 ~12:38 IST)
+
+Flutter wale teeno fixes native me bhi lagaye gaye (same PR, `notif-panel` branch):
+
+| Fix | Kya badla | Evidence |
+|---|---|---|
+| Combo FAST — send kabhi effect ka wait na kare | `sendGiftToRecipients` ab names inline resolve karke `applyGiftSend` ko turant call karta hai (pehle `viewModelScope.launch { async { recipientDisplayName }.awaitAll() }` ke peeche combo+1/chat/effect defer hote the; `recipientDisplayName` pure `when` lookup hai, I/O nahi). Coins, combo+1, chat line, ledger, effect — sab return se pehle apply hote hain. Race fix: `clearGiftEffect(effectId)` ab sirf tab clear karta hai jab id abhi dikh rahe effect se match kare (pehle unconditional null se effect B wipe ho jata tha). Overlay delays (250/300/2000ms) effect ke apne `LaunchedEffect` me fire-and-forget hain — send ko kabhi nahi rokte. GiftPanel Send button effect chalte hue bhi disable nahi hota (pehle se aisa hi tha). | `RoomViewModel.kt:211` (`withGiftSendApplied`), `:243` (`shouldClearGiftEffect`), `:304-305`, `:557`, `:539`; `RoomScreen.kt:637` (`onClear` passes `giftEffect?.id`); test `GiftComboFastTest.kt` (6 tests: 2 rapid sends → combo 2 turant, distinct effect ids, stale clear no-wipe) |
+| Sent-gift size 2.0x (200%) — sent gifts only | Sent-gift sizes exactly 2.0x: small 120dp/64 → **240dp/128**, big 180dp/96 → **360dp/192**. SVGA, video aur emoji-circle — teeno sent-gift forms ek hi `size` param se jaate hain, sab scale hote hain. **Gift box tiles UNCHANGED** — `GiftPanel.kt` is diff me hai hi nahi (tile emoji 30.sp, grid Fixed(4), height 260.dp, sab waise hi). 2.0x minimum hai; 500% / 500x nahi. | `GiftEffectOverlay.kt:46-54` (constants), `:211` (small), `:286` (big); test asserts sizes exactly 2.0x old values |
+| Room background theme DEFAULT = DRAGON (official), locked | Default pehle se OFFICIAL tha (`RoomViewModel.kt:338`, untouched). Har theme-apply path check kiya (`themeId` / `RoomTheme` / `"dark"` poore `app/src` me): `RoomItem` me theme field nahi, koi poll/settings-load/AppState/PartyViewModel path `themeId` ko nahi chhoota, `setTheme` ka ekmatra caller theme picker tap hai. Hardening: `normalizeThemeId()` — unknown/blank ids OFFICIAL par fall back karte hain; `setTheme` ab normalized value store karta hai (server-side `"dark"` kabhi stick nahi karega); `roomThemeBackground` me OFFICIAL ka explicit branch + unknown ids OFFICIAL jaise render hote hain. `"dark"` defaults ready-only API layer me abhi bhi hain (`ModelsRooms.kt:262`, `BackendApi.kt:297`) — UI se unreachable (0 `BackendApi(` calls) aur upar wale guards ki wajah se harmless; ready-only rule ke hisab se change nahi kiye. | `RoomViewModel.kt:255` (`normalizeThemeId`), `:763`; `RoomSettingsSheet.kt:422`; test `normalizeThemeId("dark"/""/unknown)` → `"official"` |
+
+### PR #40 CI status (coordinator ne GitHub API se live check kiya)
+
+- PR #40 (`notif-panel` → main): open, mergeable. Heads: `613208bf` run 48006069521 FAILURE (GamesScreen ModalBottomSheet `@OptIn` missing) → fix `addd96c`; run 48006869242 FAILURE (ui-test `composeTestRule.activity` unresolved) → fix `0f7fcaa` (Espresso `pressBack`); run 48007980370 (head `d5a00c87`) **SUCCESS** ✅ — build ✅, unit tests ✅, upload ✅.
+- Main run 48005583702 (#39 merge `0eff2c1`): FAILURE — sirf step 7 "Publish debug APK to rolling GitHub Release" HTTP 403 (token permission); Build ✅, unit tests ✅, Upload debug APK ✅ — APK artifact ready hai. Publish 403 PR #39 ke workflow ka issue hai (dusre agent ka kaam), is PR ka nahi — parent ko flag kiya gaya.
+
+## 10. Lucky gift display — video jaisa (Mr. Wrong, 2026-12-08 ~12:46 IST)
+
+Reference video (31 sec, phone portrait) sirf EXAMPLE tha — us app ka naam/code kuch nahi liya; saare functions VybeD Native ke khud ke hain. Analysis: `~/workspace/vybed-lucky-video-analysis.md`.
+
+| Cheez | Kya banaya | Evidence |
+|---|---|---|
+| Top Lucky banner | Room ke top par purple-gold patti: crown + gold border, winner DP + naam + level (left), "Win X by sending [gift]..." (center), bada gold "×N" + "Times" + "Pro" badge (right). Big win (≥100x) par dikhti hai, 6s auto-dismiss, latest win replace karta hai. Native room me pehle se koi top-banner queue nahi thi — single-slot banner banaya, duplicate system nahi. | `LuckyGiftDisplay.kt:65` (`LuckyTopBanner`), `RoomScreen.kt:410`, `LuckyGift.kt` (`shouldShowLuckyBanner`, ≥100x) |
+| Gift send patti (neeli strip) | Screen ke beech me bright blue full-width strip, Lucky gift send hote hi: sender DP + naam + "All mics" (left), gift emoji + bada gold "×N" combo (center), red-gold box "+coins" + "receive" button (right). Unclaimed win agle strip me roll hota hai — kabhi lost nahi hota. | `LuckyGiftDisplay.kt:178` (`LuckySendStrip`), `RoomScreen.kt:679` |
+| Win calculation (LOCAL ONLY) | VybeD ka koi server Lucky rebate engine nahi hai (Flutter me bhi nahi — `family_rules.dart:103` me lucky/rebate sirf 0.1 factor). Isliye local: multiplier roll 0.2x–1000x (85% → 0.2–3x, 10% → 3–25x, 4% → 25–100x, 0.9% → 100–500x, 0.1% → 1000x jackpot, hard cap 1000x), win = floor(spend × multiplier), sirf category "lucky" gifts par (LUCKY tab, 65 glass gifts). Prize pool real-time: har Lucky send ka 10% pool me judta hai (0 se start). Chat line video format me: "to All mics [gift] N in total, Win X coins". GiftPanel LUCKY tab par gold strip: "Real-time prize pool {pool}" + "You can get up to 1000 times the coin rebate". | `LuckyGift.kt` (`computeLuckyWin`, `rollLuckyMultiplier`, `poolContributionFor`, `luckyChatLine`), `RoomViewModel.kt:639`, `GiftPanel.kt` (LUCKY strip) |
+| Receive (REAL claim) | "receive" tap par win coins local wallet balance me add hote hain (`AppState.adjustCoins` + ledger entry), double-claim guard (`canClaimLuckyWin` / `claimed()`) — ek win sirf ek baar claim hota hai. | `RoomViewModel.kt:370` (`claimLuckyWin`) |
+| Combo button | Bada pink/red gol circle (72dp), bottom right room me, "Combo" likha — tap = last sent gift ko fast send path se dobara bhejta hai (combo count badhta hai, effect ka wait nahi karta). | `LuckyGiftDisplay.kt` (`LuckyComboButton`), `RoomScreen.kt:699`, `RoomViewModel.kt:398` (`comboSendLastGift`) |
+| Pehle se done — regress nahi | Gift size 2.0x (240dp/360dp) chhua nahi, combo fast (synchronous send) chhua nahi, theme default dragon OFFICIAL (`normalizeThemeId`) chhua nahi — teeno verify kiye. | `GiftEffectOverlay.kt:53,55`, `RoomViewModel.kt:539`, `:255` |
+
+### Tests (is PR me)
+
+- `LuckyGiftTest.kt` — 11 pure-JVM tests (seeded `Random`): non-Lucky kabhi nahi jeetta; win = floor(spend × multiplier), multiplier ∈ [0.2, 1000]; same seed → same win; 20,000 draws me cap hold + ~85% chhote wins; pool 10% + accumulate; empty send → no win; chat line exact video format; claim guard ek baar; banner sirf ≥100x; multiplier display (×250 / ×0.5); video scenario (3,000-coin gift ×14).
+- **Test counts ab: 347 unit `@Test`** (branch 330 + 6 `GiftComboFastTest` + 11 `LuckyGiftTest`); UI tests 19 (unchanged). Full verification CI par (local JDK nahi); phone render/claim/combo verify nahi hua.
+
+## 11. Lucky display ADD-ON — bada live count number + Lucky tab khaali nahi (Mr. Wrong, 2026-12-08 ~12:52 IST)
+
+| Cheez | Kya banaya / check kiya | Evidence |
+|---|---|---|
+| Bada number = LIVE sent-count | Gift send hote hue bada count number center me, gift visual ke upar: small gift 72sp, big gift 84sp, blue gradient + black shadow, neeche chhota "gifts sent" caption. Count `RoomViewModel.giftCombo` se aata hai (har send par synchronously +1, `withGiftSendApplied`), `RoomScreen` overlay ko `combo = uiState.giftCombo` pass karta hai — har send par recompose, number live badhta hai: 30 sends → "30", 20 aur → "50". Combo 0 par kuch nahi dikhta. Purana chhota "Combo xN" chip jaisa tha waisa hi hai (kuch hata nahi); bada number sirf display hai, send ko block nahi karta. | `GiftEffectOverlay.kt:145` (`bigSentCountText`), `:156` (`BigSentCount`), `:265` (72sp), `:342` (84sp); `RoomScreen.kt:660-664`; `RoomViewModel.kt:226` |
+| Lucky tab khaali — CHECK + PAKKA | Check: `GiftPanel.kt:121` ka `displayGifts` pehle se hi sirf local catalogue se aata tha (`giftsForCategory` → `GiftCatalog.kt` hardcoded `CATALOGUE`) — is path me koi server fetch/cache/`BackendApi` nahi (grep 0). Flutter wala failure mode (empty cache + failed fetch → khaali tab) is path se native me ho hi nahi sakta tha. Phir bhi pakka kiya: `resolveCategoryGifts(category, backpack, custom, remoteGifts = null)` — remote mile aur us category ke gifts de to remote, nahi to local catalogue fallback + `usedLocalFallback = true`; fallback par grid ke upar gold note "Couldn't load gifts — showing saved gifts."; khaali grid par hamesha reason (`emptyGiftsMessage`: search → `No gifts match "…"`, fallback → `Couldn't load gifts — showing saved gifts.`, Gift Box/Country → `No … gifts in the catalogue yet.`) — bare "No gifts available" kabhi nahi. | `GiftCatalog.kt:256` (`resolveCategoryGifts`), `:296` (`emptyGiftsMessage`); `GiftPanel.kt:128` (wiring), `:395` (empty message) |
+| Count correction — 66 nahi, 65 | Parent ne 66 Lucky entries verify ki thi, lekin actual **65** hai — `grep -c 'category = "lucky"'` = 65, existing `GiftCatalogTest.catalogue_categoryCountsAreExact` bhi 65 assert karta hai, header comment "lucky/glass 65" bhi. 66th match file-header comment line thi. Audit tally 33/65/19 = 117 sahi hai. | `GiftCatalog.kt`, `GiftCatalogTest.kt:22`, `LuckyTabFallbackTest.kt:20` |
+
+### Tests (is PR me, total)
+
+- `GiftComboFastTest.kt` (+2): 30 sends → `giftCombo` 30, `bigSentCountText` = `"30"`; 20 aur sends → 50 / `"50"`; combo 0 → null.
+- `LuckyTabFallbackTest.kt` (naya, 7 tests): Lucky local filter = 65; no-remote → 65, fallback false; remote empty → 65, fallback true; remote me Lucky ke liye kuch nahi → 65, fallback true; remote me Lucky gifts hon to remote jeetta hai; Normal/CP/Popular fallback counts (33/19/121); empty-state messages me reason hai, bare "No gifts available" kabhi nahi.
+- **Test counts ab: 356 unit `@Test`** (347 + 2 + 7); UI tests 19 (unchanged). Full verification CI par (local JDK nahi); phone par bada number ka look aur Lucky tab ka dikhna verify nahi hua.

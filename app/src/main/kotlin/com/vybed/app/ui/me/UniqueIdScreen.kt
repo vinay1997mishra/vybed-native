@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.activity.compose.BackHandler
 
 /** Unique-ID seed catalog, Worker `unique_id_store.js` (prices are 0 coins). */
 data class UniqueIdItem(val publicId: String, val priceCoins: Long, val durationDays: Int) {
@@ -69,6 +70,7 @@ val UNIQUE_ID_CATALOG: List<UniqueIdItem> = listOf(
  */
 @Composable
 fun UniqueIdScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }

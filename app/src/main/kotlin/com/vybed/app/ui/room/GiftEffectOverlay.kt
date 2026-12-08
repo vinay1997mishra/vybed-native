@@ -31,9 +31,12 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.svgaUrlForKey
@@ -42,6 +45,18 @@ import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+/**
+ * SENT-gift sizes — 2.0x the old sizes, FINAL (2026-12-08).
+ * Small gift: 120dp -> 240dp, emoji 64 -> 128. Big gift: 180dp ->
+ * 360dp, emoji 96 -> 192. Applies ONLY to gifts being sent (this
+ * overlay: SVGA / video / emoji-circle alike). The gift BOX tiles
+ * in [GiftPanel] are NOT touched and stay exactly as they are.
+ */
+internal val SENT_GIFT_SMALL_SIZE = 240.dp
+internal const val SENT_GIFT_SMALL_EMOJI = 128
+internal val SENT_GIFT_BIG_SIZE = 360.dp
+internal const val SENT_GIFT_BIG_EMOJI = 192
 
 /**
  * The gift's VISUAL — real SVGA animation when the Flutter rule says so,
@@ -116,6 +131,57 @@ private fun GiftEmojiCircle(emoji: String, size: androidx.compose.ui.unit.Dp, em
     ) {
         Text(text = emoji, fontSize = emojiSize.sp)
     }
+}
+
+/**
+ * Big live sent-count text for the overlay: the number of gifts sent
+ * in this burst so far ("30" after 30 sends, "50" after 20 more).
+ * Source is the room combo ([RoomViewModel] `giftCombo` — +1 per send
+ * action, applied synchronously in [withGiftSendApplied], so the
+ * number grows LIVE with every send). Null when nothing has been
+ * sent yet in this burst, so nothing shows. Pure — unit-tested on
+ * the JVM (see GiftComboFastTest).
+ */
+internal fun bigSentCountText(combo: Int): String? =
+    if (combo > 0) "$combo" else null
+
+/**
+ * The big centre number (video-style): the live sent count, big and
+ * blue with a gold-ish glow shadow, with a small "gifts sent" caption
+ * under it. Display only — it never touches the send path, so it can
+ * never block or slow a send. The small "Combo xN" chip stays as it
+ * is, below the gift name.
+ */
+@Composable
+private fun BigSentCount(combo: Int, fontSize: TextUnit) {
+    val text = bigSentCountText(combo) ?: return
+    Text(
+        text = text,
+        style = TextStyle(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFF90CAF9),
+                    Color(0xFF1E88E5),
+                    Color(0xFF0D47A1),
+                ),
+            ),
+            fontSize = fontSize,
+            fontWeight = FontWeight.Black,
+            shadow = Shadow(
+                color = Color.Black.copy(alpha = 0.6f),
+                offset = Offset(0f, 4f),
+                blurRadius = 8f,
+            ),
+        ),
+        textAlign = TextAlign.Center,
+    )
+    Text(
+        text = "gifts sent",
+        color = Color.White.copy(alpha = 0.85f),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+    )
 }
 
 /**
@@ -196,7 +262,9 @@ private fun SmallGiftEffect(
                 .scale(scale.value)
                 .alpha(alpha.value),
         ) {
-            GiftVisual(effect = effect, size = 120.dp, emojiSize = 64)
+            BigSentCount(combo = combo, fontSize = 72.sp)
+            Spacer(modifier = Modifier.height(4.dp))
+            GiftVisual(effect = effect, size = SENT_GIFT_SMALL_SIZE, emojiSize = SENT_GIFT_SMALL_EMOJI)
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = effect.gift.name,
@@ -271,7 +339,9 @@ private fun BigGiftEffect(
                 .scale(scale.value)
                 .padding(horizontal = 32.dp),
         ) {
-            GiftVisual(effect = effect, size = 180.dp, emojiSize = 96)
+            BigSentCount(combo = combo, fontSize = 84.sp)
+            Spacer(modifier = Modifier.height(8.dp))
+            GiftVisual(effect = effect, size = SENT_GIFT_BIG_SIZE, emojiSize = SENT_GIFT_BIG_EMOJI)
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = effect.gift.name,

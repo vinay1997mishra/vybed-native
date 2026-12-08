@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.theme.VybeDColors
+import androidx.activity.compose.BackHandler
 
 /**
  * Game-room lobby — Phase 6, LOCAL ONLY.
@@ -56,6 +57,7 @@ fun GameRoomsScreen(
     appState: AppState,
     onBack: () -> Unit,
 ) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { GameRoomStore(context) }
     val rooms by store.rooms.collectAsState()

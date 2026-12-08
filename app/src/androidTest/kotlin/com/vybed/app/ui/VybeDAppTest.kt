@@ -1,7 +1,9 @@
 package com.vybed.app.ui
 
 import android.content.Context
+import androidx.test.espresso.Espresso.pressBack
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -9,6 +11,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.vybed.app.data.state.AppState
+import com.vybed.app.ui.home.NotificationItem
+import com.vybed.app.ui.home.NotificationKind
+import com.vybed.app.ui.home.NotificationSheet
+import com.vybed.app.ui.theme.VybeDTheme
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -113,5 +119,147 @@ class VybeDAppTest {
         val followNodes = composeTestRule.onAllNodesWithText("Follow")
             .fetchSemanticsNodes()
         assertEquals(1, followNodes.size)
+    }
+
+    // ---- Notification panel (Part A) ----
+
+    /** Bell node (top bar) + sheet node helpers. */
+    private fun bellNode() = composeTestRule.onNodeWithTag("bell_notifications")
+
+    private fun waitForNotificationSheet() {
+        composeTestRule.waitUntil(timeoutMillis = 15_000) {
+            composeTestRule.onAllNodesWithText("Notifications")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun waitForSheetGone() {
+        composeTestRule.waitUntil(timeoutMillis = 15_000) {
+            composeTestRule.onAllNodesWithText("Notifications")
+                .fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun bell_showsNotificationsSheetWithSeededRows_whenTapped() {
+        appState.localSignIn("Tester", "email")
+        setAppContent()
+        waitForHomeShell()
+        // Bell badge: seeded unread total is 7 (Aarav 2 + Kabir 3 + Meera 1 + Official 1).
+        bellNode().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bell_unread_count").assertTextEquals("7")
+        bellNode().performClick()
+        waitForNotificationSheet()
+        composeTestRule.onNodeWithText("Notifications").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Aarav").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Room me aa jao, singing chal rahi hai!")
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("VybeD Official").assertIsDisplayed()
+    }
+
+    @Test
+    fun bell_tenRapidTaps_showsExactlyOneSheet() {
+        appState.localSignIn("Tester", "email")
+        setAppContent()
+        waitForHomeShell()
+        repeat(10) { bellNode().performClick() }
+        waitForNotificationSheet()
+        val titleNodes = composeTestRule.onAllNodesWithText("Notifications")
+            .fetchSemanticsNodes()
+        assertEquals(1, titleNodes.size)
+    }
+
+    @Test
+    fun tappingNotificationRow_opensMessageTab_andMarksItRead() {
+        appState.localSignIn("Tester", "email")
+        setAppContent()
+        waitForHomeShell()
+        bellNode().performClick()
+        waitForNotificationSheet()
+        composeTestRule.onNodeWithTag("notification_notif_dm_aarav").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 15_000) {
+            composeTestRule.onAllNodesWithText("Messages")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("Messages").assertIsDisplayed()
+        // Aarav's 2 unread are cleared: badge drops from 7 to 5.
+        composeTestRule.onNodeWithTag("bell_unread_count").assertTextEquals("5")
+    }
+
+    @Test
+    fun bell_reopensAfterSheetClosedByRowTap() {
+        appState.localSignIn("Tester", "email")
+        setAppContent()
+        waitForHomeShell()
+        bellNode().performClick()
+        waitForNotificationSheet()
+        composeTestRule.onNodeWithTag("notification_notif_dm_aarav").performClick()
+        waitForSheetGone()
+        // NavGuard debounce window (700ms) from the bell tap must pass
+        // before the bell accepts another tap.
+        Thread.sleep(800)
+        bellNode().performClick()
+        waitForNotificationSheet()
+        composeTestRule.onNodeWithText("Notifications").assertIsDisplayed()
+    }
+
+    @Test
+    fun backPress_closesSheet_andBellReopens() {
+        appState.localSignIn("Tester", "email")
+        setAppContent()
+        waitForHomeShell()
+        bellNode().performClick()
+        waitForNotificationSheet()
+        // System back via Espresso (createComposeRule has no .activity).
+        pressBack()
+        waitForSheetGone()
+        Thread.sleep(800)
+        bellNode().performClick()
+        waitForNotificationSheet()
+        composeTestRule.onNodeWithText("Notifications").assertIsDisplayed()
+    }
+
+    @Test
+    fun notificationSheet_showsEmptyState_whenEmpty() {
+        composeTestRule.setContent {
+            VybeDTheme {
+                NotificationSheet(
+                    notifications = emptyList(),
+                    onDismiss = {},
+                    onRowTap = {},
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("No notifications yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun notificationSheet_rowTap_reportsTappedItem() {
+        val rows = listOf(
+            NotificationItem(
+                id = "n1", name = "Aarav", preview = "Hello",
+                unread = 1, time = "Now", kind = NotificationKind.DM,
+                receivedAtMillis = 2000L,
+            ),
+            NotificationItem(
+                id = "n2", name = "VybeD Official", preview = "Welcome",
+                unread = 0, time = "Today", kind = NotificationKind.SYSTEM,
+                receivedAtMillis = 1000L,
+            ),
+        )
+        var tappedId: String? = null
+        composeTestRule.setContent {
+            VybeDTheme {
+                NotificationSheet(
+                    notifications = rows,
+                    onDismiss = {},
+                    onRowTap = { tappedId = it.id },
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Aarav").assertIsDisplayed()
+        composeTestRule.onNodeWithText("VybeD Official").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("notification_n1").performClick()
+        assertEquals("n1", tappedId)
     }
 }

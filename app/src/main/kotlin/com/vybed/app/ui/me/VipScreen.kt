@@ -37,6 +37,7 @@ import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * VIP home — LOCAL ONLY (Phase 4, page 4 of 4).
@@ -51,6 +52,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -265,6 +267,7 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
 /** Per-level detail: privileges + rewards for one VIP level. */
 @Composable
 private fun VipLevelDetailScreen(level: Int, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     Scaffold(containerColor = Color.Transparent) { padding ->
         Column(
             modifier = Modifier
@@ -330,6 +333,7 @@ private fun VipSupportScreen(
     onSubmit: (String, String) -> Unit,
     onBack: () -> Unit,
 ) {
+    BackHandler { onBack() }
     var subject by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     Scaffold(containerColor = Color.Transparent) { padding ->

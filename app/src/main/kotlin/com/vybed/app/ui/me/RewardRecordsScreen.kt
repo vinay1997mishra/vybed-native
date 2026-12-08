@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+import androidx.activity.compose.BackHandler
 
 /**
  * Reward Records — LOCAL ONLY (Phase 4, page 4 of 4).
@@ -37,6 +38,7 @@ import com.vybed.app.ui.theme.VybeDColors
  */
 @Composable
 fun RewardRecordsScreen(navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
     val records = remember { store.rewardRecords().reversed() }

@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+import androidx.activity.compose.BackHandler
 
 /**
  * Local Ludo board — Phase 8 follow-up (Games gaps).
@@ -68,6 +69,7 @@ import com.vybed.app.ui.theme.VybeDColors
  */
 @Composable
 fun LocalLudoScreen(playerCount: Int, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val game = remember(playerCount) { LocalLudoGame(playerCount = playerCount) }
     var tick by remember { mutableIntStateOf(0) }
 
@@ -334,6 +336,7 @@ fun LocalLudoScreen(playerCount: Int, navGuard: NavGuard, onBack: () -> Unit) {
 /** Player-count chooser shown before the local Ludo board opens. */
 @Composable
 fun LudoPlayerChooser(navGuard: NavGuard, onPick: (Int) -> Unit, onBack: () -> Unit) {
+    BackHandler { onBack() }
     Scaffold(containerColor = Color.Transparent) { padding ->
         Column(
             modifier = Modifier

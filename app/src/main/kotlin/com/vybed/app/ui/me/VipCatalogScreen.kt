@@ -36,6 +36,7 @@ import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.components.AnimatedVipFrame
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+import androidx.activity.compose.BackHandler
 
 /**
  * VIP catalogue — Phase 7, Part 2 (LOCAL ONLY, no backend).
@@ -51,6 +52,7 @@ import com.vybed.app.ui.theme.VybeDColors
  */
 @Composable
 fun VipCatalogScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val vipLevel by appState.vipLevel.collectAsState()
     var tab by remember { mutableStateOf(0) } // 0 frames, 1 tags, 2 medals, 3 vehicles, 4 entry, 5 cards
     var detail by remember { mutableStateOf<CatalogDetail?>(null) }
@@ -360,6 +362,7 @@ private fun CatalogRow(
 
 @Composable
 private fun CatalogDetailScreen(detail: CatalogDetail, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     Scaffold(containerColor = Color.Transparent) { padding ->
         Column(
             modifier = Modifier

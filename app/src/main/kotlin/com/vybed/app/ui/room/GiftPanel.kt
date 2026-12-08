@@ -45,9 +45,12 @@ import com.vybed.app.ui.gifts.CustomGiftStore
 import com.vybed.app.ui.gifts.GiftCategory
 import com.vybed.app.ui.gifts.GiftFavorites
 import com.vybed.app.ui.gifts.GiftItem
+import com.vybed.app.ui.gifts.LOCAL_FALLBACK_NOTE
+import com.vybed.app.ui.gifts.ResolvedCategoryGifts
+import com.vybed.app.ui.gifts.emptyGiftsMessage
 import com.vybed.app.ui.gifts.giftById
 import com.vybed.app.ui.gifts.giftItemForOwned
-import com.vybed.app.ui.gifts.giftsForCategory
+import com.vybed.app.ui.gifts.resolveCategoryGifts
 import com.vybed.app.ui.gifts.searchGifts
 import com.vybed.app.ui.gifts.totalGiftCost
 import com.vybed.app.ui.theme.VybeDColors
@@ -82,6 +85,8 @@ fun GiftPanel(
 
     val uiState by viewModel.uiState.collectAsState()
     val coins by viewModel.coins.collectAsState()
+    // Real-time Lucky prize pool (local only, grows 10% per Lucky send).
+    val luckyPrizePool by viewModel.luckyPrizePool.collectAsState()
     val ownedBackpack by backpackStore.owned.collectAsState()
     val customGifts by customStore.gifts.collectAsState()
     val favoriteIds by favorites.ids.collectAsState()
@@ -108,12 +113,27 @@ fun GiftPanel(
     }
 
     // Gifts for the current tab (backpack gifts carry their owned count).
-    val displayGifts: List<PanelGift> = remember(category, backpackItems, customItems, ownedBackpack) {
+    // Resolved through the local-catalogue fallback: the Lucky tab (and
+    // every other tab) always shows the saved local gifts even if a
+    // server fetch fails or returns nothing — never a bare empty grid.
+    // Today there is no server source yet (remoteGifts = null), so this
+    // is the local catalogue; the seam is ready for when one arrives.
+    val resolvedGifts = remember(category, backpackItems, customItems, ownedBackpack) {
+        if (category == GiftCategory.BACKPACK) {
+            ResolvedCategoryGifts(
+                gifts = ownedBackpack.map { giftItemForOwned(it) },
+                usedLocalFallback = false,
+            )
+        } else {
+            resolveCategoryGifts(category, backpackItems, customItems)
+        }
+    }
+    val usedLocalFallback = resolvedGifts.usedLocalFallback
+    val displayGifts: List<PanelGift> = remember(resolvedGifts, ownedBackpack) {
         if (category == GiftCategory.BACKPACK) {
             ownedBackpack.map { PanelGift(giftItemForOwned(it), it.count) }
         } else {
-            giftsForCategory(category, backpackItems, customItems)
-                .map { PanelGift(it) }
+            resolvedGifts.gifts.map { PanelGift(it) }
         }
     }
     val visibleGifts = remember(displayGifts, search) {
@@ -207,6 +227,35 @@ fun GiftPanel(
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
+
+        // ---- Lucky prize pool + rebate strip (LUCKY tab only) ----
+        // Video §3/§6: "Real-time prize pool" in gold, growing with
+        // every Lucky send, and "You can get up to 1000 times the
+        // coin rebate". Local only — no server pool exists.
+        if (category == GiftCategory.LUCKY) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(VybeDColors.Gold.copy(alpha = 0.15f))
+                    .border(1.dp, VybeDColors.Gold.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = "Real-time prize pool $luckyPrizePool",
+                    color = VybeDColors.GoldBright,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    text = LUCKY_REBATE_TEXT,
+                    color = VybeDColors.Gold,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         // ---- Favorites row (top of Popular only) ----
         if (category == GiftCategory.POPULAR && favoriteGifts.isNotEmpty()) {
@@ -327,13 +376,23 @@ fun GiftPanel(
         }
 
         // ---- Gift grid ----
+        // Local-fallback note: when the saved catalogue stood in for a
+        // failed / empty server fetch, say so — the gifts are still here.
+        if (usedLocalFallback && visibleGifts.isNotEmpty()) {
+            Text(
+                text = LOCAL_FALLBACK_NOTE,
+                color = VybeDColors.GoldBright,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                textAlign = TextAlign.Center,
+            )
+        }
         if (visibleGifts.isEmpty()) {
             Text(
-                text = if (search.isNotBlank()) {
-                    "No gifts match \"$search\"."
-                } else {
-                    "No gifts in this category yet."
-                },
+                text = emptyGiftsMessage(category, search, usedLocalFallback),
                 color = VybeDColors.Muted,
                 fontSize = 13.sp,
                 modifier = Modifier

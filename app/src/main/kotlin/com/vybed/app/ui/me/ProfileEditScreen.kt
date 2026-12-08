@@ -50,6 +50,7 @@ import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Profile edit screen — LOCAL ONLY (LOCAL PLACEHOLDER — backend later).
@@ -87,6 +88,8 @@ fun ProfileEditScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit
     var language by remember { mutableStateOf(LANGUAGE_PLACEHOLDER) }
     // Which picker dialog is open: "country" / "gender" / "language" / null.
     var picker by remember { mutableStateOf<String?>(null) }
+
+    BackHandler { if (picker != null) picker = null else onBack() }
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }

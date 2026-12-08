@@ -35,6 +35,7 @@ import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 /**
  * Weekly sign-in rewards, Worker `WEEKLY_SIGN_IN_REWARDS` (Mr. Wrong,
@@ -85,6 +86,7 @@ fun weeklyClaimedToday(lastClaimEpochDay: Long, todayEpochDay: Long): Boolean =
  */
 @Composable
 fun WeeklySignInScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }

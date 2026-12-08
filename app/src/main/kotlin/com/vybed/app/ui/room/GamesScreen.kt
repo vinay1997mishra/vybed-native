@@ -17,8 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +44,7 @@ import com.vybed.app.ui.games.LocalLudoScreen
 import com.vybed.app.ui.games.LudoPlayerChooser
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+import androidx.activity.compose.BackHandler
 
 /** One game on the room games list. */
 private data class RoomGame(
@@ -82,6 +85,7 @@ private val RoomGames: List<RoomGame> = listOf(
  * lobby. Every entry opens a real screen — no dead taps, no
  * "comes later" notice anywhere.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GamesScreen(
     navGuard: NavGuard,
@@ -92,6 +96,8 @@ fun GamesScreen(
 ) {
     var open by remember { mutableStateOf<GameOpen?>(null) }
     var ludoPlayers by remember { mutableStateOf<Int?>(null) }
+
+    BackHandler(enabled = open == GameOpen.LUCKY_NUMBER || open == GameOpen.LUCKY_POUCH || open == GameOpen.ROCKET) { open = null }
 
     when (open) {
         GameOpen.LUDO_LOCAL -> {
@@ -207,23 +213,18 @@ fun GamesScreen(
         }
 
         // ---- Bottom-sheet games (Lucky Number / Lucky Pouch / Rocket) ----
+        // Part C, G10: a real ModalBottomSheet, not the old custom
+        // overlay — swipe-down + scrim-tap + system-back all close
+        // just the sheet (onDismissRequest), never the whole hub.
+        // The BackHandler above is the same close, belt-and-braces.
         val sheetOpen = open
         if (sheetOpen == GameOpen.LUCKY_NUMBER ||
             sheetOpen == GameOpen.LUCKY_POUCH ||
             sheetOpen == GameOpen.ROCKET
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.5f))
-                    .clickable { open = null },
-            )
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                    .background(VybeDColors.PurpleMid),
+            ModalBottomSheet(
+                onDismissRequest = { open = null },
+                containerColor = VybeDColors.PurpleMid,
             ) {
                 when (sheetOpen) {
                     GameOpen.LUCKY_NUMBER -> LuckyNumberSheet(

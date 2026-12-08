@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.activity.compose.BackHandler
 
 /** Welcome-pack coins (Flutter `welcome_pack_dialog.dart`). */
 const val WELCOME_PACK_COINS: Long = 500_000L
@@ -60,6 +61,7 @@ private const val DAY_MILLIS: Long = 24L * 60L * 60L * 1000L
  */
 @Composable
 fun WelcomePackScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }

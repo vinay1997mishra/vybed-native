@@ -2,21 +2,16 @@ package com.vybed.app.ui.room
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.games.luckyRangeBounds
 import com.vybed.app.ui.games.luckySplit
 import com.vybed.app.ui.games.resolveDraw
 import com.vybed.app.ui.gifts.GiftItem
 import com.vybed.app.ui.party.RoomItem
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -126,8 +121,6 @@ data class RoomUiState(
     val lockedSeats: Set<Int>,
     val seatRequests: List<String>,
     val seatInvites: List<String>,
-    // Room Owner Panel (local only) — true after the owner deletes the room.
-    val roomDeleted: Boolean,
     // Lucky Number game (local only) — FINAL design:
     // only owner/admin start; Price Free/10k/20k/30k/50k + Range
     // 1-9/10-99/100-999 + Participate AUTO 10; one floating panel
@@ -216,6 +209,53 @@ data class GiftEffect(
 )
 
 /**
+ * Pure state transition for one (already paid-for) gift send: combo +1,
+ * last gift name, charm counter, one system chat line. Pure so the
+ * rapid-send rule is unit-testable on the JVM (no Android runtime):
+ * two back-to-back calls with no dispatcher advancement must already
+ * show combo 2 — that is the proof the send applies synchronously
+ * and never waits for the effect overlay.
+ */
+internal fun RoomUiState.withGiftSendApplied(
+    gift: GiftItem,
+    recipientNames: List<String>,
+): RoomUiState {
+    val count = recipientNames.size
+    val counter = if (counterEnabled) counterValue + count else counterValue
+    return copy(
+        giftCombo = giftCombo + 1,
+        lastGiftName = gift.name,
+        counterValue = counter,
+        messages = messages + LocalChatMessage(
+            senderName = "",
+            text = "You sent ${gift.name} x$count to $count " +
+                "${if (count == 1) "person" else "people"} (local only)",
+            isSystem = true,
+        ),
+    )
+}
+
+/**
+ * Stale-clear guard for the gift effect overlay. The overlay clears
+ * itself when ITS animation finishes — but with fast combo sends a
+ * newer effect may already have replaced the old one by then, and an
+ * unconditional clear would wipe the NEW gift mid-flight. Only the
+ * effect that is still showing may clear itself: [clearingId] must
+ * match [currentId]. A null [clearingId] (explicit manual clear)
+ * always clears.
+ */
+internal fun shouldClearGiftEffect(currentId: Long?, clearingId: Long?): Boolean =
+    clearingId == null || currentId == clearingId
+
+/**
+ * Normalises a theme id to a known local theme: unknown ids (e.g. a
+ * server-side "dark") fall back to the OFFICIAL black-dragon default
+ * instead of being stored and rendering as something else.
+ */
+internal fun normalizeThemeId(themeId: String): String =
+    RoomTheme.entries.firstOrNull { it.id == themeId }?.id ?: RoomTheme.OFFICIAL.id
+
+/**
  * A vehicle entry effect to show in the room ([EntryEffectOverlay]):
  * who entered and on which vehicle. Id is monotonic like the gift
  * effect id, for the same reason (same-millisecond entries).
@@ -255,9 +295,16 @@ class RoomViewModel(
     /** The gift effect the overlay is showing right now, if any. */
     val lastGiftEffect: StateFlow<GiftEffect?> = _lastGiftEffect.asStateFlow()
 
-    /** Clears the current gift effect (the overlay auto-clears too). */
-    fun clearGiftEffect() {
-        _lastGiftEffect.value = null
+    /**
+     * Clears the current gift effect (the overlay auto-clears too).
+     * Id-guarded: when [effectId] is given, clears ONLY if that
+     * effect is still the one showing — a stale overlay finishing
+     * late must never wipe a newer fast-combo gift mid-flight.
+     */
+    fun clearGiftEffect(effectId: Long? = null) {
+        if (shouldClearGiftEffect(_lastGiftEffect.value?.id, effectId)) {
+            _lastGiftEffect.value = null
+        }
     }
 
     private val _lastEntryEffect = MutableStateFlow<EntryEffect?>(null)
@@ -284,6 +331,74 @@ class RoomViewModel(
     /** Clears the current entry effect (the overlay auto-clears too). */
     fun clearEntryEffect() {
         _lastEntryEffect.value = null
+    }
+
+    // ---- Lucky gift display (local only, 2026-12-08, reference video) ----
+    //
+    // VybeD has NO server Lucky rebate engine (Flutter has none
+    // either) — the win is computed locally in [computeLuckyWin]
+    // when a category-"lucky" gift is sent (see [applyGiftSend]).
+    // The UI only renders these flows, never the win math itself.
+
+    private val _luckyWin = MutableStateFlow<LuckyWin?>(null)
+    /** The Lucky win waiting on the blue send strip, if any. */
+    val luckyWin: StateFlow<LuckyWin?> = _luckyWin.asStateFlow()
+
+    private val _luckyBanner = MutableStateFlow<LuckyBanner?>(null)
+    /** The big-win top banner, if one is showing. */
+    val luckyBanner: StateFlow<LuckyBanner?> = _luckyBanner.asStateFlow()
+
+    private val _luckyPrizePool = MutableStateFlow(0L)
+    /** Real-time prize pool (local): 10% of every Lucky spend joins it. */
+    val luckyPrizePool: StateFlow<Long> = _luckyPrizePool.asStateFlow()
+
+    private val _lastSentGift = MutableStateFlow<GiftItem?>(null)
+    /** The last gift sent in this room (drives the Combo button). */
+    val lastSentGift: StateFlow<GiftItem?> = _lastSentGift.asStateFlow()
+
+    /** Recipients of the last sent gift (for the Combo re-send). */
+    private var lastSentRecipientIds: List<String> = emptyList()
+
+    /**
+     * Claims the win on the blue send strip — REAL: the win coins
+     * land in the local wallet at once through the existing coin-apply
+     * path ([AppState.adjustCoins] + one ledger entry). A win can
+     * only ever be claimed once: the [canClaimLuckyWin] guard refuses
+     * a second claim (and a null win). Returns false when there is
+     * nothing claimable — no change.
+     */
+    fun claimLuckyWin(): Boolean {
+        val win = _luckyWin.value
+        if (!canClaimLuckyWin(win) || win == null) return false
+        if (win.winCoins > 0L) {
+            appState.adjustCoins(win.winCoins)
+            appState.addTransaction(
+                label = "Lucky gift win (${win.gift.name} x${win.count})",
+                coinsDelta = win.winCoins,
+                diamondsDelta = 0L,
+            )
+        }
+        _luckyWin.value = win.claimed()
+        return true
+    }
+
+    /** Hides the top Lucky banner (auto-dismissed by the UI after a few seconds). */
+    fun dismissLuckyBanner() {
+        _luckyBanner.value = null
+    }
+
+    /**
+     * Combo button: re-sends the last sent gift to the same recipients
+     * through the SAME fast send path ([sendGiftToRecipients] — coins
+     * cut instantly, no waiting for the send effect). A Lucky gift
+     * re-sent this way rolls a fresh Lucky win, like any other send.
+     * Returns false when nothing was ever sent, or the send fails
+     * (e.g. not enough coins) — no change.
+     */
+    fun comboSendLastGift(): Boolean {
+        val gift = _lastSentGift.value ?: return false
+        if (lastSentRecipientIds.isEmpty()) return false
+        return sendGiftToRecipients(gift, lastSentRecipientIds)
     }
 
     /** Display name for a seated user id (owner / me / placeholder guest). */
@@ -345,8 +460,8 @@ class RoomViewModel(
             giftCombo = 0,
             lastGiftName = null,
             bgmPlaying = false,
-            bgmMuted = false,
-            bgmVolume = 0.7f,
+            bgmMuted = appState.bgmMuted.value,
+            bgmVolume = appState.bgmVolume.value,
             bgmRepeat = BgmRepeat.OFF,
             bgmTrackIndex = 0,
             bgmBroadcast = false,
@@ -363,7 +478,6 @@ class RoomViewModel(
             lockedSeats = emptySet(),
             seatRequests = PLACEHOLDER_SEAT_REQUESTERS,
             seatInvites = emptyList(),
-            roomDeleted = false,
             luckyPrice = 0,
             luckyRange = "1-9",
             luckyJoinedIds = emptySet(),
@@ -454,10 +568,10 @@ class RoomViewModel(
     // ---- Gifts ----
 
     /**
-     * Sends one gift to several recipients IN PARALLEL — one coroutine
-     * per recipient, all launched at the same time. NEVER one-by-one
-     * with delays (Mr. Wrong's rule: sequential 3–4s per recipient is
-     * far too slow).
+     * Sends one gift to several recipients at once — every recipient
+     * is resolved inline, in order, on the calling thread. NEVER
+     * one-by-one with delays (Mr. Wrong's rule: sequential 3–4s per
+     * recipient is far too slow).
      *
      * Total cost = coinCost x recipient count, cut INSTANTLY via
      * [AppState.adjustCoins] BEFORE any animation or chat line. When
@@ -465,6 +579,19 @@ class RoomViewModel(
      * coins cut, no combo, no chat line, no effect. [fromBackpack]
      * skips the coin cut (a backpack send consumes owned copies
      * instead — the panel checks the count first).
+     *
+     * FAST COMBO (2026-12-08): the WHOLE send applies SYNCHRONOUSLY
+     * on the calling thread — coins, combo +1, chat line, ledger AND
+     * the effect are all set before this function returns. There used
+     * to be a `viewModelScope.launch { async { ... }.awaitAll() }`
+     * around the apply step: name resolution is a pure `when` (no
+     * I/O, nothing to await), so the launch only DEFERRED the combo
+     * and the effect behind coroutine dispatch — a rapid second tap
+     * could land before the first send's combo/effect existed, and
+     * two sends could apply out of order. Nothing in the send path
+     * waits for the effect overlay: the overlay is fire-and-forget
+     * (it restarts per effect id and clears itself), so the next
+     * send goes out immediately. No delay, no await, no launch here.
      *
      * On success: combo +1 per send action (not per recipient —
      * combo counts consecutive sends), charm counter +1 per gift,
@@ -480,41 +607,68 @@ class RoomViewModel(
         val totalCost = gift.coinCost * recipientIds.size.toLong()
         // Cut coins FIRST, synchronously — before any animation.
         if (!fromBackpack && !appState.adjustCoins(-totalCost)) return false
-        // Parallel fan-out: every recipient is resolved in its own
-        // coroutine at the same time (no delays, no sequential waits),
-        // then the single send is applied once for all of them.
-        viewModelScope.launch {
-            val recipientNames = coroutineScope {
-                recipientIds.map { id -> async { recipientDisplayName(id) } }
-                    .awaitAll()
-            }
-            applyGiftSend(gift, recipientNames, totalCost, fromBackpack)
-        }
+        // Names are a pure lookup — resolve them inline, no coroutine.
+        // The whole send (combo, chat, ledger, effect) applies NOW,
+        // on this thread, so a second rapid tap already sees combo +1.
+        applyGiftSend(gift, recipientIds, recipientIds.map { recipientDisplayName(it) }, totalCost, fromBackpack)
         return true
     }
 
     /** Applies one (already paid-for) multi-recipient gift send. */
     private fun applyGiftSend(
         gift: GiftItem,
+        recipientIds: List<String>,
         recipientNames: List<String>,
         totalCost: Long,
         fromBackpack: Boolean,
     ) {
         val count = recipientNames.size
-        _uiState.update { state ->
-            val combo = state.giftCombo + 1
-            val counter = if (state.counterEnabled) state.counterValue + count else state.counterValue
-            state.copy(
-                giftCombo = combo,
-                lastGiftName = gift.name,
-                counterValue = counter,
-                messages = state.messages + LocalChatMessage(
-                    senderName = "",
-                    text = "You sent ${gift.name} x$count to $count " +
-                        "${if (count == 1) "person" else "people"} (local only)",
-                    isSystem = true,
-                ),
-            )
+        _uiState.update { it.withGiftSendApplied(gift, recipientNames) }
+        // The Combo button re-sends this exact gift to these exact
+        // recipients — remember them (the panel closing resets the
+        // combo count, but the last gift stays for the button).
+        _lastSentGift.value = gift
+        lastSentRecipientIds = recipientIds
+        // Lucky gift display (local only): a category-"lucky" send
+        // rolls a win, grows the prize pool, shows the blue send
+        // strip (+ the top banner on a big win) and the chat line.
+        // Non-Lucky gifts skip all of this — no win, no strip.
+        if (isLuckyGift(gift)) {
+            val result = computeLuckyWin(gift, count)
+            if (result.winCoins > 0L) {
+                _luckyPrizePool.value += result.poolContribution
+                // An unclaimed earlier win is never lost: it rolls
+                // into the new strip, so one receive claims it all.
+                val pending = _luckyWin.value
+                    ?.takeIf { !it.claimed }
+                    ?.winCoins ?: 0L
+                _luckyWin.value = LuckyWin(
+                    id = GiftEffectIds.next(),
+                    senderName = myDisplayName,
+                    gift = gift,
+                    count = count,
+                    multiplier = result.multiplier,
+                    winCoins = pending + result.winCoins,
+                )
+                if (shouldShowLuckyBanner(result.multiplier)) {
+                    _luckyBanner.value = LuckyBanner(
+                        winnerName = myDisplayName,
+                        winnerLevel = appState.vipLevel.value,
+                        giftName = gift.name,
+                        winCoins = result.winCoins,
+                        multiplier = result.multiplier,
+                    )
+                }
+                addSystemMessage(
+                    luckyChatLine(
+                        giftName = gift.name,
+                        count = count,
+                        winCoins = result.winCoins,
+                        toAll = count == _uiState.value.seatedUserIds.size,
+                        recipientNames = recipientNames,
+                    ),
+                )
+            }
         }
         appState.addTransaction(
             label = if (fromBackpack) {
@@ -610,7 +764,9 @@ class RoomViewModel(
     }
 
     fun setBgmVolume(volume: Float) {
-        _uiState.update { it.copy(bgmVolume = volume.coerceIn(0f, 1f)) }
+        val safe = volume.coerceIn(0f, 1f)
+        _uiState.update { it.copy(bgmVolume = safe) }
+        appState.setBgmVolume(safe)
     }
 
     fun cycleBgmRepeat() {
@@ -626,7 +782,9 @@ class RoomViewModel(
     }
 
     fun toggleBgmMute() {
-        _uiState.update { it.copy(bgmMuted = !it.bgmMuted) }
+        val next = !_uiState.value.bgmMuted
+        _uiState.update { it.copy(bgmMuted = next) }
+        appState.setBgmMuted(next)
     }
 
     fun toggleBgmBroadcast() {
@@ -713,11 +871,21 @@ class RoomViewModel(
     }
 
     fun setTheme(themeId: String) {
-        _uiState.update { it.copy(themeId = themeId) }
+        // Only a known local theme id sticks; anything else (blank,
+        // or a server-side "dark") falls back to the OFFICIAL
+        // black-dragon default — the default can never be overwritten
+        // by an unknown id. Called only from the theme picker.
+        _uiState.update { it.copy(themeId = normalizeThemeId(themeId)) }
     }
 
-    fun setVipOnlyLevel(level: Int) {
-        _uiState.update { it.copy(vipOnlyLevel = level.coerceIn(0, 18)) }
+    fun setVipOnlyLevel(level: Int): Boolean {
+        val coerced = level.coerceIn(0, 18)
+        // Dart rule (same as the create-room sheet): only VIP10+ can
+        // mark a room VIP-only. Turning it off (0) is always allowed.
+        // Returns false when the caller may not set it — no change.
+        if (coerced > 0 && !canMakeVipOnly(appState.vipLevel.value)) return false
+        _uiState.update { it.copy(vipOnlyLevel = coerced) }
+        return true
     }
 
     fun setAnnouncement(text: String) {
@@ -745,12 +913,18 @@ class RoomViewModel(
         get() = isRoomOwnerId(myUserId, room.ownerUserId) ||
             room.ownerUserId.startsWith("user_")
 
-    /** Kick a user off their seat locally (removes them from the grid). */
-    fun kickUser(userId: String) {
+    /**
+     * Kick a user off their seat locally (removes them from the grid).
+     * Owner-or-admin ONLY ([canManageRoom]) — a guest may never kick
+     * anyone. Returns false when the caller may not kick — no change.
+     */
+    fun kickUser(userId: String): Boolean {
+        if (!canManageRoom(isRoomOwner, myUserId in _uiState.value.adminUserIds)) return false
         _uiState.update {
             it.copy(seatedUserIds = it.seatedUserIds - userId)
         }
         addSystemMessage("A guest was removed from their seat (local only).")
+        return true
     }
 
     /**
@@ -789,9 +963,9 @@ class RoomViewModel(
      * "User khud apne room delete hi kar sakta" + "Room owner panel
      * se hi delete ho sakta hai" — only the room owner deletes their
      * OWN room, and only from the owner panel; a non-owner never even
-     * sees the option). Local-only: marks the room deleted so the
-     * screen leaves it; the server-side delete syncs when the backend
-     * connects. Returns false when the caller is not the owner.
+     * sees the option). Local-only: the panel leaves via its
+     * `onRoomDeleted` callback; the server-side delete syncs when the
+     * backend connects. Returns false when the caller is not the owner.
      *
      * NOTE — supersedes the 2026-11-20 note ("only the platform owner
      * deletes rooms, app must NOT offer it"): Mr. Wrong's 2026-12-08
@@ -800,13 +974,17 @@ class RoomViewModel(
      */
     fun deleteRoom(): Boolean {
         if (!isRoomOwner) return false
-        _uiState.update { it.copy(roomDeleted = true) }
         addSystemMessage("Room deleted (local only).")
         return true
     }
 
-    /** Mute / unmute a seated user locally. */
-    fun toggleMuteUser(userId: String) {
+    /**
+     * Mute / unmute a seated user locally. Owner-or-admin ONLY
+     * ([canManageRoom]). Returns false when the caller may not mute —
+     * no change.
+     */
+    fun toggleMuteUser(userId: String): Boolean {
+        if (!canManageRoom(isRoomOwner, myUserId in _uiState.value.adminUserIds)) return false
         _uiState.update {
             if (userId in it.mutedUserIds) {
                 it.copy(mutedUserIds = it.mutedUserIds - userId)
@@ -814,10 +992,16 @@ class RoomViewModel(
                 it.copy(mutedUserIds = it.mutedUserIds + userId)
             }
         }
+        return true
     }
 
-    /** Make / remove a local room admin. */
-    fun toggleAdmin(userId: String) {
+    /**
+     * Make / remove a local room admin. Owner-or-admin ONLY
+     * ([canManageRoom]). Returns false when the caller may not change
+     * admins — no change.
+     */
+    fun toggleAdmin(userId: String): Boolean {
+        if (!canManageRoom(isRoomOwner, myUserId in _uiState.value.adminUserIds)) return false
         _uiState.update {
             if (userId in it.adminUserIds) {
                 it.copy(adminUserIds = it.adminUserIds - userId)
@@ -825,6 +1009,7 @@ class RoomViewModel(
                 it.copy(adminUserIds = it.adminUserIds + userId)
             }
         }
+        return true
     }
 
     /** Lock / unlock a seat index locally. */
@@ -1303,6 +1488,9 @@ fun canClearChat(isOwner: Boolean, isAdmin: Boolean): Boolean = isOwner || isAdm
 
 /** Room settings + seat management are owner-or-admin (same gate as chat-clear). */
 fun canManageRoom(isOwner: Boolean, isAdmin: Boolean): Boolean = isOwner || isAdmin
+
+/** VIP-only rooms need VIP10+ (Dart rule — same gate as the create-room sheet). */
+fun canMakeVipOnly(vipLevel: Int): Boolean = vipLevel >= 10
 
 /** Pure ban add (set semantics — banning twice is a no-op). */
 fun banUserIds(banned: Set<String>, userId: String): Set<String> = banned + userId

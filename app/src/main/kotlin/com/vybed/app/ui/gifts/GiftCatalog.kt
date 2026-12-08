@@ -225,6 +225,92 @@ fun giftsForCategory(
     GiftCategory.CUSTOM -> customGifts
 }
 
+/** Note shown when the gifts had to come from the saved local catalogue. */
+const val LOCAL_FALLBACK_NOTE = "Couldn't load gifts — showing saved gifts."
+
+/**
+ * What a category tab resolved to, and whether the saved local
+ * catalogue had to stand in for a failed / empty remote source.
+ */
+data class ResolvedCategoryGifts(
+    val gifts: List<GiftItem>,
+    val usedLocalFallback: Boolean,
+)
+
+/**
+ * Resolves a category's gifts with a LOCAL fallback, so a tab can
+ * never go empty because a server fetch failed (the Flutter failure:
+ * empty disk cache + failed live fetch -> "No gifts available").
+ *
+ * - [remoteGifts] == null (today: no server yet, local only) -> the
+ *   local catalogue, exactly as [giftsForCategory] gives it.
+ * - [remoteGifts] non-empty for this category -> the remote gifts.
+ * - [remoteGifts] empty / with nothing for this category -> the
+ *   local catalogue instead, with [ResolvedCategoryGifts.usedLocalFallback]
+ *   set, so the panel can say WHY it is showing saved gifts.
+ * A category with no local entries at all (Gift Box, Country) still
+ * resolves empty — there is nothing local to fall back to — and the
+ * panel explains that with [emptyGiftsMessage] instead of a bare
+ * "no gifts" line.
+ */
+fun resolveCategoryGifts(
+    category: GiftCategory,
+    backpackGifts: List<GiftItem> = emptyList(),
+    customGifts: List<GiftItem> = emptyList(),
+    remoteGifts: List<GiftItem>? = null,
+): ResolvedCategoryGifts {
+    val local = giftsForCategory(category, backpackGifts, customGifts)
+    if (remoteGifts == null) return ResolvedCategoryGifts(local, false)
+    val remote = remoteGifts.filter { remoteGiftMatchesCategory(it, category, backpackGifts, customGifts) }
+    if (remote.isNotEmpty()) return ResolvedCategoryGifts(remote, false)
+    return ResolvedCategoryGifts(local, local.isNotEmpty())
+}
+
+/** Same category rule as [giftsForCategory], applied to a remote list. */
+private fun remoteGiftMatchesCategory(
+    gift: GiftItem,
+    category: GiftCategory,
+    backpackGifts: List<GiftItem>,
+    customGifts: List<GiftItem>,
+): Boolean = when (category) {
+    GiftCategory.POPULAR -> true
+    GiftCategory.NORMAL -> gift.category == "normal"
+    GiftCategory.LUCKY -> gift.category == "lucky"
+    GiftCategory.CP -> gift.category == "cp"
+    GiftCategory.LUXURY -> gift.category == "luxury" || gift.coinCost >= 1_000_000L
+    GiftCategory.GIFT_BOX -> gift.category == "gift_box"
+    GiftCategory.COUNTRY -> gift.category == "country"
+    GiftCategory.BACKPACK -> gift.id in backpackGifts.map { it.id }.toSet()
+    GiftCategory.EXCLUSIVE -> gift.category == "exclusive"
+    GiftCategory.CUSTOM -> gift.id in customGifts.map { it.id }.toSet()
+}
+
+/**
+ * Empty-grid message for a category tab. Always carries the REASON
+ * — never a bare "No gifts available":
+ * - a search that matches nothing says what was searched for;
+ * - a used local fallback says the load failed and saved gifts are shown;
+ * - Gift Box / Country have no entries in the local catalogue at all;
+ * - Backpack / Custom explain where gifts come from.
+ */
+fun emptyGiftsMessage(
+    category: GiftCategory,
+    search: String,
+    usedLocalFallback: Boolean,
+): String {
+    if (search.isNotBlank()) return "No gifts match \"$search\"."
+    if (usedLocalFallback) return LOCAL_FALLBACK_NOTE
+    return when (category) {
+        GiftCategory.GIFT_BOX, GiftCategory.COUNTRY ->
+            "No ${category.label} gifts in the catalogue yet."
+        GiftCategory.BACKPACK ->
+            "Your backpack is empty — gifts you own will show here."
+        GiftCategory.CUSTOM ->
+            "No custom gifts yet — create one above."
+        else -> "No gifts in this category yet."
+    }
+}
+
 /** Case-insensitive name search over a gift list (the panel search field). */
 fun searchGifts(gifts: List<GiftItem>, query: String): List<GiftItem> {
     val trimmed = query.trim()
