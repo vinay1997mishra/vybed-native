@@ -22,6 +22,7 @@ import com.vybed.app.data.api.FamilySetRoleResponse
 import com.vybed.app.data.api.FamilyStateFamily
 import com.vybed.app.data.api.FamilyStateResponse
 import com.vybed.app.data.api.FamilyTaskProgressResponse
+import com.vybed.app.data.api.FamilyTaskStatusRow
 import com.vybed.app.data.api.FamilyTasksResponse
 import com.vybed.app.data.api.FamilyTrendPostRow
 import com.vybed.app.data.api.FamilyTrendsResponse
@@ -248,7 +249,7 @@ class FamilyWiringTest {
     // ---- check-in ----
 
     @Test
-    fun `checkIn fresh applies server coins and marks today, never server EXP`() = runTest {
+    fun `checkIn fresh applies server coins and server EXP`() = runTest {
         val fake = FakeBackendApi()
         fake.handlers["familyCheckIn"] = {
             FamilyCheckInResponse(ok = true, alreadyCheckedIn = false, expAwarded = 405_000L, coinsAwarded = 8_100L)
@@ -260,14 +261,17 @@ class FamilyWiringTest {
         val merged = result.family!!
         assertEquals(1000L + 8_100L, merged.walletBalance)
         assertEquals(todayString(), merged.lastCheckInDate)
-        assertEquals(1, merged.tasks.first { it.id == "checkin" }.progress)
-        // Server EXP (+405,000) is deliberately NOT added locally —
-        // the local EXP table is Batch 3's; a refresh syncs it.
-        assertEquals(100L, merged.exp)
+        // Batch 3: the server EXP (+405,000) IS added locally now —
+        // the total-EXP table makes the level-up loop correct.
+        assertEquals(100L + 405_000L, merged.exp)
+        assertEquals(5, merged.level)
+        val signIn = merged.tasks.first { it.id == "signIn" }
+        assertEquals(1, signIn.progress)
+        assertTrue(signIn.claimed) // awarded already — never payable twice
     }
 
     @Test
-    fun `checkIn already checked in marks today without coins`() = runTest {
+    fun `checkIn already checked in marks today without coins or EXP`() = runTest {
         val fake = FakeBackendApi()
         fake.handlers["familyCheckIn"] = {
             FamilyCheckInResponse(ok = true, alreadyCheckedIn = true, expAwarded = 405_000L, coinsAwarded = 0L)
@@ -277,6 +281,9 @@ class FamilyWiringTest {
         val merged = result.family!!
         assertEquals(1000L, merged.walletBalance)
         assertEquals(todayString(), merged.lastCheckInDate)
+        // The original exp_awarded is NOT added a second time.
+        assertEquals(100L, merged.exp)
+        assertTrue(merged.tasks.first { it.id == "signIn" }.claimed)
     }
 
     // ---- wheel ----
@@ -304,6 +311,9 @@ class FamilyWiringTest {
         assertEquals("+5000 coins", merged.lastWheelPrize)
         assertEquals(0, merged.serverSpinsLeft)
         assertEquals(todayString(), merged.wheelSpinsDate)
+        // A wheel spin completes no daily task (the 6 server rows
+        // have no wheel row).
+        assertEquals(localFamily().tasks, merged.tasks)
     }
 
     @Test
@@ -480,12 +490,27 @@ class FamilyWiringTest {
     }
 
     @Test
-    fun `applyFamilyTasks marks the check-in and nothing else`() {
+    fun `applyFamilyTasks maps sign-in stay and mic from the server`() {
         val local = localFamily()
-        val signedIn = applyFamilyTasks(local, FamilyTasksResponse(ok = true, signedIn = true))!!
+        val signedIn = applyFamilyTasks(
+            local,
+            FamilyTasksResponse(
+                ok = true,
+                signedIn = true,
+                stay = FamilyTaskStatusRow(minutes = 5, awarded = false),
+                mic = FamilyTaskStatusRow(minutes = 10, awarded = true),
+            ),
+        )!!
         assertEquals(todayString(), signedIn.lastCheckInDate)
-        assertEquals(1, signedIn.tasks.first { it.id == "checkin" }.progress)
-        // Not signed in: the same object back, unchanged.
+        val signIn = signedIn.tasks.first { it.id == "signIn" }
+        assertEquals(1, signIn.progress)
+        assertTrue(signIn.claimed) // server already awarded it
+        assertEquals(5, signedIn.tasks.first { it.id == "stay20" }.progress)
+        assertFalse(signedIn.tasks.first { it.id == "stay20" }.claimed)
+        val mic = signedIn.tasks.first { it.id == "mic10" }
+        assertEquals(10, mic.progress)
+        assertTrue(mic.claimed) // awarded at the 10-min threshold
+        // Nothing to report: the same object back, unchanged.
         val notSignedIn = applyFamilyTasks(local, FamilyTasksResponse(ok = true, signedIn = false))
         assertTrue(notSignedIn === local)
         assertNull(applyFamilyTasks(local, FamilyTasksResponse(ok = false)))
