@@ -82,6 +82,8 @@ fun GiftPanel(
 
     val uiState by viewModel.uiState.collectAsState()
     val coins by viewModel.coins.collectAsState()
+    // Real-time Lucky prize pool (local only, grows 10% per Lucky send).
+    val luckyPrizePool by viewModel.luckyPrizePool.collectAsState()
     val ownedBackpack by backpackStore.owned.collectAsState()
     val customGifts by customStore.gifts.collectAsState()
     val favoriteIds by favorites.ids.collectAsState()
@@ -207,6 +209,35 @@ fun GiftPanel(
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
+
+        // ---- Lucky prize pool + rebate strip (LUCKY tab only) ----
+        // Video §3/§6: "Real-time prize pool" in gold, growing with
+        // every Lucky send, and "You can get up to 1000 times the
+        // coin rebate". Local only — no server pool exists.
+        if (category == GiftCategory.LUCKY) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(VybeDColors.Gold.copy(alpha = 0.15f))
+                    .border(1.dp, VybeDColors.Gold.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = "Real-time prize pool $luckyPrizePool",
+                    color = VybeDColors.GoldBright,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    text = LUCKY_REBATE_TEXT,
+                    color = VybeDColors.Gold,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         // ---- Favorites row (top of Popular only) ----
         if (category == GiftCategory.POPULAR && favoriteGifts.isNotEmpty()) {

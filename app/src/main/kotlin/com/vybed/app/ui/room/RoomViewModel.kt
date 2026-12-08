@@ -333,6 +333,74 @@ class RoomViewModel(
         _lastEntryEffect.value = null
     }
 
+    // ---- Lucky gift display (local only, 2026-12-08, reference video) ----
+    //
+    // VybeD has NO server Lucky rebate engine (Flutter has none
+    // either) — the win is computed locally in [computeLuckyWin]
+    // when a category-"lucky" gift is sent (see [applyGiftSend]).
+    // The UI only renders these flows, never the win math itself.
+
+    private val _luckyWin = MutableStateFlow<LuckyWin?>(null)
+    /** The Lucky win waiting on the blue send strip, if any. */
+    val luckyWin: StateFlow<LuckyWin?> = _luckyWin.asStateFlow()
+
+    private val _luckyBanner = MutableStateFlow<LuckyBanner?>(null)
+    /** The big-win top banner, if one is showing. */
+    val luckyBanner: StateFlow<LuckyBanner?> = _luckyBanner.asStateFlow()
+
+    private val _luckyPrizePool = MutableStateFlow(0L)
+    /** Real-time prize pool (local): 10% of every Lucky spend joins it. */
+    val luckyPrizePool: StateFlow<Long> = _luckyPrizePool.asStateFlow()
+
+    private val _lastSentGift = MutableStateFlow<GiftItem?>(null)
+    /** The last gift sent in this room (drives the Combo button). */
+    val lastSentGift: StateFlow<GiftItem?> = _lastSentGift.asStateFlow()
+
+    /** Recipients of the last sent gift (for the Combo re-send). */
+    private var lastSentRecipientIds: List<String> = emptyList()
+
+    /**
+     * Claims the win on the blue send strip — REAL: the win coins
+     * land in the local wallet at once through the existing coin-apply
+     * path ([AppState.adjustCoins] + one ledger entry). A win can
+     * only ever be claimed once: the [canClaimLuckyWin] guard refuses
+     * a second claim (and a null win). Returns false when there is
+     * nothing claimable — no change.
+     */
+    fun claimLuckyWin(): Boolean {
+        val win = _luckyWin.value
+        if (!canClaimLuckyWin(win) || win == null) return false
+        if (win.winCoins > 0L) {
+            appState.adjustCoins(win.winCoins)
+            appState.addTransaction(
+                label = "Lucky gift win (${win.gift.name} x${win.count})",
+                coinsDelta = win.winCoins,
+                diamondsDelta = 0L,
+            )
+        }
+        _luckyWin.value = win.claimed()
+        return true
+    }
+
+    /** Hides the top Lucky banner (auto-dismissed by the UI after a few seconds). */
+    fun dismissLuckyBanner() {
+        _luckyBanner.value = null
+    }
+
+    /**
+     * Combo button: re-sends the last sent gift to the same recipients
+     * through the SAME fast send path ([sendGiftToRecipients] — coins
+     * cut instantly, no waiting for the send effect). A Lucky gift
+     * re-sent this way rolls a fresh Lucky win, like any other send.
+     * Returns false when nothing was ever sent, or the send fails
+     * (e.g. not enough coins) — no change.
+     */
+    fun comboSendLastGift(): Boolean {
+        val gift = _lastSentGift.value ?: return false
+        if (lastSentRecipientIds.isEmpty()) return false
+        return sendGiftToRecipients(gift, lastSentRecipientIds)
+    }
+
     /** Display name for a seated user id (owner / me / placeholder guest). */
     fun recipientDisplayName(userId: String): String = when (userId) {
         room.ownerUserId -> room.ownerName
@@ -542,19 +610,66 @@ class RoomViewModel(
         // Names are a pure lookup — resolve them inline, no coroutine.
         // The whole send (combo, chat, ledger, effect) applies NOW,
         // on this thread, so a second rapid tap already sees combo +1.
-        applyGiftSend(gift, recipientIds.map { recipientDisplayName(it) }, totalCost, fromBackpack)
+        applyGiftSend(gift, recipientIds, recipientIds.map { recipientDisplayName(it) }, totalCost, fromBackpack)
         return true
     }
 
     /** Applies one (already paid-for) multi-recipient gift send. */
     private fun applyGiftSend(
         gift: GiftItem,
+        recipientIds: List<String>,
         recipientNames: List<String>,
         totalCost: Long,
         fromBackpack: Boolean,
     ) {
         val count = recipientNames.size
         _uiState.update { it.withGiftSendApplied(gift, recipientNames) }
+        // The Combo button re-sends this exact gift to these exact
+        // recipients — remember them (the panel closing resets the
+        // combo count, but the last gift stays for the button).
+        _lastSentGift.value = gift
+        lastSentRecipientIds = recipientIds
+        // Lucky gift display (local only): a category-"lucky" send
+        // rolls a win, grows the prize pool, shows the blue send
+        // strip (+ the top banner on a big win) and the chat line.
+        // Non-Lucky gifts skip all of this — no win, no strip.
+        if (isLuckyGift(gift)) {
+            val result = computeLuckyWin(gift, count)
+            if (result.winCoins > 0L) {
+                _luckyPrizePool.value += result.poolContribution
+                // An unclaimed earlier win is never lost: it rolls
+                // into the new strip, so one receive claims it all.
+                val pending = _luckyWin.value
+                    ?.takeIf { !it.claimed }
+                    ?.winCoins ?: 0L
+                _luckyWin.value = LuckyWin(
+                    id = GiftEffectIds.next(),
+                    senderName = myDisplayName,
+                    gift = gift,
+                    count = count,
+                    multiplier = result.multiplier,
+                    winCoins = pending + result.winCoins,
+                )
+                if (shouldShowLuckyBanner(result.multiplier)) {
+                    _luckyBanner.value = LuckyBanner(
+                        winnerName = myDisplayName,
+                        winnerLevel = appState.vipLevel.value,
+                        giftName = gift.name,
+                        winCoins = result.winCoins,
+                        multiplier = result.multiplier,
+                    )
+                }
+                addSystemMessage(
+                    luckyChatLine(
+                        giftName = gift.name,
+                        count = count,
+                        winCoins = result.winCoins,
+                        toAll = count == _uiState.value.seatedUserIds.size,
+                        recipientNames = recipientNames,
+                    ),
+                )
+            }
+        }
         appState.addTransaction(
             label = if (fromBackpack) {
                 "Sent ${gift.name} x$count (backpack)"

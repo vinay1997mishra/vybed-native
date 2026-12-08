@@ -46,6 +46,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,7 @@ import com.vybed.app.ui.store.CosmeticsStore
 import com.vybed.app.ui.store.StoreCatalog
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.theme.VybeDColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Which bottom sheet (if any) is open over the room. */
@@ -130,6 +132,11 @@ fun RoomScreen(
     // uiState too (see GiftEffectOverlay) — one subscription less here.
     val giftEffect by viewModel.lastGiftEffect.collectAsState()
     val entryEffect by viewModel.lastEntryEffect.collectAsState()
+    // Lucky gift display (local only): top banner, blue send strip,
+    // prize pool (in the GiftPanel) and the Combo button.
+    val luckyWin by viewModel.luckyWin.collectAsState()
+    val luckyBanner by viewModel.luckyBanner.collectAsState()
+    val lastSentGift by viewModel.lastSentGift.collectAsState()
     val myVipLevel by appState.vipLevel.collectAsState()
     // Equipped cosmetics (vehicle for the entry effect).
     val context = LocalContext.current
@@ -285,6 +292,15 @@ fun RoomScreen(
     BackHandler(enabled = showRanking) { showRanking = false }
     BackHandler(enabled = showGames) { showGames = false }
 
+    // The top Lucky banner hides itself after 6s; a new big win
+    // restarts the timer (the key is the banner itself).
+    LaunchedEffect(luckyBanner) {
+        if (luckyBanner != null) {
+            delay(6_000)
+            viewModel.dismissLuckyBanner()
+        }
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -385,6 +401,13 @@ fun RoomScreen(
                             modifier = Modifier.size(26.dp),
                         )
                     }
+                }
+
+                // ---- Lucky top banner (big win, video §1) ----
+                // One banner at a time: the ViewModel keeps a single
+                // slot, the latest big win replaces the one showing.
+                if (luckyBanner != null) {
+                    LuckyTopBanner(banner = luckyBanner!!)
                 }
 
                 // ---- (b) Seats grid ----
@@ -639,6 +662,47 @@ fun RoomScreen(
                 combo = uiState.giftCombo,
                 onClear = { viewModel.clearGiftEffect(giftEffect?.id) },
             )
+
+            // ---- Lucky send strip (blue, mid-screen, video §2) ----
+            // Shows on every Lucky gift send until its win is claimed
+            // (or rolled into the next send's strip — an unclaimed win
+            // is never lost). "receive" claims the win into the local
+            // wallet, exactly once.
+            val pendingWin = luckyWin
+            if (pendingWin != null && !pendingWin.claimed) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LuckySendStrip(
+                        win = pendingWin,
+                        onReceive = {
+                            if (viewModel.claimLuckyWin()) {
+                                notice("You received ${pendingWin.winCoins} coins (Lucky win).")
+                            }
+                        },
+                    )
+                }
+            }
+
+            // ---- Combo button (big pink/red circle, bottom right, video §5) ----
+            // Appears after the first gift is sent in this room; tap =
+            // re-send that gift to the same recipients, fast path.
+            if (lastSentGift != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 12.dp, bottom = 132.dp),
+                ) {
+                    LuckyComboButton(onClick = {
+                        if (!viewModel.comboSendLastGift()) {
+                            notice("Not enough coins for the combo send.")
+                        }
+                    })
+                }
+            }
 
             // ---- Vehicle entry overlay (native animation, taps pass through) ----
             EntryEffectOverlay(
