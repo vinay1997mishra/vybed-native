@@ -88,7 +88,11 @@ fun vipIdentityItems(level: Int, animalName: String): List<VipIdentityItem> {
     return listOf(
         VipIdentityItem(
             label = if (coinsBonus > 0) "Coins Bonus +$coinsBonus%" else "Coins Bonus",
-            minLevel = 5,
+            // minLevel 1, not 5: Flutter's `_IdentityGrid` shows the
+            // Coins Bonus row at EVERY level (locked with a "From VIP5"
+            // note below VIP5) — the native grid has no locked styling,
+            // so the row must be present from level 1 to match.
+            minLevel = 1,
             note = if (coinsBonus > 0) "On every purchase" else "From VIP5",
         ),
         VipIdentityItem("Label", 1),

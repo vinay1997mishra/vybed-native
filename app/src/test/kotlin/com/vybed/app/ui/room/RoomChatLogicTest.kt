@@ -18,7 +18,10 @@ class RoomChatLogicTest {
 
     @Test
     fun parseMention_afterSpace() {
-        assertEquals(MentionQuery(5, "bo"), parseMentionQuery("hi @bo", 8))
+        // Flutter `MentionQuery.start` is the "@" index (3 here);
+        // cursor is the text end (6 — "hi @bo" is 6 chars, 8 is out
+        // of range and returns null).
+        assertEquals(MentionQuery(3, "bo"), parseMentionQuery("hi @bo", 6))
     }
 
     @Test

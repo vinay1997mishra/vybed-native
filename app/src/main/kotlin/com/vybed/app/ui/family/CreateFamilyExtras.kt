@@ -108,8 +108,12 @@ fun previewFamilyName(name: String): String =
     name.trim().ifEmpty { "Family name" }
 
 /** Flutter `_previewTag`: the typed tag upper-cased, or "Family tag". */
-fun previewFamilyTag(tag: String): String =
-    tag.trim().ifEmpty { "Family tag" }.uppercase()
+fun previewFamilyTag(tag: String): String {
+    val typed = tag.trim()
+    // Only the TYPED tag is upper-cased — the "Family tag"
+    // placeholder keeps its case (upper-casing it gave "FAMILY TAG").
+    return if (typed.isEmpty()) "Family tag" else typed.uppercase()
+}
 
 /** Logo content type, or null when the extension is not JPG/PNG/WebP. */
 fun familyLogoContentType(fileName: String): String? {

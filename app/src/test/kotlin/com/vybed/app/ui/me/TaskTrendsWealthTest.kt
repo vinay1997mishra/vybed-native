@@ -24,7 +24,9 @@ class TaskTrendsWealthTest {
         assertFalse(isTaskClaimable(task(claimed = true), null))
         assertFalse(isTaskClaimable(task(), "t1"))
         assertFalse(isTaskClaimable(task(id = ""), null))
-        assertTrue(isTaskClaimable(task(), "other"))
+        // Flutter `TaskScreen`: `if (claiming != null) return` — while
+        // ANY task is being claimed, no claim button is enabled.
+        assertFalse(isTaskClaimable(task(), "other"))
     }
 
     // ---- TrendsScreen (:16) ----

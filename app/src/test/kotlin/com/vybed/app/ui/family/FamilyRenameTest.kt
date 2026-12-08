@@ -36,7 +36,10 @@ class FamilyRenameTest {
     fun renameHasChanges_onlyChangedFields() {
         assertFalse(renameHasChanges("Fam", "TAG", "Fam", "TAG"))
         assertTrue(renameHasChanges("Fam2", "TAG", "Fam", "TAG"))
-        assertTrue(renameHasChanges("Fam", "tag", "Fam", "TAG"))
+        // Flutter `_rename` upper-cases the new tag before comparing
+        // (`newTag == currentTag ? null : newTag`) — typing "tag"
+        // when the current tag is "TAG" is NO change.
+        assertFalse(renameHasChanges("Fam", "tag", "Fam", "TAG"))
     }
 
     @Test
