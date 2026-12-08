@@ -1,0 +1,68 @@
+{
+  "project_info": {
+    "project_number": "856668709223",
+    "project_id": "darkvibex",
+    "storage_bucket": "darkvibex.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:856668709223:android:f79d030f7efaae3d2a0fc2",
+        "android_client_info": {
+          "package_name": "com.darkvibex.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "856668709223-rvauq6rt2he7jhgp5ns0iqohe6ovd5ph.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAbhJC3zxNp8Gqco4BAltvxbhSq0-3OdIg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "856668709223-rvauq6rt2he7jhgp5ns0iqohe6ovd5ph.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:856668709223:android:2c2be288a71f246e2a0fc2",
+        "android_client_info": {
+          "package_name": "com.vybed.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "856668709223-rvauq6rt2he7jhgp5ns0iqohe6ovd5ph.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAbhJC3zxNp8Gqco4BAltvxbhSq0-3OdIg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "856668709223-rvauq6rt2he7jhgp5ns0iqohe6ovd5ph.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

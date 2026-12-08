@@ -1,15 +1,14 @@
 package com.vybed.app.data.voice
 
 /**
- * Voice session — pure Agora state + rules (READY-ONLY, Phase 8
- * follow-up / "sab kuch ready"). No Android dependency, no engine,
- * no network — fully unit-tested. Flutter parity:
- * `lib/infra/agora_rtc.dart` (`AgoraRtcAdapter` / `RtcConnectionState`).
+ * Voice session — pure LiveKit state + rules. No Android dependency,
+ * no engine, no network — fully unit-tested.
  *
- * The engine wrapper ([AgoraVoiceEngine]) drives this state machine
- * from the real Agora callbacks; the UI never sees raw Agora types.
- * Nothing here opens a channel — the connect step (backend token from
- * `GET /agora/token`) is what turns "ready" into "live".
+ * The engine wrapper ([LiveKitVoiceClient]) drives this state machine
+ * from the real LiveKit room events; the UI never sees raw LiveKit
+ * types. Nothing here opens a room — the connect step (backend token
+ * from `POST /api/livekit/token`, Phase 4 session plumbing) is what
+ * turns "ready" into "live". Agora 2026-12-08 ko poora hataya gaya.
  */
 
 /** Voice connection states — Flutter `RtcConnectionState` parity. */
@@ -41,24 +40,15 @@ fun nextVoiceState(current: VoiceConnectionState, event: VoiceEvent): VoiceConne
     }
 
 /**
- * Agora voice credentials, minted by the server (`GET /agora/token` —
- * app id, channel name, token, expiry). The client never invents them.
+ * True when a LiveKit token is present enough to attempt a join
+ * (backend `POST /api/livekit/token` se milta hai; khaali token →
+ * join ki koshish hi nahi hoti). Room name ki jaanch coordinator
+ * karta hai ([liveKitRoomNameForRoom] / [liveKitRoomNameForCall]).
  */
-data class AgoraVoiceCredentials(
-    val appId: String,
-    val channelName: String,
-    val token: String,
-    val expiresAtEpochSeconds: Long? = null,
-)
+fun canJoinVoice(liveKitToken: String?): Boolean =
+    !liveKitToken.isNullOrBlank()
 
-/** True when the credentials are complete enough to join (Flutter parity: empty app id / channel / token → failed). */
-fun canJoinVoice(credentials: AgoraVoiceCredentials?): Boolean =
-    credentials != null &&
-        credentials.appId.isNotBlank() &&
-        credentials.channelName.isNotBlank() &&
-        credentials.token.isNotBlank()
-
-/** Volume above this counts as "speaking" (Agora volume is 0..255). */
+/** Volume above this counts as "speaking" (LiveKit volume is 0..255). */
 const val SPEAKING_VOLUME_THRESHOLD: Int = 5
 
 /** Uids currently speaking, from (uid, volume) pairs. */

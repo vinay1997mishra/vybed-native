@@ -3,26 +3,21 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("com.google.gms.google-services")
 }
 
-// NOTE: google-services plugin NOT applied in Phase 0 — VybeD ka
-// google-services.json abhi mila nahi (workspace me mila file Tinni Star ka
-// hai: package com.tinnistar.app — use copy NAHI kiya). FCM ke liye
-// firebase-messaging dependency kaafi hai compile ke liye; google-services
-// plugin + json Phase 1 me, jab VybeD ki config milegi.
-// NOTE (Phase 1, Part A — google-services.json hunt, 2026-12-07): poora
-// workspace dobara search kiya — VybeD (com.vybed.app) ka json KAHIN nahi
-// mila: ~/workspace/vybed-work/apps/mobile/android/app/ me nahi, aur
-// ~/workspace/**/google-services.json me sirf ek file hai —
-// ~/workspace/user/files/google-services.json — jo Tinni Star ki hai
-// (project tinni-star-dfd8f, package com.tinnistar.app). BLOCKER: naya
-// Firebase project NAHI banana (approval chahiye); plugin tabhi lagega
-// jab VybeD ki config milegi.
-// DEBUG-SUFFIX CLASH (recorded, suffix change NAHI kiya): debug build me
-// applicationIdSuffix ".debug" hai — google-services plugin json me
-// "com.vybed.app.debug" wala client dhoondhega; json me sirf
-// "com.vybed.app" hua to build FAIL hoga ("No matching client found").
-// Tab Firebase console me debug package bhi register karna hoga.
+// google-services (2026-12-08): VybeD ki sahi config mil gayi —
+// app/google-services.json, project darkvibex, isme com.vybed.app
+// client hai (purani file me sirf com.darkvibex.app tha). Isi liye
+// plugin ab lagaya gaya.
+// DEBUG SUFFIX HATAYA (2026-12-08): debug build ka applicationIdSuffix
+// ".debug" hata diya — google-services plugin json me
+// "com.vybed.app.debug" wala client dhoondhta aur build FAIL hota
+// ("No matching client found"). Suffix hatane se debug bhi wahi
+// package (com.vybed.app) use karta hai jo Google Cloud me "VybeD
+// Android" OAuth client par registered hai — debug me Google login
+// bhi usi client se chalega. Debug aur release ek saath install
+// nahi honge (ek hi package), ye jaan-bujh kar hai.
 
 android {
     // Phase 0 DECISION (explicit, chup-chaap nahi): compile/target SDK 35.
@@ -64,9 +59,9 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
         }
-        debug {
-            applicationIdSuffix = ".debug"
-        }
+        // Debug ka koi applicationIdSuffix NAHI hai (2026-12-08):
+        // google-services plugin + Google login dono ko package
+        // com.vybed.app chahiye — ".debug" se build fail hota tha.
     }
 
     compileOptions {
@@ -153,8 +148,12 @@ dependencies {
     // --- Play Billing (4 coin packs; verify POST /api/play/verify — pehle consume kabhi nahi) ---
     implementation("com.android.billingclient:billing-ktx:7.1.1")
 
-    // --- Voice (Agora RTC native SDK — token POST /agora/token se milta hai) ---
-    implementation("io.agora.rtc:full-sdk:4.4.0")
+    // --- Voice (LiveKit ONLY — Agora 2026-12-08 ko poora hataya gaya) ---
+    // LiveKit Android SDK 2.31.0 (Maven Central). Token POST
+    // {backend}/api/livekit/token se milta hai (LiveKitVoiceClient).
+    // Self-hosted server, LiveKit Cloud paid wala NAHI. Sirf audio —
+    // camera kabhi enable nahi hoti.
+    implementation("io.livekit:livekit-android:2.31.0")
 
     // --- FCM (VybeDMessagingService — pehle se Kotlin, copy as-is) ---
     // Same version as the Flutter app (24.1.2).

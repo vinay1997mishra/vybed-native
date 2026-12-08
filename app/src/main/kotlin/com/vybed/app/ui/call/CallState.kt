@@ -22,8 +22,9 @@ package com.vybed.app.ui.call
  *   users list + unmute, ringtone picker with preview.
  * - `call/call_ringtone.dart` — 4 tones, default `classic`.
  *
- * LOCAL ONLY: no live calls, no live token/socket, no real Agora
- * voice. The state machine below is the exact shape the connect
+ * LOCAL ONLY: no live calls, no live token/socket, no real LiveKit
+ * voice yet (Phase 4 session plumbing ke baad judti hai). The state
+ * machine below is the exact shape the connect
  * step drives: at connect time the coordinator registers a
  * [com.vybed.app.data.live.LivePolls.CALL] (2 s) fetch that calls
  * `BackendApi.directCallStatus` and feeds the result into
