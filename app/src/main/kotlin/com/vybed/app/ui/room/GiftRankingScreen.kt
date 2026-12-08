@@ -158,6 +158,21 @@ fun GiftRankingScreen(
                     )
                 }
             }
+            // ---- Month top-gifter banner (Batch 2 part 3, Flutter
+            // `room_gift_ranking_screen.dart:132`) — Monthly tab only,
+            // first row (gold trophy, name, sent coins).
+            if (tab == "Monthly") {
+                rows.firstOrNull()?.let { top ->
+                    MonthTopBanner(
+                        top = MonthTopGifter(
+                            userId = top.name,
+                            displayName = top.name,
+                            publicId = "",
+                            sentCoins = top.coins,
+                        ),
+                    )
+                }
+            }
             Text(
                 text = "Local ranking — sample data (local only).",
                 color = VybeDColors.Muted,

@@ -1,5 +1,9 @@
 package com.vybed.app.ui.party
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,12 +54,14 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,17 +74,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.vybed.app.data.api.BannerRow
+import com.vybed.app.data.api.RankingRow
 import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
+import com.vybed.app.ui.rankings.GlobalRankingsScreen
+import com.vybed.app.ui.room.BannerRoute
+import com.vybed.app.ui.room.OWNER_BANNER_AUTO_SLIDE_MS
+import com.vybed.app.ui.room.resolveBannerRoute
 import com.vybed.app.ui.theme.VybeDColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -142,6 +156,8 @@ private enum class PartySubPage {
     OFFICIAL,
     RANKINGS,
     TOP_FAMILIES,
+    /** Batch 2: global rankings (Room / Send / Charm / Game tabs). */
+    GLOBAL_RANKINGS,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -212,6 +228,16 @@ fun PartyScreen(
             PartySubPage.TOP_FAMILIES -> TopFamiliesScreen(
                 navGuard = navGuard,
                 onBack = { openPartyPage = null },
+            )
+            PartySubPage.GLOBAL_RANKINGS -> GlobalRankingsScreen(
+                rows = globalRankingRows(uiState.rooms),
+                navGuard = navGuard,
+                onBack = { openPartyPage = null },
+                onOpenRoom = { roomId ->
+                    openPartyPage = null
+                    uiState.rooms.firstOrNull { it.id == roomId }?.let(onOpenRoom)
+                        ?: notice("That room is not available right now.")
+                },
             )
         }
         return
@@ -292,6 +318,7 @@ fun PartyScreen(
                         onOpenOfficial = { openPartyPage = PartySubPage.OFFICIAL },
                         onOpenRankings = { openPartyPage = PartySubPage.RANKINGS },
                         onOpenTopFamilies = { openPartyPage = PartySubPage.TOP_FAMILIES },
+                        onOpenGlobalRankings = { openPartyPage = PartySubPage.GLOBAL_RANKINGS },
                         onOpenRoom = openRoom,
                         onNotice = ::notice,
                     )
@@ -307,10 +334,11 @@ fun PartyScreen(
                 showCreateRoom = false
                 navGuard.closeOverlay()
             },
-            onCreate = { name, seatCount, partyMode, roomMode, vipOnly ->
+            onCreate = { name, seatCount, partyMode, roomMode, vipOnly, avatarBytes, avatarContentType ->
                 scope.launch {
                     val created = viewModel.createRoom(
                         name, seatCount, partyMode, roomMode, vipOnly,
+                        avatarBytes, avatarContentType,
                     )
                     if (created) {
                         showCreateRoom = false
@@ -389,6 +417,8 @@ private fun PartyTabContent(
     onOpenOfficial: () -> Unit,
     onOpenRankings: () -> Unit,
     onOpenTopFamilies: () -> Unit,
+    /** Batch 2: global rankings entry (Room / Send / Charm / Game). */
+    onOpenGlobalRankings: () -> Unit = {},
     onOpenRoom: (RoomItem) -> Unit,
     onNotice: (String) -> Unit,
 ) {
@@ -456,6 +486,28 @@ private fun PartyTabContent(
                             onOpenRankings = onOpenRankings,
                             onOpenTopFamilies = onOpenTopFamilies,
                         )
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        // Batch 2: global rankings entry (Room / Send /
+                        // Charm / Game tabs; local room rows until the
+                        // backend connects).
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    navGuard.tryNavigate { onOpenGlobalRankings() }
+                                },
+                            ) {
+                                Text(
+                                    text = "Global rankings ›",
+                                    color = VybeDColors.Gold,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Row(
@@ -982,6 +1034,20 @@ private fun BannerCarousel(
     val pageCount = Banners.size + serverBanners.size
     val pagerState = rememberPagerState(pageCount = { pageCount })
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    // Batch 2 part 4: auto-slide every 5s (Dart banner rotation
+    // parity). The loop restarts when the page count changes; a
+    // manual swipe simply resets the timer on the next tick.
+    LaunchedEffect(pageCount) {
+        while (true) {
+            delay(OWNER_BANNER_AUTO_SLIDE_MS)
+            if (pageCount > 1) {
+                val next = (pagerState.currentPage + 1) % pageCount
+                runCatching { pagerState.animateScrollToPage(next) }
+            }
+        }
+    }
     Column {
         Box(
             modifier = Modifier
@@ -1017,19 +1083,39 @@ private fun BannerCarousel(
                             ),
                         )
                         .clickable {
-                            // Phase 3 part A: every banner opens a real
-                            // page — Welcome / Official / rankings /
-                            // Discover. NavGuard: one tap = one page.
-                            // Server banners: a `room:` link opens that
-                            // room (Dart _openOwnerBanner); any other
-                            // link is shown, not followed here.
+                            // Phase 3 part A + Batch 2 part 4: every
+                            // banner opens a real page. NavGuard: one
+                            // tap = one page. Server banners route via
+                            // `resolveBannerRoute` (Dart
+                            // `_openOwnerBanner` verbatim): room: →
+                            // that room, https → external browser,
+                            // welcome/official/rankings/discover →
+                            // their pages.
                             navGuard.tryNavigate {
                                 if (serverBanner != null) {
-                                    val link = serverBanner.link
-                                    when {
-                                        link.startsWith("room:") ->
-                                            onOpenRoomById(link.removePrefix("room:"))
-                                        link.isNotBlank() -> onNotice("Banner link: $link")
+                                    when (val route = resolveBannerRoute(serverBanner.link)) {
+                                        BannerRoute.Welcome -> onOpenWelcome()
+                                        BannerRoute.Official -> onOpenOfficial()
+                                        is BannerRoute.Room -> onOpenRoomById(route.roomId)
+                                        BannerRoute.Rankings -> onOpenRankings()
+                                        BannerRoute.Discover -> onOpenDiscover()
+                                        is BannerRoute.External -> {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Intent.ACTION_VIEW,
+                                                        Uri.parse(route.url),
+                                                    ),
+                                                )
+                                            }.onFailure {
+                                                onNotice("Banner link: ${route.url}")
+                                            }
+                                        }
+                                        BannerRoute.None -> {
+                                            if (serverBanner.link.isNotBlank()) {
+                                                onNotice("Banner link: ${serverBanner.link}")
+                                            }
+                                        }
                                     }
                                 } else {
                                     when (page) {
@@ -1359,11 +1445,37 @@ private fun ErrorState(message: String, onRetry: () -> Unit) {
 // ----------------------------------------------------------------------
 
 @OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Flutter `VipPolicy.maxRoomSeats` — always 42, every VIP level
+ * (`vip/vip_policy.dart:156`). The seat stepper is clamped 8..42.
+ */
+fun maxRoomSeats(vipLevel: Int): Int = 42
+
+/** Room-type options in the create sheet (Flutter `_CreateRoomSheet`). */
+val ROOM_PARTY_MODES = listOf("Friends-making Party", "Event hosting mode")
+
+/** Short label for a room-type chip (Flutter create-sheet chips). */
+fun roomPartyModeLabel(mode: String): String = when (mode) {
+    "Event hosting mode" -> "Event Mode"
+    else -> "Friends Party"
+}
+
+/**
+ * File extension for a picked photo's content type (Flutter
+ * `_CreateRoomSheet._pickPhoto`: jpg/png/webp).
+ */
+fun photoExtensionFor(contentType: String): String = when (contentType.lowercase()) {
+    "image/png" -> "png"
+    "image/webp" -> "webp"
+    else -> "jpg"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateRoomSheet(
     vipLevel: Int,
     onDismiss: () -> Unit,
-    onCreate: (name: String, seatCount: Int, partyMode: String, roomMode: String, vipOnly: Int) -> Unit,
+    onCreate: (name: String, seatCount: Int, partyMode: String, roomMode: String, vipOnly: Int, avatarBytes: ByteArray?, avatarContentType: String) -> Unit,
     onNotice: (String) -> Unit,
 ) {
     var title by remember { mutableStateOf("") }
@@ -1371,6 +1483,34 @@ private fun CreateRoomSheet(
     var partyMode by remember { mutableStateOf("Friends-making Party") }
     var vipOnlyLevel by remember { mutableStateOf(0) }
     val canMakeVipOnly = vipLevel >= 10 // Dart: only VIP10+ can mark VIP-only.
+    // VIP seat cap (Dart `VipPolicy.maxRoomSeats`): 42 for every level.
+    val maxSeats = maxRoomSeats(vipLevel)
+
+    // Batch 2 part 4: room photo picker (Flutter `_pickPhoto` —
+    // Gallery via ImagePicker, jpg/png/webp). The bytes ride room
+    // creation into `PartyViewModel.createRoom` (avatar upload +
+    // `setRoomAvatar` on the server when connected).
+    val context = LocalContext.current
+    var photoUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var photoBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var photoContentType by remember { mutableStateOf("image/jpeg") }
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val type = context.contentResolver.getType(uri) ?: "image/jpeg"
+        val bytes = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }.getOrNull()
+        if (bytes != null && bytes.isNotEmpty()) {
+            photoUri = uri
+            photoBytes = bytes
+            photoContentType = type
+            onNotice("Room photo selected.")
+        } else {
+            onNotice("Could not read that photo.")
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1396,12 +1536,18 @@ private fun CreateRoomSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            // Seat count stepper: 8–42 (Dart: allowedSeats 8..maxSeats).
+            // Seat count stepper: 8..maxSeats (Dart: allowedSeats
+            // 8..maxSeats; maxSeats is 42 for every VIP level).
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Seats", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(
+                    "Max $maxSeats seats",
+                    color = VybeDColors.Muted,
+                    fontSize = 11.sp,
+                )
                 Spacer(modifier = Modifier.weight(1f))
                 OutlinedButton(
                     onClick = { if (seatCount > 8) seatCount-- },
@@ -1414,17 +1560,22 @@ private fun CreateRoomSheet(
                     fontSize = 16.sp,
                 )
                 OutlinedButton(
-                    onClick = { if (seatCount < 42) seatCount++ },
-                    enabled = seatCount < 42,
+                    onClick = { if (seatCount < maxSeats) seatCount++ },
+                    enabled = seatCount < maxSeats,
                 ) { Text("+") }
             }
-            OutlinedTextField(
-                value = partyMode,
-                onValueChange = { partyMode = it },
-                label = { Text("Party mode") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // Room-type chips (Flutter `_CreateRoomSheet`): Friends
+            // Party / Event Mode.
+            Text("Room type", color = Color.White, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ROOM_PARTY_MODES.forEach { mode ->
+                    FilterChip(
+                        selected = partyMode == mode,
+                        onClick = { partyMode = mode },
+                        label = { Text(roomPartyModeLabel(mode)) },
+                    )
+                }
+            }
             Text(
                 "Room mode: Voice room",
                 color = VybeDColors.Muted,
@@ -1449,14 +1600,26 @@ private fun CreateRoomSheet(
                     fontSize = 11.sp,
                 )
             }
+            // Room photo — the picker from the sheet (Flutter
+            // `_pickPhoto`); the selected photo shows as a thumbnail
+            // and rides creation. Tap again to re-pick.
             OutlinedButton(
-                onClick = {
-                    // TODO Phase 3: room photo upload rides room creation.
-                    onNotice("Room photo upload comes with room creation (Phase 3).")
-                },
+                onClick = { photoPicker.launch("image/*") },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Add room photo", color = Color.White)
+                if (photoUri != null) {
+                    AsyncImage(
+                        model = photoUri,
+                        contentDescription = "Room photo",
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Photo selected — tap to change", color = Color.White)
+                } else {
+                    Text("Add room photo", color = Color.White)
+                }
             }
             Button(
                 onClick = {
@@ -1465,7 +1628,10 @@ private fun CreateRoomSheet(
                         return@Button
                     }
                     // LOCAL ONLY: creates the room in the list, no server.
-                    onCreate(title.trim(), seatCount, partyMode, "voice", vipOnlyLevel)
+                    onCreate(
+                        title.trim(), seatCount, partyMode, "voice", vipOnlyLevel,
+                        photoBytes, photoContentType,
+                    )
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = VybeDColors.Gold,
@@ -1478,3 +1644,23 @@ private fun CreateRoomSheet(
         }
     }
 }
+
+/**
+ * Batch 2: local rows for [GlobalRankingsScreen] — rooms ranked by
+ * online count (score = online). Server rows replace these at
+ * connect time (`rankings` endpoint).
+ */
+internal fun globalRankingRows(rooms: List<RoomItem>): List<RankingRow> =
+    rooms.sortedByDescending { it.online }.map { room ->
+        RankingRow(
+            roomId = room.id,
+            roomName = room.name,
+            userId = room.ownerUserId,
+            publicId = room.displayId,
+            displayName = room.ownerName,
+            ownerName = room.ownerName,
+            avatarKey = room.avatarKey,
+            online = room.online,
+            score = room.online.toLong(),
+        )
+    }

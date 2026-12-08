@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -31,6 +33,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.theme.VybeDColors
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Lucky gift display UI — LOCAL ONLY (2026-12-08, reference video).
@@ -56,6 +61,15 @@ import com.vybed.app.ui.theme.VybeDColors
  *    "Large lucky packages!" + ">>". Shows ONLY while a Lucky
  *    event/package is active ([isLuckyPackagesActive]); tap opens
  *    the gift panel on its LUCKY tab.
+ * 5. [GiftRibbonBanner] — Batch 2, part 3 (Flutter `_showGiftRibbon`
+ *    + `GiftRibbonBanner`): full-width VIP ribbon for a room gift —
+ *    VIP level BIG, sender → receiver, gift name. Same shared top
+ *    slot as the Lucky banner (one at a time, right → 2s hold →
+ *    left); published through [GiftRibbonBroadcast], which mirrors
+ *    [LuckyWinBroadcast].
+ * 6. [MonthTopGifterChip] + [MonthTopBanner] — Batch 2, part 3
+ *    (Flutter `monthTopGifterInRoom` + `_monthTopBanner`): the
+ *    month's top gifter, shown ONLY while they are in the room.
  *
  * No network here: no sockets, no API calls.
  */
@@ -381,6 +395,233 @@ fun LuckyPackagesBanner(
                 color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Black,
+            )
+        }
+    }
+}
+
+/**
+ * Shared gift-ribbon broadcast — Batch 2, part 3. Mirrors
+ * [LuckyWinBroadcast]: ONE shared flow, single source, no per-room
+ * copy. The ribbon goes through the SAME shared top slot as the
+ * Lucky banner — one banner at a time, never stacked; a new ribbon
+ * replaces the showing banner (and vice versa — the room renders
+ * whichever was published last). The caller auto-dismisses after
+ * [GIFT_RIBBON_VISIBLE_MS] (slide-in + 2s hold).
+ */
+object GiftRibbonBroadcast {
+
+    private val _ribbon = MutableStateFlow<GiftRibbon?>(null)
+
+    /** The latest gift ribbon, app-wide, or null. */
+    val ribbon: StateFlow<GiftRibbon?> = _ribbon.asStateFlow()
+
+    /** Publishes a ribbon to every room (sender's room included). */
+    fun publish(ribbon: GiftRibbon) {
+        _ribbon.value = ribbon
+    }
+
+    /** Clears the ribbon everywhere (auto-dismiss after a few seconds). */
+    fun dismiss() {
+        _ribbon.value = null
+    }
+}
+
+/**
+ * Gift ribbon banner (Flutter `GiftRibbonBanner`,
+ * `widgets/gift_ribbon_banner.dart:41`): full-width VIP ribbon for
+ * a room gift — aspect 3.0, tier gradient background, centre panel
+ * (Flutter fractions x 0.315–0.685, y 0.40–0.72) in the tier's panel
+ * colours, with the VIP level written BIG and bold (the most
+ * prominent text), sender → receiver on one line, gift name below.
+ *
+ * The R2 ribbon image is NOT loaded (Flutter builds its URL from a
+ * hidden asset-base URL the native app does not carry) — the tier
+ * gradient + panel carry the design; see [GiftRibbon.kt]. The
+ * banner is an ADDITION to the gift display, never a replacement.
+ */
+@Composable
+fun GiftRibbonBanner(ribbon: GiftRibbon) {
+    val colors = giftRibbonPanelColorsForVipLevel(ribbon.vipLevel)
+    val tier = giftRibbonTierForVipLevel(ribbon.vipLevel) ?: GiftRibbonTier.BASIC
+    val gradient = when (tier) {
+        GiftRibbonTier.BASIC -> listOf(Color(0xFF8C641E), Color(0xFFD09E48), Color(0xFF8C641E))
+        GiftRibbonTier.PREMIUM -> listOf(Color(0xFF1E0B33), Color(0xFF7B1FA2), Color(0xFF050508))
+        GiftRibbonTier.ROYAL -> listOf(Color(0xFF300873), Color(0xFF7B1FA2), Color(0xFF300873))
+        GiftRibbonTier.SUPER_PREMIUM -> listOf(Color(0xFF050508), Color(0xFFB71C1C), Color(0xFF050508))
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp)
+            .aspectRatio(GIFT_RIBBON_ASPECT_RATIO)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Brush.horizontalGradient(colors = gradient))
+            .border(2.dp, VybeDColors.Gold, RoundedCornerShape(10.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Centre panel (Flutter fractions: x 0.315–0.685 → 37% wide,
+        // y 0.40–0.72 → 32% tall), opaque so the names stay readable.
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth(GIFT_RIBBON_PANEL_RIGHT - GIFT_RIBBON_PANEL_LEFT)
+                .fillMaxHeight(GIFT_RIBBON_PANEL_BOTTOM - GIFT_RIBBON_PANEL_TOP)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(colors.panel))
+                .border(1.dp, Color(colors.border), RoundedCornerShape(8.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        ) {
+            Text(
+                text = "VIP ${ribbon.vipLevel}",
+                color = Color(colors.vipText),
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+            )
+            Text(
+                text = "${ribbon.senderName} → ${ribbon.receiverName}",
+                color = Color(colors.nameText),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = ribbon.giftName,
+                color = Color(colors.giftText),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Month top-gifter chip (Flutter `monthTopGifterInRoom`): a small
+ * gold-bordered pill for the shared top slot — avatar + "Top
+ * gifter" + name + compact sent total. Shows ONLY while the top
+ * gifter is in the room (the caller filters with
+ * [monthTopGifterInRoom] and hides the chip otherwise). Tap opens
+ * the gift ranking (the caller wires [onClick]).
+ */
+@Composable
+fun MonthTopGifterChip(
+    top: MonthTopGifter,
+    onClick: () -> Unit = {},
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(VybeDColors.PurpleDeep.copy(alpha = 0.9f))
+            .border(1.dp, VybeDColors.Gold, RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        UserAvatar(
+            imageUrl = top.avatarUrl,
+            displayName = top.displayName,
+            modifier = Modifier.size(28.dp),
+            background = VybeDColors.PurpleMid,
+            textColor = VybeDColors.Gold,
+            fontSize = 12.sp,
+            border = BorderStroke(1.dp, VybeDColors.Gold),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column {
+            Text(
+                text = "Top gifter",
+                color = VybeDColors.GoldBright,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                text = "${top.displayName} · ${compactCoinCount(top.sentCoins)}",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Month top-gifter banner (Flutter `_monthTopBanner`,
+ * `room_gift_ranking_screen.dart:132`): the ranking-screen card —
+ * avatar with a gold trophy badge, name, public ID, sent total.
+ * Tap opens the ranking (the caller wires [onClick]).
+ */
+@Composable
+fun MonthTopBanner(
+    top: MonthTopGifter,
+    onClick: () -> Unit = {},
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 10.dp, end = 10.dp, top = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xE60A0804))
+            .border(1.dp, VybeDColors.Gold, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+    ) {
+        Box(contentAlignment = Alignment.TopEnd) {
+            UserAvatar(
+                imageUrl = top.avatarUrl,
+                displayName = top.displayName,
+                modifier = Modifier.size(56.dp),
+                background = VybeDColors.PurpleDeep,
+                textColor = VybeDColors.Gold,
+                fontSize = 20.sp,
+            )
+            // Gold trophy badge (Flutter: gold_trophy.png overlay).
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(VybeDColors.GoldBright)
+                    .border(1.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "1",
+                    color = Color.Black,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Monthly top gifter",
+                color = VybeDColors.GoldBright,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                text = top.displayName,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "ID ${top.publicId} · ${compactCoinCount(top.sentCoins)} sent",
+                color = VybeDColors.Cream,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

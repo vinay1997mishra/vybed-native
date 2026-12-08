@@ -46,6 +46,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.MineTask
+import com.vybed.app.data.api.ProfileTrendRow
 import com.vybed.app.data.api.SocialStatsResponse
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.components.AnimatedVipFrame
@@ -123,6 +125,22 @@ fun MeScreen(
         if (backendApi == null || userId.isNullOrBlank()) return@LaunchedEffect
         serverStats = fetchSocialStats(backendApi, userId)
     }
+
+    // Batch 2: Mine tasks + profile trends (server when connected,
+    // empty lists when disconnected — screens render their empty
+    // states, never a blank page).
+    var mineTasks by remember { mutableStateOf<List<MineTask>>(emptyList()) }
+    var trends by remember { mutableStateOf<List<ProfileTrendRow>>(emptyList()) }
+    LaunchedEffect(backendApi, userId) {
+        // `userId` is a delegated property — it cannot be smart-cast
+        // after the null check, so capture it in a local first.
+        val uid = userId
+        if (backendApi == null || uid.isNullOrBlank()) return@LaunchedEffect
+        mineTasks = runCatching { backendApi.mineTasks(uid) }.getOrNull()
+            ?.takeIf { it.ok }?.tasks.orEmpty()
+        trends = runCatching { backendApi.profileTrends(uid) }.getOrNull()
+            ?.takeIf { it.ok }?.trends.orEmpty()
+    }
     // Header ID is ALWAYS the internal account id (Mr. Wrong,
     // 2026-12-08 ~13:40 IST: "Andar ki id jaisi hi dikhni chahiye").
     // A bought Unique ID stays buyable/activatable in its own
@@ -180,6 +198,55 @@ fun MeScreen(
         }
         "rewards" -> {
             RewardRecordsScreen(navGuard) { openScreen = null }
+            return
+        }
+        // Batch 2 — Tasks / Trends / Wealth Level (Mine screens).
+        "tasks" -> {
+            TaskScreen(
+                tasks = mineTasks,
+                navGuard = navGuard,
+                onBack = { openScreen = null },
+                onClaim = { task ->
+                    val uid = userId
+                    if (backendApi != null && !uid.isNullOrBlank()) {
+                        scope.launch {
+                            val claimed = runCatching { backendApi.claimMineTask(uid, task.id) }.getOrNull()
+                            if (claimed?.ok == true && claimed.tasks.isNotEmpty()) {
+                                mineTasks = claimed.tasks
+                            } else {
+                                mineTasks = runCatching { backendApi.mineTasks(uid) }.getOrNull()
+                                    ?.takeIf { it.ok }?.tasks.orEmpty()
+                            }
+                        }
+                    }
+                },
+            )
+            return
+        }
+        "trends" -> {
+            TrendsScreen(
+                trends = trends,
+                navGuard = navGuard,
+                onBack = { openScreen = null },
+                onPost = { text ->
+                    val uid = userId
+                    if (backendApi != null && !uid.isNullOrBlank()) {
+                        scope.launch {
+                            runCatching { backendApi.addProfileTrend(uid, text) }
+                            trends = runCatching { backendApi.profileTrends(uid) }.getOrNull()
+                                ?.takeIf { it.ok }?.trends.orEmpty()
+                        }
+                    }
+                },
+            )
+            return
+        }
+        "wealth" -> {
+            WealthLevelScreen(
+                stats = serverStats?.stats,
+                navGuard = navGuard,
+                onBack = { openScreen = null },
+            )
             return
         }
         "feedback" -> {
@@ -482,6 +549,27 @@ fun MeScreen(
                 subtitle = "Your rewards history",
                 onClick = {
                     navGuard.tryNavigate { openScreen = "rewards" }
+                },
+            )
+            SectionRow(
+                title = "Tasks",
+                subtitle = "Daily tasks — claim your rewards",
+                onClick = {
+                    navGuard.tryNavigate { openScreen = "tasks" }
+                },
+            )
+            SectionRow(
+                title = "Trends",
+                subtitle = "Your profile trends",
+                onClick = {
+                    navGuard.tryNavigate { openScreen = "trends" }
+                },
+            )
+            SectionRow(
+                title = "Wealth Level",
+                subtitle = "Coin level and dollar level",
+                onClick = {
+                    navGuard.tryNavigate { openScreen = "wealth" }
                 },
             )
             SectionRow(

@@ -48,10 +48,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.api.RoomSummary
+import com.vybed.app.data.api.SocialUserRow
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.party.matchesSearch
+import com.vybed.app.ui.party.toRoomItem
+import com.vybed.app.ui.profile.PublicProfileHost
+import com.vybed.app.ui.search.GlobalSearchScreen
 import com.vybed.app.ui.theme.VybeDColors
 
 /**
@@ -95,6 +100,13 @@ fun DiscoverScreen(
     searchResults: List<RoomItem>? = null,
     /** Called on submit / clear; PartyViewModel.search when connected. */
     onSearch: ((String) -> Unit)? = null,
+    /** Global search (Batch 2, rooms + users, server when connected). */
+    globalRooms: List<RoomSummary> = emptyList(),
+    globalUsers: List<SocialUserRow> = emptyList(),
+    globalSearching: Boolean = false,
+    globalSearched: Boolean = false,
+    /** Global search query handler (PartyViewModel.searchGlobal). */
+    onGlobalSearch: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -136,22 +148,42 @@ fun DiscoverScreen(
         filterDiscoverRooms(rooms, query, category, searchResults)
     }
 
+    // Batch 2 — global search overlay (rooms + users) + public
+    // profile overlay for a tapped user row.
+    var showGlobalSearch by remember { mutableStateOf(false) }
+    var openProfileRow by remember { mutableStateOf<SocialUserRow?>(null) }
+
     Scaffold(
         containerColor = Color.Transparent,
     ) { padding ->
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize(),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                Text(
-                    text = "Discover",
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 8.dp, top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Discover",
+                        color = Color.White,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { showGlobalSearch = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Global search",
+                            tint = VybeDColors.Gold,
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = query,
@@ -341,6 +373,36 @@ fun DiscoverScreen(
                         }
                     }
                 }
+            }
+        }
+            // ---- Global search + public profile overlays (Batch 2) ----
+            if (showGlobalSearch) {
+                GlobalSearchScreen(
+                    navGuard = navGuard,
+                    onBack = { showGlobalSearch = false },
+                    rooms = globalRooms,
+                    users = globalUsers,
+                    searching = globalSearching,
+                    searched = globalSearched,
+                    onQueryChanged = { onGlobalSearch?.invoke(it) },
+                    onOpenRoom = { summary ->
+                        showGlobalSearch = false
+                        navGuard.tryNavigate { onOpenRoom(summary.toRoomItem()) }
+                    },
+                    onOpenUser = { userId ->
+                        openProfileRow = globalUsers.firstOrNull { it.effectiveId == userId }
+                    },
+                )
+            }
+            openProfileRow?.let { row ->
+                PublicProfileHost(
+                    userId = row.effectiveId,
+                    displayName = row.displayName,
+                    publicId = row.publicId,
+                    avatarKey = row.avatarKey,
+                    navGuard = navGuard,
+                    onBack = { openProfileRow = null },
+                )
             }
         }
     }

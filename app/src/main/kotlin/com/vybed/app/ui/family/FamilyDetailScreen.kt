@@ -94,6 +94,11 @@ fun FamilyDetailScreen(
     onOpenVault: () -> Unit,
     onOpenWeekly: () -> Unit,
     onOpenRequests: () -> Unit,
+    /** Batch 2: rules / rename / monthly / records shortcuts. */
+    onOpenRules: () -> Unit = {},
+    onOpenRename: () -> Unit = {},
+    onOpenMonthly: () -> Unit = {},
+    onOpenRecords: () -> Unit = {},
 ) {
     var tab by remember { mutableStateOf(0) } // 0 = HOME, 1 = TRENDS
     var showRoomPicker by remember { mutableStateOf(false) }
@@ -672,6 +677,35 @@ fun FamilyDetailScreen(
                         FamilyShortcutButton(
                             label = "Weekly rewards",
                             onClick = { navGuard.tryNavigate { onOpenWeekly() } },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    // Batch 2: rules / rename / monthly / records.
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        FamilyShortcutButton(
+                            label = "Rules",
+                            onClick = { navGuard.tryNavigate { onOpenRules() } },
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FamilyShortcutButton(
+                            label = "Rename",
+                            onClick = { navGuard.tryNavigate { onOpenRename() } },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        FamilyShortcutButton(
+                            label = "Monthly",
+                            onClick = { navGuard.tryNavigate { onOpenMonthly() } },
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FamilyShortcutButton(
+                            label = "Records",
+                            onClick = { navGuard.tryNavigate { onOpenRecords() } },
                             modifier = Modifier.weight(1f),
                         )
                     }

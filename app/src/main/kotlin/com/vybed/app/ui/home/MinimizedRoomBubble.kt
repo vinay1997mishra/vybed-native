@@ -3,45 +3,44 @@ package com.vybed.app.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.theme.VybeDColors
+import kotlin.math.roundToInt
 
 /**
  * Minimized-room bubble — Phase 3, LOCAL ONLY. Mirrors the Dart
  * `MinimizedRoomBubble`: when a room is minimized (header "—" button),
  * the room keeps running (local state only, no backend yet) and this
- * floating bubble stays on screen over the shell:
+ * floating bubble stays on screen over the shell.
  *
- * - Tap the bubble = resume the room (re-opens the full room screen).
- * - Tap the X = leave the room for good (bubble goes away).
- *
- * The bubble shows the room's initial-letter tile, name and online
- * count, with a gold ring — the room is alive behind it.
+ * Batch 2 part 4: the bubble is a DRAGGABLE CIRCLE (Dart parity —
+ * the room floats as a circular bubble the user can drag anywhere):
+ * the room's GIF DP in a gold-ringed circle, an online dot, and a
+ * small X badge to leave. Drag with one finger; tap the circle to
+ * resume the room; tap the X to leave it for good.
  */
 @Composable
 fun MinimizedRoomBubble(
@@ -50,20 +49,26 @@ fun MinimizedRoomBubble(
     onLeave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    // Drag offset from the shell-placed position (BottomEnd).
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    Box(
         modifier = modifier
-            .clip(RoundedCornerShape(28.dp))
-            .background(VybeDColors.PurpleMid)
-            .border(2.dp, VybeDColors.Gold, RoundedCornerShape(28.dp))
-            .clickable(onClick = onResume)
-            .padding(start = 6.dp, top = 6.dp, end = 10.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .offset { IntOffset(dragOffset.x.roundToInt(), dragOffset.y.roundToInt()) },
+        contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(64.dp)
                 .clip(CircleShape)
-                .background(VybeDColors.PurpleFallback),
+                .background(VybeDColors.PurpleMid)
+                .border(2.dp, VybeDColors.Gold, CircleShape)
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        dragOffset += dragAmount
+                    }
+                }
+                .clickable(onClick = onResume),
             contentAlignment = Alignment.Center,
         ) {
             // GIF DP: room picture inside the bubble (animated .gif when
@@ -72,51 +77,24 @@ fun MinimizedRoomBubble(
             UserAvatar(
                 imageUrl = null,
                 displayName = room.name,
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(64.dp),
                 background = Color.Transparent,
                 textColor = Color(0xFFB1A6FF),
-                fontSize = 20.sp,
+                fontSize = 24.sp,
             )
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .size(12.dp)
+                    .size(14.dp)
                     .clip(CircleShape)
                     .background(VybeDColors.OnlineGreen)
                     .border(1.5.dp, VybeDColors.PurpleMid, CircleShape),
             )
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        Column {
-            Text(
-                text = room.name,
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(110.dp),
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Groups,
-                    contentDescription = null,
-                    tint = VybeDColors.Gold,
-                    modifier = Modifier.size(12.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "${room.online} online • Tap to return",
-                    color = VybeDColors.Muted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(6.dp))
+        // Leave X badge, top-right of the circle.
         Box(
             modifier = Modifier
+                .align(Alignment.TopEnd)
                 .size(24.dp)
                 .clip(CircleShape)
                 .background(VybeDColors.Danger)

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -28,7 +29,10 @@ import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.MarkChatUnread
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
@@ -78,6 +82,12 @@ enum class RoomTool(val label: String) {
     VIP_ONLY_ROOM("VIP-only Room"),
     CHAT_CLEAR("Chat clear"),
     MESSAGES("Messages"),
+    // Batch 2 part 3 — score list, join-request review, room
+    // blacklist, rocket level page.
+    SCORE_LIST("Score list"),
+    JOIN_REQUESTS("Join requests"),
+    ROOM_BLACKLIST("Blacklist"),
+    ROCKET_LEVEL("Rocket level"),
     // Room Owner Panel (Mr. Wrong, 2026-12-08): delete + ban live ONLY
     // here, owner-only — a non-owner never sees this tile (filtered
     // out below when `viewModel.isRoomOwner` is false).
@@ -117,6 +127,10 @@ fun RoomToolsPanel(
         RoomTool.VIP_ONLY_ROOM -> Icons.Default.Shield
         RoomTool.CHAT_CLEAR -> Icons.Default.DeleteSweep
         RoomTool.MESSAGES -> Icons.Default.MarkChatUnread
+        RoomTool.SCORE_LIST -> Icons.Default.Leaderboard
+        RoomTool.JOIN_REQUESTS -> Icons.Default.PersonAdd
+        RoomTool.ROOM_BLACKLIST -> Icons.Default.Block
+        RoomTool.ROCKET_LEVEL -> Icons.Default.RocketLaunch
         // Never rendered (the tile shows a crown, like Red Pocket's
         // envelope) — the branch only keeps the `when` exhaustive.
         RoomTool.OWNER_PANEL -> Icons.Default.Shield

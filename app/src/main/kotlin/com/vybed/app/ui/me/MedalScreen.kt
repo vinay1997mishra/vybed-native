@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,10 +39,16 @@ import androidx.activity.compose.BackHandler
 /**
  * Medal of Honor — LOCAL ONLY (Phase 4, page 4 of 4).
  *
- * Dart parity (`medal_gallery_screen.dart`): VIP medals 1-18 + rocket
- * medals 1-18, with the Flutter tier names.
+ * Dart parity (`medal_gallery_screen.dart`): the full 15-tab gallery
+ * — VIP 1–18, Rocket 1–18, Wealth 1–18, Fan Club 1–18, six
+ * achievement series (Active Star / Wealth Medal / Live Stream /
+ * Live Star / Top Gifter / Fan Power, 10 each), Family 1–10,
+ * Charm 1–18, Noble 1–10, Room Top 3, Event (1).
  * - VIP medal N is owned when AppState.vipLevel >= N; otherwise locked.
  * - Rocket medal N is owned when the local ID level >= N; otherwise locked.
+ * - Every other series shows Locked locally: their ownership lives on
+ *   the server (Batch 3 owns the medal numbers/tiers) — the tiles
+ *   still show, with how to earn them, and never fake ownership.
  * - Tap any medal for its detail (name, tier, owned/locked, how to earn).
  * No backend.
  *
@@ -51,6 +60,9 @@ fun MedalScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     BackHandler { onBack() }
     val vipLevel by appState.vipLevel.collectAsState()
     var detail by remember { mutableStateOf<MedalDetail?>(null) }
+    // Batch 2 part 4: the 15 gallery tabs (Flutter `_tabs` order).
+    var tabIndex by remember { mutableStateOf(0) }
+    val tab = MEDAL_GALLERY_TABS[tabIndex]
 
     val open = detail
     if (open != null) {
@@ -67,50 +79,42 @@ fun MedalScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             MeSubHeader(title = "Medal of Honor", navGuard = navGuard, onBack = onBack)
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            MeSectionLabel("VIP medals")
-            Spacer(modifier = Modifier.height(8.dp))
-            MeLocalNote("Owned when your VIP level reaches the medal level.")
-            Spacer(modifier = Modifier.height(8.dp))
-            for (level in 1..VipData.MAX_LEVEL) {
-                val owned = vipLevel >= level
-                MedalRow(
-                    title = "VIP $level — ${VipData.levelName(level)}",
-                    subtitle = "VIP medal",
-                    owned = owned,
-                    onClick = {
-                        navGuard.tryNavigate {
-                            detail = MedalDetail(
-                                title = "VIP $level medal",
-                                tier = VipData.levelName(level),
-                                owned = owned,
-                                howTo = "Reach VIP $level.",
-                            )
-                        }
-                    },
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+            // Tab row — horizontally scrollable, Flutter order.
+            LazyRow {
+                items(MEDAL_GALLERY_TABS.size) { index ->
+                    val galleryTab = MEDAL_GALLERY_TABS[index]
+                    FilterChip(
+                        selected = index == tabIndex,
+                        onClick = { tabIndex = index },
+                        label = { Text(galleryTab.label) },
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                }
             }
-            MeSpacer()
-
-            MeSectionLabel("Rocket medals")
+            Spacer(modifier = Modifier.height(12.dp))
+            MeLocalNote(
+                when (tab.series) {
+                    MedalSeries.VIP -> "Owned when your VIP level reaches the medal level."
+                    MedalSeries.ROCKET -> "Owned when your ID level reaches the medal level (local ID level LV.2)."
+                    else -> "Ownership for this series lives on the server — shown as Locked locally."
+                },
+            )
             Spacer(modifier = Modifier.height(8.dp))
-            MeLocalNote("Owned when your ID level reaches the medal level (local ID level LV.2).")
-            Spacer(modifier = Modifier.height(8.dp))
-            for (level in 1..VipData.MAX_LEVEL) {
-                val owned = MeLocalStore.DEFAULT_ID_LEVEL >= level
+            for (level in 1..tab.count) {
+                val owned = medalOwned(tab, level, vipLevel, MeLocalStore.DEFAULT_ID_LEVEL)
                 MedalRow(
-                    title = "Rocket $level — ${VipData.rocketTier(level)}",
-                    subtitle = "Rocket medal",
+                    title = medalTileTitle(tab, level),
+                    subtitle = medalTileSubtitle(tab, level),
                     owned = owned,
                     onClick = {
                         navGuard.tryNavigate {
                             detail = MedalDetail(
-                                title = "Rocket $level medal",
-                                tier = VipData.rocketTier(level),
+                                title = medalTileTitle(tab, level),
+                                tier = medalTileSubtitle(tab, level),
                                 owned = owned,
-                                howTo = "Reach ID level $level.",
+                                howTo = medalHowTo(tab, level),
                             )
                         }
                     },

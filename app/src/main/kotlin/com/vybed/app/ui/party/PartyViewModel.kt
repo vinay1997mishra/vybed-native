@@ -8,6 +8,7 @@ import com.vybed.app.data.api.BannerRow
 import com.vybed.app.data.api.FamilyListRow
 import com.vybed.app.data.api.RoomListResponse
 import com.vybed.app.data.api.RoomSummary
+import com.vybed.app.data.api.SocialUserRow
 import com.vybed.app.data.state.AppState
 import com.vybed.app.data.state.normalizeOwnerId
 import kotlinx.coroutines.delay
@@ -67,6 +68,14 @@ data class PartyUiState(
     val topFamilies: List<FamilyListRow> = emptyList(),
     /** Search results (server or local); null = no active search. */
     val searchResults: List<RoomItem>? = null,
+    /** Global search rooms (server `search`); empty while disconnected. */
+    val globalSearchRooms: List<RoomSummary> = emptyList(),
+    /** Global search users (server `search`); empty while disconnected. */
+    val globalSearchUsers: List<SocialUserRow> = emptyList(),
+    /** A global search is in flight. */
+    val globalSearching: Boolean = false,
+    /** A global search has run at least once. */
+    val globalSearched: Boolean = false,
     /** Last submitted search query ("" = none). */
     val searchQuery: String = "",
 )
@@ -277,6 +286,51 @@ class PartyViewModel(
     }
 
     /**
+     * Global search (Batch 2, rooms + users — Flutter
+     * `global_search_screen.dart`): server `search` when connected
+     * (rooms AND users kept, unlike [search] which keeps rooms only);
+     * disconnected: local room filter, no users. Drives
+     * [GlobalSearchScreen] via [PartyUiState] globals.
+     */
+    fun searchGlobal(query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            _uiState.update {
+                it.copy(globalSearchRooms = emptyList(), globalSearchUsers = emptyList(), globalSearching = false)
+            }
+            return
+        }
+        val api = backendApi
+        if (api == null) {
+            val rooms = _uiState.value.rooms
+                .filter { matchesSearch(it, q) }
+                .sortedByDescending { it.online }
+                .map { room -> room.toRoomSummary() }
+            _uiState.update {
+                it.copy(
+                    globalSearchRooms = rooms,
+                    globalSearchUsers = emptyList(),
+                    globalSearching = false,
+                    globalSearched = true,
+                )
+            }
+            return
+        }
+        _uiState.update { it.copy(globalSearching = true) }
+        viewModelScope.launch {
+            val response = runCatching { api.search(q) }.getOrNull()
+            _uiState.update {
+                it.copy(
+                    globalSearchRooms = response?.rooms.orEmpty(),
+                    globalSearchUsers = response?.users.orEmpty(),
+                    globalSearching = false,
+                    globalSearched = true,
+                )
+            }
+        }
+    }
+
+    /**
      * Creates a room LOCALLY (no server): prepends a new [RoomItem]
      * owned by the current local user. The owner is in the room, so it
      * starts with `online = 1` and always passes the visibility filter.
@@ -449,6 +503,21 @@ class PartyViewModel(
  * id rule: the internal id is what the UI shows).
  */
 fun RoomSummary.toRoomItem(): RoomItem = RoomItem(
+    id = id,
+    displayId = displayId,
+    name = name,
+    ownerName = ownerName,
+    ownerUserId = ownerUserId,
+    online = online,
+    seatCount = seatCount,
+    avatarKey = avatarKey,
+    partyMode = partyMode,
+    roomMode = roomMode,
+    vipOnlyLevel = vipOnlyLevel,
+)
+
+/** Reverse of [RoomSummary.toRoomItem] (global search, local filter). */
+fun RoomItem.toRoomSummary(): RoomSummary = RoomSummary(
     id = id,
     displayId = displayId,
     name = name,
