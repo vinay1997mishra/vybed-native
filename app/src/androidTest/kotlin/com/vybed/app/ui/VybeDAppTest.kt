@@ -1,6 +1,7 @@
 package com.vybed.app.ui
 
 import android.content.Context
+import androidx.test.espresso.Espresso.pressBack
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -209,9 +210,8 @@ class VybeDAppTest {
         waitForHomeShell()
         bellNode().performClick()
         waitForNotificationSheet()
-        composeTestRule.runOnUiThread {
-            composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
-        }
+        // System back via Espresso (createComposeRule has no .activity).
+        pressBack()
         waitForSheetGone()
         Thread.sleep(800)
         bellNode().performClick()
