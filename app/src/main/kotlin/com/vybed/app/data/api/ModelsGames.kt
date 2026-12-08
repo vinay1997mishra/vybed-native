@@ -19,7 +19,7 @@ import kotlinx.serialization.Serializable
  * ## What is NOT here (verified, not missing)
  * - **Girls Party has no endpoints of its own.** It IS Fruit Party:
  *   the `girls-party.html` H5 page and the game bridge call the
- *   `/api/games/fruit-party/*` routes (`girls ? fruitParty... :
+ *   `/api/games/fruit-party/` routes (`girls ? fruitParty... :
  *   greedyGirl...` in `h5_page.dart`); the native screens do the same.
  *   The fruit models below are the Girls Party contract.
  * - **Rocket launch has no endpoint.** A launch is a server-side
