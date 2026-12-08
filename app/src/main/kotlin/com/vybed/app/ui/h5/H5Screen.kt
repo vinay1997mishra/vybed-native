@@ -43,18 +43,18 @@ import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 
 /**
- * H5 pages — Phase 2 part D (LOCAL ONLY).
+ * H5 pages — REAL URLs (2026-12-08, Mr. Wrong: "Har h5 wala funtion
+ * bhi real lagna chahiye").
  *
- * Dart reference (read-only): the Flutter app shows its H5 pages (VIP,
- * Store, Ludo, Girls Party, Greedy Girl, wishing-well, family pages) in
- * a WebView; the real URLs come from the server (hidden_url) and point
- * at R2. The native app has NO backend yet, so every URL here is a
- * LOCAL PLACEHOLDER — `https://example.com/vybed-h5/<key>`. When
- * Mr. Wrong says so, the real R2 URLs replace these placeholders
- * (backend work — NOT in this phase).
+ * The Flutter app shows its H5 pages (VIP, Store, Ludo, Girls Party,
+ * Greedy Girl, wishing-well, family pages) in a WebView; the real
+ * pages live on `https://vybed.pages.dev/` (same H5 files the
+ * Flutter app serves from R2). Every URL below was verified live
+ * (HTTP 200) before this change — no `example.com` placeholder is
+ * left in this file.
  *
  * No network code lives here beyond the WebView itself: no networking
- * client, no API calls — the WebView just loads the placeholder URL.
+ * client, no API calls — the WebView just loads the real URL.
  *
  * H5 GUARD (2026-12-08 — Weekly Rewards raw-JSON bug): the WebView
  * NEVER loads an API URL and NEVER renders a raw JSON error body.
@@ -65,20 +65,19 @@ import com.vybed.app.ui.theme.VybeDColors
  * [authHeaders] once the backend connects (empty until then).
  */
 object H5Pages {
-    /** Page key -> local placeholder URL. */
+    /** Page key -> real H5 URL on vybed.pages.dev (verified HTTP 200). */
     val urls: Map<String, String> = mapOf(
-        "vip" to "https://example.com/vybed-h5/vip",
-        "store" to "https://example.com/vybed-h5/store",
-        "ludo" to "https://example.com/vybed-h5/ludo",
-        "girls-party" to "https://example.com/vybed-h5/girls-party",
-        "greedy-girl" to "https://example.com/vybed-h5/greedy-girl",
-        "wishing-well" to "https://example.com/vybed-h5/wishing-well",
-        "family-home" to "https://example.com/vybed-h5/family-home",
-        "family-top" to "https://example.com/vybed-h5/family-top",
-        // Events-tab pages (Party -> Events): no backend page exists for
-        // these yet either — same placeholder scheme until Phase 7.
-        "weekly-cp" to "https://example.com/vybed-h5/weekly-cp",
-        "royal-events" to "https://example.com/vybed-h5/royal-events",
+        "vip" to "https://vybed.pages.dev/vip.html",
+        "store" to "https://vybed.pages.dev/store.html",
+        "ludo" to "https://vybed.pages.dev/ludo.html",
+        "girls-party" to "https://vybed.pages.dev/girls-party.html",
+        "greedy-girl" to "https://vybed.pages.dev/greedy-girl.html",
+        "wishing-well" to "https://vybed.pages.dev/wishing-well.html",
+        "family-home" to "https://vybed.pages.dev/family-detail.html",
+        "family-top" to "https://vybed.pages.dev/top-families.html",
+        // Events-tab pages (Party -> Events).
+        "weekly-cp" to "https://vybed.pages.dev/weekly-cp.html",
+        "royal-events" to "https://vybed.pages.dev/royal-events.html",
     )
 
     /** Page key -> header title shown above the WebView. */
@@ -95,9 +94,9 @@ object H5Pages {
         "royal-events" to "Royal Events",
     )
 
-    /** Placeholder URL for [key]; unknown keys fall back to the H5 root. */
+    /** Real H5 URL for [key]; unknown keys fall back to the H5 root. */
     fun urlFor(key: String): String =
-        urls[key] ?: "https://example.com/vybed-h5"
+        urls[key] ?: "https://vybed.pages.dev"
 
     /** Header title for [key]; unknown keys show the key itself. */
     fun titleFor(key: String): String = titles[key] ?: key
@@ -109,9 +108,8 @@ object H5Pages {
  * - JavaScript enabled (the Dart H5 pages need it).
  * - Loading indicator while the page loads.
  * - Error state ("Page failed to load" + Retry) when the page errors —
- *   local only, no server involved. The placeholder URLs are not real
- *   pages yet, so the error state is the expected local behaviour until
- *   the real R2 URLs land.
+ *   the URLs are the real vybed.pages.dev pages, so an error here
+ *   means the page (or the network) really failed, not a placeholder.
  * - System back goes back inside the WebView when it can, else closes
  *   the screen (same [onBack] as the header back button, through the
  *   [NavGuard] like the other sub-screens — Wallet/Settings pattern).
@@ -258,8 +256,8 @@ fun H5Screen(
                                     request: WebResourceRequest?,
                                     errorResponse: android.webkit.WebResourceResponse?,
                                 ) {
-                                    // Placeholder URLs are not real pages
-                                    // yet (404) — show the local error state.
+                                    // Real page returned an HTTP error —
+                                    // show the error state.
                                     if (request?.isForMainFrame == true &&
                                         (errorResponse?.statusCode ?: 200) >= 400
                                     ) {

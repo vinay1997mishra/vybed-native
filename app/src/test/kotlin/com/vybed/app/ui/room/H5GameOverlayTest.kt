@@ -17,7 +17,11 @@ class H5GameOverlayTest {
         assertEquals(listOf("girls-party", "greedy-girl"), H5_GAME_OVERLAY_KEYS)
         assertEquals("Girls Party", h5GameOverlayTitle("girls-party"))
         assertEquals("Greedy Girl", h5GameOverlayTitle("greedy-girl"))
-        // Placeholder URLs are untouched by this batch.
-        assertTrue(com.vybed.app.ui.h5.H5Pages.urlFor("girls-party").startsWith("https://example.com/"))
+        // Real H5 URLs (2026-12-08) — no example.com placeholder left.
+        assertEquals(
+            "https://vybed.pages.dev/girls-party.html",
+            com.vybed.app.ui.h5.H5Pages.urlFor("girls-party"),
+        )
+        assertTrue(com.vybed.app.ui.h5.H5Pages.urlFor("greedy-girl").startsWith("https://vybed.pages.dev/"))
     }
 }
