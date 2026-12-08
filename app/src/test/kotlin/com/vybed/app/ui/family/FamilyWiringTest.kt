@@ -562,7 +562,7 @@ class FamilyWiringTest {
         assertEquals("fam-1", remote.weekly("fam-1")?.familyId)
         assertEquals(listOf("fam-1"), fake.lastCall("familyWeekly")?.args)
         assertTrue(remote.drawRecords("fam-1")!!.ok)
-        assertEquals(listOf("fam-1"), fake.lastCall("familyLuckyDrawRecords")?.args)
+        assertEquals(listOf("fam-1", 100), fake.lastCall("familyLuckyDrawRecords")?.args)
         assertTrue(remote.updateNotice(userId, "hi"))
         assertEquals(listOf(userId, "hi"), fake.lastCall("updateFamilyNotice")?.args)
         assertEquals("New", remote.updateNameTag(userId, "New", "NEW")?.name)

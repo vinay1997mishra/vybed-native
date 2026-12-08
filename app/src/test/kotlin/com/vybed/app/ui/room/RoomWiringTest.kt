@@ -700,7 +700,8 @@ class RoomWiringTest {
         val after = baseState().withGiftRankingApplied(response)
         assertEquals(1, after.giftRanking.size)
         assertEquals("u2", after.giftRanking[0].userId)
-        assertEquals(baseState(), baseState().withGiftRankingApplied(null))
+        val base = baseState()
+        assertEquals(base, base.withGiftRankingApplied(null))
     }
 
     @Test
@@ -733,7 +734,8 @@ class RoomWiringTest {
             ),
         )
         assertEquals(listOf("b1", "b2"), after.serverBanners.map { it.id })
-        assertEquals(baseState(), baseState().withBannersApplied(null, null))
+        val base = baseState()
+        assertEquals(base, base.withBannersApplied(null, null))
     }
 
     @Test
@@ -759,7 +761,8 @@ class RoomWiringTest {
         assertEquals("Song", withBgm.roomBgm?.songTitle)
         val cleared = withBgm.withBgmApplied(RoomBgmResponse(ok = true, bgm = null))
         assertNull(cleared.roomBgm)
-        assertEquals(baseState(), baseState().withBgmApplied(null))
+        val base = baseState()
+        assertEquals(base, base.withBgmApplied(null))
     }
 
     @Test
@@ -823,7 +826,8 @@ class RoomWiringTest {
         assertEquals(5, open.pouchSlots)
         val closed = open.withPouchApplied(LuckyPouchResponse(ok = true, pouch = null))
         assertFalse(closed.pouchActive)
-        assertEquals(baseState(), baseState().withPouchApplied(null))
+        val base = baseState()
+        assertEquals(base, base.withPouchApplied(null))
     }
 
     @Test
@@ -833,7 +837,8 @@ class RoomWiringTest {
         )
         assertTrue(after.rocketCanClaim)
         assertTrue(after.rocketRewardReached)
-        assertEquals(baseState(), baseState().withRocketRewardApplied(null))
+        val base = baseState()
+        assertEquals(base, base.withRocketRewardApplied(null))
     }
 
     // ---- Full refresh fan-out ----
