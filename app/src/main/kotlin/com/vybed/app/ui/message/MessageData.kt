@@ -493,6 +493,15 @@ class MessageStore(
     private val api: BackendApi? = null,
     private val userId: String? = null,
     prefsOverride: SharedPreferences? = null,
+    /**
+     * Global Block enforcement (gap e): when supplied, a DM (text,
+     * gift or envelope) to a blocked user is refused BEFORE any send
+     * — local or server — with the same plain-words error the server
+     * returns for `blocked_user`. The UI passes
+     * `BlocklistStore.isBlocked`; tests pass a lambda. Null = no
+     * local check (the server `blocked_user` error still applies).
+     */
+    private val isUserBlocked: ((String) -> Boolean)? = null,
 ) {
     companion object {
         private const val KEY_MESSAGE_JSON = "message_state_v1"
@@ -855,6 +864,18 @@ class MessageStore(
     }
 
     /**
+     * Refuses a DM to a user I blocked (gap e): nothing is sent and
+     * [lastError] carries the plain-words "You can't message this
+     * user". The server enforces the other direction (`blocked_user`
+     * when THEY blocked me) — this is the local half.
+     */
+    private fun blockedByMe(id: String): Boolean {
+        if (isUserBlocked?.invoke(id) != true) return false
+        lastError = mapServerError("blocked_user")
+        return true
+    }
+
+    /**
      * Flutter `ConversationScreen._send` (audit §3 row 32): server
      * `sendDirectMessage` first, then the local leg with the
      * returned `message_id` stamped as [DmMessage.serverId].
@@ -863,6 +884,7 @@ class MessageStore(
      */
     suspend fun sendMessage(id: String, text: String): Boolean {
         if (text.isBlank()) return false
+        if (blockedByMe(id)) return false
         if (!isConnected) return sendText(id, text)
         val response = safeApi {
             sendDirectMessage(userId.orEmpty(), id, text.trim())
@@ -891,6 +913,7 @@ class MessageStore(
      * Disconnected → the local leg, exactly as before.
      */
     suspend fun sendGiftMessage(id: String, gift: GiftItem): Boolean {
+        if (blockedByMe(id)) return false
         if (!isConnected) {
             sendGift(id, gift)
             return true
@@ -925,6 +948,7 @@ class MessageStore(
      */
     suspend fun sendEnvelopeMessage(id: String, total: Long, slots: Int): Boolean {
         if (total <= 0L || slots !in 1..20 || total < slots) return false
+        if (blockedByMe(id)) return false
         if (!isConnected) return sendEnvelope(id, total, slots)
         val response = safeApi { sendInboxRedEnvelope(userId.orEmpty(), id, total) }
         if (response?.ok != true) {

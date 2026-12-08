@@ -242,6 +242,17 @@ fun RoomScreen(
     // Blocklist (singleton, one source of truth).
     val blocklistStore = remember(context) { BlocklistStore.get(context) }
     val blockedUsers by blocklistStore.entries.collectAsState()
+    val blockedUserIds = remember(blockedUsers) { blockedUsers.map { it.userId }.toSet() }
+    // Global Block gap d: a blocked user's chat lines, gift lines
+    // and entry effect never render in this room.
+    val visibleMessages = remember(uiState.messages, blockedUserIds) {
+        filterRoomMessages(uiState.messages, blockedUserIds)
+    }
+    // Global Block gap b: pull the server blocklist when the room
+    // opens (connected only — disconnected this does nothing).
+    LaunchedEffect(viewModel.isServerConnected) {
+        if (viewModel.isServerConnected) viewModel.refreshBlocklist(blocklistStore)
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
@@ -360,8 +371,9 @@ fun RoomScreen(
                 // already seated) instead of a flat Boolean — a flat
                 // false is what turns into a wrong "not available".
                 when (val result = viewModel.tryTakeSeat(index)) {
-                    SeatJoinResult.OK -> viewModel.showEntryEffect(viewModel.myDisplayName, myVehicleEmoji())
+                    SeatJoinResult.OK -> viewModel.showEntryEffect(viewModel.myDisplayName, myVehicleEmoji(), viewModel.myUserId)
                     SeatJoinResult.BANNED -> notice("You are banned from this room.")
+                    SeatJoinResult.KICKED -> notice("You were kicked from this room. Try again later.")
                     SeatJoinResult.LOCKED -> notice("That seat is locked.")
                     SeatJoinResult.FULL -> notice("That seat is not available.")
                     SeatJoinResult.ALREADY_SEATED -> notice("You are already seated — tap your seat to open your profile card.")
@@ -752,7 +764,7 @@ fun RoomScreen(
                 // line appends without re-laying out the old ones, and a
                 // chat clear never reuses the wrong item slots (blink fix).
                 RoomChatList(
-                    messages = uiState.messages,
+                    messages = visibleMessages,
                     ownerName = room.ownerName,
                     ownerId = room.ownerUserId,
                     adminUserIds = uiState.adminUserIds,
@@ -1143,6 +1155,7 @@ fun RoomScreen(
                                 viewModel.showEntryEffect(
                                     seatName(guestId),
                                     guestVehicleEmoji(),
+                                    guestId,
                                 )
                             },
                         )
@@ -1183,10 +1196,22 @@ fun RoomScreen(
                             onClose = ::closeSheet,
                         )
                         RoomSheet.ROOM_BLACKLIST -> RoomBlacklistScreen(
+                            // Permanent kicks land in the banned set,
+                            // so they show here until the owner
+                            // unblocks them (kick popup -> Block List).
+                            initialEntries = uiState.bannedUserIds.map { id ->
+                                RoomBlacklistEntry(
+                                    userId = id,
+                                    displayName = uiState.memberNames[id] ?: seatName(id),
+                                    publicId = id,
+                                )
+                            },
                             isAdmin = canManageRoom(
                                 viewModel.isRoomOwner,
                                 viewModel.myUserId in uiState.adminUserIds,
                             ),
+                            onBlock = { viewModel.banUser(it) },
+                            onUnblock = { viewModel.unbanUser(it) },
                             onBack = ::closeSheet,
                         )
                         RoomSheet.ROCKET_LEVEL -> RocketLevelScreen(
@@ -1274,8 +1299,11 @@ fun RoomScreen(
             }
 
             // ---- Vehicle entry overlay (native animation, taps pass through) ----
+            // A blocked user's entry effect never shows (gap d).
             EntryEffectOverlay(
-                effect = entryEffect,
+                effect = entryEffect?.takeIf {
+                    it.userId.isNullOrBlank() || it.userId !in blockedUserIds
+                },
                 onClear = { viewModel.clearEntryEffect() },
             )
         }

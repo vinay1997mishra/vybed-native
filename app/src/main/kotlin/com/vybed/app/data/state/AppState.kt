@@ -85,6 +85,14 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
     /** Application context, for singleton stores that need one (GiftHistoryStore). */
     val appContext: Context = context.applicationContext
 
+    /**
+     * The attached server client, if the connect step supplied one
+     * (null = disconnected). Screens that sync with the server (e.g.
+     * the Blocklist screen's unblock) read it through here instead of
+     * growing their own client.
+     */
+    fun backendApi(): BackendApi? = backendApi
+
     private val _isAuthenticated = MutableStateFlow(false)
     /** True once a local sign-in has happened (or was restored). */
     val isAuthenticated: StateFlow<Boolean> = _isAuthenticated.asStateFlow()

@@ -63,11 +63,13 @@ import com.vybed.app.ui.theme.VybeDColors
  * (Flutter `setRoomControl(banned: …)` / audit §2 row 22 — the API
  * parameter exists, no VM function and no UI existed in native).
  *
- * Local state until connect-time: block/unblock/chat-ban apply on
- * this device; the seams are [onBlock], [onUnblock] and
- * [onChatBanChanged] (the server calls are `removeRoomMember(ban:
- * true)`, `unblockRoomMember` and `setRoomControl(banned:)` —
- * `BackendApi.kt:259/343/346/265`, all present, unwired).
+ * Wiring (kick popup → Permanent kick): the room screen seeds
+ * [initialEntries] from the ViewModel's banned set, and [onBlock] /
+ * [onUnblock] go through the ViewModel (`banUser` / `unbanUser` —
+ * owner-only, server-synced). Both return false when the caller may
+ * not manage bans, and then the local row is left untouched and a
+ * denial notice shows instead — a failed unblock must never hide a
+ * ban that is still on the server.
  */
 
 /** One room-blacklisted user (server shape, local values). */
@@ -117,13 +119,16 @@ fun toggleRoomChatBan(
 fun RoomBlacklistScreen(
     initialEntries: List<RoomBlacklistEntry> = emptyList(),
     isAdmin: Boolean = true,
-    onBlock: (String) -> Unit = {},
-    onUnblock: (String) -> Unit = {},
+    onBlock: (String) -> Boolean = { true },
+    onUnblock: (String) -> Boolean = { true },
     onChatBanChanged: (String, Boolean) -> Unit = { _, _ -> },
     onBack: () -> Unit,
 ) {
-    // Local entries until connect-time (the server list replaces
-    // this seed when `roomBlacklist` is wired in).
+    // Entries are seeded from the ViewModel's banned set by the
+    // caller (the room screen); block/unblock go through [onBlock] /
+    // [onUnblock] and only change this local list when the call
+    // succeeds — the chat-ban toggle stays local until connect-time
+    // (`setRoomControl(banned:)` is still unwired).
     var entries by remember { mutableStateOf(initialEntries) }
     var blockIdText by remember { mutableStateOf("") }
     var confirmBlockId by remember { mutableStateOf<String?>(null) }
@@ -162,7 +167,7 @@ fun RoomBlacklistScreen(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = if (isAdmin) {
-                    "Local only — blocks apply on this device until the server connects."
+                    "Blocked users cannot rejoin this room until the owner unblocks them."
                 } else {
                     "Only the room owner and admins can manage the blacklist."
                 },
@@ -295,9 +300,12 @@ fun RoomBlacklistScreen(
                             }
                             TextButton(
                                 onClick = {
-                                    entries = unblockRoomBlacklistEntry(entries, entry.userId)
-                                    onUnblock(entry.userId)
-                                    notice = "Unblocked ${entry.displayName} (local only)"
+                                    if (onUnblock(entry.userId)) {
+                                        entries = unblockRoomBlacklistEntry(entries, entry.userId)
+                                        notice = "Unblocked ${entry.displayName}"
+                                    } else {
+                                        notice = "Only the room owner can remove bans."
+                                    }
                                 },
                             ) {
                                 Text("Unblock", color = VybeDColors.Gold)
@@ -320,17 +328,20 @@ fun RoomBlacklistScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        entries = addRoomBlacklistEntry(
-                            entries,
-                            RoomBlacklistEntry(
-                                userId = typedId,
-                                displayName = "User",
-                                publicId = typedId,
-                            ),
-                        )
-                        onBlock(typedId)
-                        blockIdText = ""
-                        notice = "Blocked $typedId (local only)"
+                        if (onBlock(typedId)) {
+                            entries = addRoomBlacklistEntry(
+                                entries,
+                                RoomBlacklistEntry(
+                                    userId = typedId,
+                                    displayName = "User",
+                                    publicId = typedId,
+                                ),
+                            )
+                            blockIdText = ""
+                            notice = "Blocked $typedId"
+                        } else {
+                            notice = "Only the room owner can ban users."
+                        }
                         confirmBlockId = null
                     },
                 ) {

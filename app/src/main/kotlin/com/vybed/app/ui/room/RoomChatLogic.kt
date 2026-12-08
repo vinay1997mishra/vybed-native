@@ -187,6 +187,19 @@ enum class ChatMessageOption { COPY, REPORT }
 fun chatMessageOptions(): List<ChatMessageOption> =
     listOf(ChatMessageOption.COPY, ChatMessageOption.REPORT)
 
+/**
+ * Blocked-user filter for the room chat list (Global Block gap d):
+ * a line whose sender is on my blocklist never renders — chat lines
+ * and server gift lines both carry [LocalChatMessage.senderId].
+ * System lines with no sender (welcome / announcements / my own
+ * gift lines) always stay.
+ */
+fun filterRoomMessages(
+    messages: List<LocalChatMessage>,
+    blockedUserIds: Set<String>,
+): List<LocalChatMessage> =
+    messages.filter { it.senderId.isNullOrBlank() || it.senderId !in blockedUserIds }
+
 // ---------------------------------------------------------------------------
 // Generic top-banner queue (gift / lucky / game / rocket / vip / event)
 // ---------------------------------------------------------------------------
