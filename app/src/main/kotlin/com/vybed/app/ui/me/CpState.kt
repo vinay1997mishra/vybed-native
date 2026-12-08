@@ -1,5 +1,7 @@
 package com.vybed.app.ui.me
 
+import com.vybed.app.ui.room.dedupeByUserId
+
 /**
  * CP state machines — Phase 8 follow-up (Social gaps). Pure Kotlin,
  * JVM-testable; the [CpStore] class only persists these states in prefs.
@@ -189,11 +191,14 @@ fun loveDays(activatedAtMillis: Long, nowMillis: Long): Int {
  * level DESC, intimacy DESC, updated_at ASC. Server rows already
  * arrive in this order (with 1-based `rank`); the local sort only
  * re-applies the same order so connect-time rows are never re-sorted
- * away from server rank.
+ * away from server rank. One pair, one row: the same pair twice
+ * (either order — A|B and B|A are the same pair) keeps its first,
+ * best-ranked row; every other pair stays.
  */
 fun sortCpRanking(entries: List<CpRankingEntry>, nowMillis: Long): List<CpRankingEntry> =
-    entries.sortedWith(
-        compareByDescending<CpRankingEntry> { it.level }
-            .thenByDescending { it.intimacy }
-            .thenBy { it.updatedAtMillis },
-    )
+    dedupeByUserId(entries) { "${minOf(it.userA, it.userB)}|${maxOf(it.userA, it.userB)}" }
+        .sortedWith(
+            compareByDescending<CpRankingEntry> { it.level }
+                .thenByDescending { it.intimacy }
+                .thenBy { it.updatedAtMillis },
+        )

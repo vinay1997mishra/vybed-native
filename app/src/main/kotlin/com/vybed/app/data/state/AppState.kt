@@ -51,6 +51,7 @@ class AppState(context: Context) {
         private const val KEY_VIP_LEVEL = "vip_level"
         private const val KEY_BGM_VOLUME = "bgm_volume"
         private const val KEY_BGM_MUTED = "bgm_muted"
+        private const val KEY_ROOM_THEME_PREFIX = "room_theme_"
         private const val KEY_WALLET_TX = "wallet_tx_v1"
 
         /** Local demo balance, $1 = 8,000,000 coins scale. Local only. */
@@ -62,6 +63,9 @@ class AppState(context: Context) {
 
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** Application context, for singleton stores that need one (GiftHistoryStore). */
+    val appContext: Context = context.applicationContext
 
     private val _isAuthenticated = MutableStateFlow(false)
     /** True once a local sign-in has happened (or was restored). */
@@ -267,6 +271,21 @@ class AppState(context: Context) {
         prefs.edit().putBoolean(KEY_BGM_MUTED, muted).apply()
     }
 
+    /**
+     * Room theme chosen for a room, persisted per room id (Mr. Wrong,
+     * 2026-12-08 ~13:52 IST: theme show hote hi gayab nahi honi
+     * chahiye — room wapas aane par bhi wahi theme rahe). Raw stored
+     * string; callers normalise it (unknown ids fall back to OFFICIAL).
+     * Null when no theme was ever chosen for this room.
+     */
+    fun savedRoomThemeId(roomId: String): String? =
+        prefs.getString(KEY_ROOM_THEME_PREFIX + roomId, null)?.takeIf { it.isNotBlank() }
+
+    /** Persists the room theme chosen for a room id. */
+    fun saveRoomThemeId(roomId: String, themeId: String) {
+        prefs.edit().putString(KEY_ROOM_THEME_PREFIX + roomId, themeId).apply()
+    }
+
     private val _avatarKey = MutableStateFlow<String?>(null)
     val avatarKey: StateFlow<String?> = _avatarKey.asStateFlow()
 
@@ -362,6 +381,25 @@ class AppState(context: Context) {
         return true
     }
 
+    /**
+     * Changes the local user id — Owner Panel "Change my ID"
+     * (Mr. Wrong, 2026-12-08 — FINAL): the room ID IS the owner ID,
+     * so the caller ([RoomViewModel.changeOwnerId]) moves the room id
+     * to this same number at once. Persists KEY_USER_ID, so a login
+     * restore ([restoreSession]) keeps the new id. Returns false —
+     * and changes NOTHING — when the id is invalid
+     * ([normalizeOwnerId]); returns true when the id is already the
+     * current one (nothing to persist). Local only — the server syncs
+     * it when the backend connects.
+     */
+    fun updateUserId(newId: String): Boolean {
+        val normalized = normalizeOwnerId(newId) ?: return false
+        if (normalized == _userId.value) return true
+        prefs.edit().putString(KEY_USER_ID, normalized).apply()
+        _userId.value = normalized
+        return true
+    }
+
     /** Signs out: clears the local flag + saved profile, resets all flows. */
     fun signOut() {
         prefs.edit().clear().apply()
@@ -407,3 +445,29 @@ fun applyCoinDelta(balance: Long, delta: Long): Long? {
     val next = balance + delta
     return if (next < 0L) null else next
 }
+
+/**
+ * Owner ID validation + normalization (Mr. Wrong, 2026-12-08
+ * ~13:43 IST — FINAL; supersedes the "1–9 digits" brief in the
+ * first version of this task):
+ *
+ * - 1-digit IDs ("5", "7") ARE allowed — NO minimum length and NO
+ *   maximum length cap. Digits only.
+ * - Empty rejects; letters / symbols reject.
+ * - All-zeros ("0", "000") reject: normalizing strips leading zeros
+ *   and nothing is left ("koi digits hi nahi bachte").
+ * - Leading zeros are stripped on normalize ("05" -> "5"), so the
+ *   stored id is never padded — a 1-digit id shows as-is, like the
+ *   internal id (no padding, no minimum length).
+ *
+ * Returns the id to store, or null when the input is not a usable id.
+ * Pure + unit-testable (no Android runtime).
+ */
+fun normalizeOwnerId(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty() || !trimmed.all { it.isDigit() }) return null
+    return trimmed.trimStart('0').ifEmpty { null }
+}
+
+/** True when [id] is a usable owner id (see [normalizeOwnerId]). */
+fun isValidOwnerId(id: String): Boolean = normalizeOwnerId(id) != null

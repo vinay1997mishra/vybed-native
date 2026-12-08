@@ -5,6 +5,7 @@ import com.vybed.app.data.jsonEscape
 import com.vybed.app.data.jsonLongField
 import com.vybed.app.data.jsonStringField
 import com.vybed.app.data.splitTopLevelObjects
+import com.vybed.app.ui.room.dedupeByUserId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,6 +53,9 @@ fun parseVisitors(raw: String?): List<VisitorEntry> {
                 visitedAtMillis = jsonLongField(obj, "visited_at"),
             )
         }.sortedByDescending { it.visitedAtMillis }
+            // One visitor, one row: a stale stored list may hold the
+            // same user twice — the newest visit wins, nobody is dropped.
+            .let { dedupeByUserId(it) { entry -> entry.userId } }
     } catch (_: Exception) {
         emptyList()
     }

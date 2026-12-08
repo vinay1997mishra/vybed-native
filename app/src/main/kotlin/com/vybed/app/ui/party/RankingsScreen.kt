@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
+import com.vybed.app.ui.room.dedupeByUserId
 import com.vybed.app.ui.theme.VybeDColors
 
 /**
@@ -70,12 +71,16 @@ private enum class RankingPeriod(val label: String) {
 }
 
 /** Deterministic local ordering for [period] — same rooms, new order. */
-private fun rankedRooms(rooms: List<RoomItem>, period: RankingPeriod): List<RoomItem> =
-    when (period) {
-        RankingPeriod.DAILY -> rooms.sortedByDescending { it.online }
-        RankingPeriod.WEEKLY -> rooms.sortedByDescending { it.online * it.seatCount }
-        RankingPeriod.MONTHLY -> rooms.sortedByDescending { it.seatCount * 100 + it.online }
+private fun rankedRooms(rooms: List<RoomItem>, period: RankingPeriod): List<RoomItem> {
+    // One room, one row: the same room id twice ranks once, every
+    // other room stays (first occurrence wins, order kept pre-sort).
+    val unique = dedupeByUserId(rooms) { it.id }
+    return when (period) {
+        RankingPeriod.DAILY -> unique.sortedByDescending { it.online }
+        RankingPeriod.WEEKLY -> unique.sortedByDescending { it.online * it.seatCount }
+        RankingPeriod.MONTHLY -> unique.sortedByDescending { it.seatCount * 100 + it.online }
     }
+}
 
 private val RankGold = Color(0xFFFFD54A)
 private val RankSilver = Color(0xFFC0C0C0)

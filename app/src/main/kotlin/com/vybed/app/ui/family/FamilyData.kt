@@ -3,6 +3,7 @@ package com.vybed.app.ui.family
 import android.content.Context
 import com.vybed.app.data.state.AppState
 import com.vybed.app.data.state.WalletTx
+import com.vybed.app.ui.room.dedupeByUserId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -528,6 +529,9 @@ class FamilyStore(context: Context) {
     private fun load(): Family? {
         val raw = prefs.getString(KEY_FAMILY_JSON, null) ?: return null
         return runCatching { json.decodeFromString<Family>(raw) }.getOrNull()
+            // One member, one row: a persisted list from an older
+            // build may hold the same member id twice.
+            ?.let { it.copy(members = dedupeByUserId(it.members) { member -> member.id }) }
     }
 
     private fun save(family: Family?) {
@@ -573,10 +577,14 @@ class FamilyStore(context: Context) {
 
     /** Joins a placeholder family — the user becomes a Member of it. */
     fun joinFamily(template: Family, yourName: String): Family {
+        // One member, one row: re-joining a family that already lists
+        // "you" must not add a second "you" — the first row wins.
         val joined = template.copy(
-            members = template.members + FamilyMember(
-                id = "you", name = yourName, role = FamilyRole.MEMBER, isYou = true,
-            ),
+            members = dedupeByUserId(
+                template.members + FamilyMember(
+                    id = "you", name = yourName, role = FamilyRole.MEMBER, isYou = true,
+                ),
+            ) { it.id },
         )
         save(joined)
         return joined

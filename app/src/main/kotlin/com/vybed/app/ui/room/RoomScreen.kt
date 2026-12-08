@@ -1,6 +1,12 @@
 package com.vybed.app.ui.room
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,9 +75,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vybed.app.data.state.AppState
+import com.vybed.app.ui.gifts.GiftCategory
 import com.vybed.app.ui.me.VipCatalog
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
+import com.vybed.app.ui.settings.BlocklistStore
 import com.vybed.app.ui.store.CosmeticsStore
 import com.vybed.app.ui.store.StoreCatalog
 import com.vybed.app.ui.components.UserAvatar
@@ -83,7 +91,7 @@ import kotlinx.coroutines.launch
 private enum class RoomSheet {
     NONE, GIFT, EMOJI, BGM, TOOLS, SETTINGS, ADMIN, ROCKET,
     LUCKY_NUMBER, LUCKY_POUCH, SEAT, BLOCK_EFFECTS, REPORT, MESSAGES,
-    PUBLIC_SCREEN, OWNER_PANEL,
+    PUBLIC_SCREEN, OWNER_PANEL, TREASURY,
 }
 
 /**
@@ -123,6 +131,7 @@ fun RoomScreen(
     appState: AppState,
     onClose: () -> Unit,
     onMinimize: (() -> Unit)? = null,
+    onOwnerIdChanged: ((oldId: String, newId: String) -> Unit)? = null,
 ) {
     val viewModel: RoomViewModel = viewModel(
         factory = RoomViewModel.factory(room, appState),
@@ -135,16 +144,32 @@ fun RoomScreen(
     // Lucky gift display (local only): top banner, blue send strip,
     // prize pool (in the GiftPanel) and the Combo button.
     val luckyWin by viewModel.luckyWin.collectAsState()
-    val luckyBanner by viewModel.luckyBanner.collectAsState()
+    val winOrb by viewModel.winOrb.collectAsState()
+    val coinRain by viewModel.coinRain.collectAsState()
+    // The top banner is GLOBAL (video UPDATE §5 + 13:19 clarification):
+    // the shared broadcast flow is the single rendered source — the
+    // winning room sees its own win through it too, so the local
+    // luckyBanner slot is never rendered (that would double the
+    // banner in the winning room).
+    val globalLuckyBanner by LuckyWinBroadcast.banner.collectAsState()
+    val luckyPackagesActive by viewModel.luckyPackagesActive.collectAsState()
     val lastSentGift by viewModel.lastSentGift.collectAsState()
     val myVipLevel by appState.vipLevel.collectAsState()
     // Equipped cosmetics (vehicle for the entry effect).
     val context = LocalContext.current
     val cosmeticsStore = remember(context) { CosmeticsStore(context) }
+    // Owner Panel Treasury + blocklist (singletons, one source of truth).
+    val treasuryStore = remember(context) { TreasuryStore.get(context) }
+    val blocklistStore = remember(context) { BlocklistStore.get(context) }
+    val blockedUsers by blocklistStore.entries.collectAsState()
+    val myCoins by appState.coins.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
     var sheet by remember { mutableStateOf(RoomSheet.NONE) }
+    // Which GiftPanel tab opens: POPULAR from the bottom-bar gift
+    // button, LUCKY from the orange packages banner.
+    var giftInitialTab by remember { mutableStateOf(GiftCategory.POPULAR) }
     var settingsSection by remember { mutableStateOf(RoomSettingsSection.GENERAL) }
     var adminUserId by remember { mutableStateOf<String?>(null) }
     var showRanking by remember { mutableStateOf(false) }
@@ -223,13 +248,18 @@ fun RoomScreen(
             index in uiState.lockedSeats -> notice("That seat is locked.")
             isSeated -> notice("You are already seated — tap your seat to stand up.")
             else -> {
-                // A banned user cannot sit back down (owner panel ban).
-                if (!viewModel.sitDown()) {
-                    notice("You are banned from this room.")
-                } else {
-                    // Phase 8: I ride in on my vehicle (equipped one, else
-                    // my VIP-level vehicle). Blocked effects never show.
-                    viewModel.showEntryEffect(viewModel.myDisplayName, myVehicleEmoji())
+                // Checked seat join (dedup work): tryTakeSeat says WHY
+                // a seat refuses (banned / locked / full / occupied /
+                // already seated) instead of a flat Boolean — a flat
+                // false is what turns into a wrong "not available".
+                when (val result = viewModel.tryTakeSeat(index)) {
+                    SeatJoinResult.OK -> viewModel.showEntryEffect(viewModel.myDisplayName, myVehicleEmoji())
+                    SeatJoinResult.BANNED -> notice("You are banned from this room.")
+                    SeatJoinResult.LOCKED -> notice("That seat is locked.")
+                    SeatJoinResult.FULL -> notice("That seat is not available.")
+                    SeatJoinResult.ALREADY_SEATED -> notice("You are already seated — tap your seat to stand up.")
+                    // Occupied seat: admin sheet, as `index < seatedList.size` does above.
+                    SeatJoinResult.OCCUPIED -> Unit
                 }
             }
         }
@@ -292,11 +322,18 @@ fun RoomScreen(
     BackHandler(enabled = showRanking) { showRanking = false }
     BackHandler(enabled = showGames) { showGames = false }
 
-    // The top Lucky banner hides itself after 6s; a new big win
-    // restarts the timer (the key is the banner itself).
-    LaunchedEffect(luckyBanner) {
-        if (luckyBanner != null) {
-            delay(6_000)
+    // The global top Lucky banner slides in from the right, holds
+    // 2s (LUCKY_TOP_BANNER_HOLD_MS), then slides out to the left —
+    // it NEVER stays on screen permanently. A new big win anywhere
+    // restarts the timer (the key is the banner itself); banners
+    // never stack. `lastTopBanner` keeps the banner for the exit
+    // animation (the shared flow is already null by then).
+    var lastTopBanner by remember { mutableStateOf<LuckyBanner?>(null) }
+    LaunchedEffect(globalLuckyBanner) {
+        if (globalLuckyBanner != null) {
+            lastTopBanner = globalLuckyBanner
+            delay(LUCKY_TOP_BANNER_SLIDE_MS + LUCKY_TOP_BANNER_HOLD_MS)
+            LuckyWinBroadcast.dismiss()
             viewModel.dismissLuckyBanner()
         }
     }
@@ -403,11 +440,54 @@ fun RoomScreen(
                     }
                 }
 
-                // ---- Lucky top banner (big win, video §1) ----
-                // One banner at a time: the ViewModel keeps a single
-                // slot, the latest big win replaces the one showing.
-                if (luckyBanner != null) {
-                    LuckyTopBanner(banner = luckyBanner!!)
+                // ---- "Large lucky packages!" banner (orange, video UPDATE §5) ----
+                // SHARED top slot (Mr. Wrong, 2026-12-08 ~13:36 IST):
+                // the room-top holds ONE banner at a time — Lucky,
+                // rocket, game — one after another, never stacked.
+                // The transient top banner wins while it shows; the
+                // packages banner only fills the slot when it is free.
+                // (Rocket/game have no banner yet — when one is added
+                // it MUST render in this same slot, never a second one.)
+                // Same slide animation as every top banner: right se
+                // aao → ruko → left me jao (13:37 IST).
+                AnimatedVisibility(
+                    visible = globalLuckyBanner == null && luckyPackagesActive,
+                    enter = slideInHorizontally(
+                        animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS),
+                        initialOffsetX = { it },
+                    ) + fadeIn(animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS)),
+                    exit = slideOutHorizontally(
+                        animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS),
+                        targetOffsetX = { -it },
+                    ) + fadeOut(animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS)),
+                ) {
+                    LuckyPackagesBanner(
+                        packagesActive = true,
+                        onClick = {
+                            giftInitialTab = GiftCategory.LUCKY
+                            sheet = RoomSheet.GIFT
+                        },
+                    )
+                }
+
+                // ---- Lucky top banner (big win, video §1) — GLOBAL ----
+                // Single source: LuckyWinBroadcast.banner. The local
+                // luckyBanner slot is kept in the ViewModel but is
+                // NOT rendered — rendering it too would double the
+                // banner in the winning room. Slide-in from right,
+                // hold 2s, slide-out to left (13:37 IST).
+                AnimatedVisibility(
+                    visible = globalLuckyBanner != null,
+                    enter = slideInHorizontally(
+                        animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS),
+                        initialOffsetX = { it },
+                    ) + fadeIn(animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS)),
+                    exit = slideOutHorizontally(
+                        animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS),
+                        targetOffsetX = { -it },
+                    ) + fadeOut(animationSpec = tween(LUCKY_TOP_BANNER_SLIDE_MS)),
+                ) {
+                    lastTopBanner?.let { LuckyTopBanner(banner = it) }
                 }
 
                 // ---- (b) Seats grid ----
@@ -479,7 +559,10 @@ fun RoomScreen(
                     RoomBottomButton(
                         label = "Gift",
                         icon = Icons.Default.CardGiftcard,
-                        onClick = { sheet = RoomSheet.GIFT },
+                        onClick = {
+                            giftInitialTab = GiftCategory.POPULAR
+                            sheet = RoomSheet.GIFT
+                        },
                     )
                     RoomBottomButton(
                         label = "Emoji",
@@ -551,6 +634,7 @@ fun RoomScreen(
                     when (sheet) {
                         RoomSheet.GIFT -> GiftPanel(
                             viewModel = viewModel,
+                            initialCategory = giftInitialTab,
                             onNotice = ::notice,
                             onClose = {
                                 viewModel.resetGiftCombo()
@@ -588,6 +672,87 @@ fun RoomScreen(
                                 notice("Room deleted (local only).")
                                 onClose()
                             },
+                            onOwnerIdChanged = { oldId, newId ->
+                                onOwnerIdChanged?.invoke(oldId, newId)
+                            },
+                            onOpenTreasury = { sheet = RoomSheet.TREASURY },
+                            onNotice = ::notice,
+                            onClose = ::closeSheet,
+                        )
+                        // ---- Treasury Dashboard (Owner Panel entry) ----
+                        // Dashboard -> ID search -> open user -> Manage.
+                        // All Manage actions are wired to the real local
+                        // functions here (ban/unban, block/unblock,
+                        // mute, admin, ID change with Party sync) —
+                        // nothing is left on a disabled stub.
+                        RoomSheet.TREASURY -> TreasuryDashboard(
+                            store = treasuryStore,
+                            knownUsers = uiState.seatedUserIds.map {
+                                TreasuryUser(it, seatName(it))
+                            },
+                            userName = ::seatName,
+                            myUserId = viewModel.myUserId,
+                            currentRoom = ManagedRoomVisit(
+                                roomId = room.roomNumber,
+                                roomName = uiState.roomName,
+                            ),
+                            isBanned = { it in uiState.bannedUserIds },
+                            isBlocked = { id ->
+                                blockedUsers.any { it.userId == id }
+                            },
+                            isMuted = { it in uiState.mutedUserIds },
+                            isAdmin = { it in uiState.adminUserIds },
+                            isSeated = { it in uiState.seatedUserIds },
+                            onBanToggle = { id ->
+                                if (id in uiState.bannedUserIds) {
+                                    viewModel.unbanUser(id)
+                                } else {
+                                    viewModel.banUser(id)
+                                }
+                            },
+                            onBlockToggle = { id ->
+                                if (blocklistStore.isBlocked(id)) {
+                                    blocklistStore.unblock(id)
+                                } else {
+                                    blocklistStore.block(id, seatName(id))
+                                }
+                                true
+                            },
+                            onMuteToggle = { viewModel.toggleMuteUser(it) },
+                            onAdminToggle = { viewModel.toggleAdmin(it) },
+                            onChangeId = { newId ->
+                                val oldId = uiState.room.roomNumber
+                                if (viewModel.changeOwnerId(newId)) {
+                                    onOwnerIdChanged?.invoke(oldId, newId)
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                            myWalletBalance = myCoins,
+                            onFundTreasury = { amountText ->
+                                val amount = parseTreasuryAmount(amountText)
+                                    ?: return@TreasuryDashboard "Enter an amount above 0."
+                                if (amount <= 0L) {
+                                    return@TreasuryDashboard "Enter an amount above 0."
+                                }
+                                // Cut my wallet FIRST; refund it if the
+                                // Treasury fund fails, so coins are
+                                // never lost between the two stores.
+                                if (!appState.adjustCoins(-amount)) {
+                                    return@TreasuryDashboard "Not enough coins in your wallet."
+                                }
+                                val error = treasuryStore.fund(
+                                    viewModel.myUserId,
+                                    amountText,
+                                )
+                                if (error != null) {
+                                    appState.adjustCoins(amount)
+                                    error
+                                } else {
+                                    null
+                                }
+                            },
                             onNotice = ::notice,
                             onClose = ::closeSheet,
                         )
@@ -599,7 +764,10 @@ fun RoomScreen(
                                     userName = seatName(targetId),
                                     isOwner = targetId == room.ownerUserId,
                                     viewModel = viewModel,
-                                    onSendGift = { sheet = RoomSheet.GIFT },
+                                    onSendGift = {
+                                        giftInitialTab = GiftCategory.POPULAR
+                                        sheet = RoomSheet.GIFT
+                                    },
                                     onNotice = ::notice,
                                     onClose = ::closeSheet,
                                 )
@@ -702,6 +870,23 @@ fun RoomScreen(
                         }
                     })
                 }
+            }
+
+            // ---- Gold coin rain (big win only, video UPDATE §3) ----
+            if (coinRain) {
+                GoldCoinRain(onDone = { viewModel.dismissCoinRain() })
+            }
+
+            // ---- Win orb popup (every win, video UPDATE §4) ----
+            // Separate from the blue send strip: the orb shows this
+            // send's own win ("Win 90000, 30 Times") and dismisses
+            // itself after ~3s.
+            val orbWin = winOrb
+            if (orbWin != null) {
+                WinOrbPopup(
+                    win = orbWin,
+                    onDismiss = { viewModel.dismissWinOrb() },
+                )
             }
 
             // ---- Vehicle entry overlay (native animation, taps pass through) ----

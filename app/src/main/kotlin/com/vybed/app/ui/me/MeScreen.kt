@@ -101,10 +101,13 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
     val coins by appState.coins.collectAsState()
     val diamonds by appState.diamonds.collectAsState()
     val vipLevel by appState.vipLevel.collectAsState()
-    // Active Unique ID (bought in the Unique ID store) replaces the
-    // account id in the header; re-read on every composition so a
-    // purchase in the sub-screen shows when coming back.
-    val shownId = meStore.activeUniqueId() ?: userId
+    // Header ID is ALWAYS the internal account id (Mr. Wrong,
+    // 2026-12-08 ~13:40 IST: "Andar ki id jaisi hi dikhni chahiye").
+    // A bought Unique ID stays buyable/activatable in its own
+    // screen, but it NEVER replaces the account id in the header —
+    // a second spelling of the same id is what made one user look
+    // like two users.
+    val shownId = userId
 
     // Phase 4: local sub-screen routing — "settings" / "profile" /
     // "wallet" / "store" (native Shop) / "h5-store" (web store, reached
@@ -184,7 +187,8 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
                 title = H5Pages.titleFor("store"),
                 url = H5Pages.urlFor("store"),
                 navGuard = navGuard,
-            ) { openScreen = null }
+                onBack = { openScreen = null },
+            )
             return
         }
     }

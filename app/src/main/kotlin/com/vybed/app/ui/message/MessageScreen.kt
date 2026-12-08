@@ -31,6 +31,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Verified
@@ -50,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -222,6 +225,11 @@ fun MessageScreen(navGuard: NavGuard) {
                             items(state.conversations, key = { it.id }) { conversation ->
                                 ConversationRow(
                                     conversation = conversation,
+                                    // WhatsApp-style: the inbox shows the
+                                    // Seen ticks when the last message is mine.
+                                    lastStatus = state.messages[conversation.id]
+                                        ?.lastOrNull()
+                                        ?.deliveryStatus(),
                                     onTap = {
                                         navGuard.tryNavigate {
                                             store.markRead(conversation.id)
@@ -384,6 +392,7 @@ private fun OfficialRow(onTap: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 private fun ConversationRow(
     conversation: DmConversation,
+    lastStatus: DmStatus?,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
 ) {
@@ -432,6 +441,19 @@ private fun ConversationRow(
             }
             Spacer(modifier = Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // Seen ticks, only when the last message is mine
+                // (null for incoming last messages).
+                lastStatus?.let { status ->
+                    MessageTicks(
+                        status = status,
+                        tint = if (status == DmStatus.SEEN) {
+                            SeenBlue
+                        } else {
+                            VybeDColors.Muted
+                        },
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                }
                 Text(
                     text = conversation.lastMessage.ifEmpty { "No messages yet" },
                     color = VybeDColors.Muted,
@@ -664,6 +686,30 @@ private fun ChatScreen(
     var claimTargetId by remember { mutableStateOf<String?>(null) }
     val claimTarget = claimTargetId?.let { id -> messages.firstOrNull { it.id == id } }
 
+    // Local-only delivery simulation: opening the chat means the
+    // channel is live, so my sent messages are delivered.
+    LaunchedEffect(conversation.id) {
+        store.markOutgoingDelivered(conversation.id)
+    }
+    // A NEW incoming message while the chat is open means the other
+    // side read my messages — mark them Seen. The remembered
+    // baseline (per chat) stops the first composition — seeded
+    // replies already there — from marking everything Seen at once;
+    // only a genuinely new incoming message triggers it.
+    var baselineIncomingId by remember(conversation.id) { mutableStateOf<String?>(null) }
+    val lastIncomingId = messages.lastOrNull { !it.fromMe }?.id
+    LaunchedEffect(lastIncomingId) {
+        val id = lastIncomingId ?: return@LaunchedEffect
+        if (baselineIncomingId == null) {
+            baselineIncomingId = id
+            return@LaunchedEffect
+        }
+        if (baselineIncomingId != id) {
+            baselineIncomingId = id
+            store.markOutgoingSeen(conversation.id)
+        }
+    }
+
     fun sendText() {
         if (store.sendText(conversation.id, draft)) draft = ""
     }
@@ -836,6 +882,33 @@ private fun ChatScreen(
     }
 }
 
+/**
+ * WhatsApp-style delivery ticks, outgoing messages only:
+ * single tick = Sent, double tick = Delivered, blue double tick =
+ * Seen. Incoming messages never get ticks ([DmMessage.deliveryStatus]
+ * returns null for them).
+ */
+@Composable
+private fun MessageTicks(
+    status: DmStatus,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Icon(
+        imageVector = if (status == DmStatus.SENT) Icons.Default.Done else Icons.Default.DoneAll,
+        contentDescription = when (status) {
+            DmStatus.SENT -> "Sent"
+            DmStatus.DELIVERED -> "Delivered"
+            DmStatus.SEEN -> "Seen"
+        },
+        tint = tint,
+        modifier = modifier.size(14.dp),
+    )
+}
+
+/** WhatsApp blue for Seen ticks; the muted tint for Sent/Delivered. */
+private val SeenBlue = Color(0xFF53BDEB)
+
 @Composable
 private fun TextBubble(message: DmMessage) {
     Column(
@@ -859,16 +932,33 @@ private fun TextBubble(message: DmMessage) {
             color = if (message.fromMe) VybeDColors.DarkText else Color.White,
             fontSize = 14.sp,
         )
-        Text(
-            text = message.time,
-            color = if (message.fromMe) {
-                VybeDColors.DarkText.copy(alpha = 0.7f)
-            } else {
-                VybeDColors.Muted
-            },
-            fontSize = 10.sp,
+        Row(
             modifier = Modifier.align(Alignment.End),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = message.time,
+                color = if (message.fromMe) {
+                    VybeDColors.DarkText.copy(alpha = 0.7f)
+                } else {
+                    VybeDColors.Muted
+                },
+                fontSize = 10.sp,
+            )
+            // Delivery ticks — my messages only, next to the time.
+            if (message.fromMe) {
+                Spacer(modifier = Modifier.width(4.dp))
+                val status = message.deliveryStatus() ?: DmStatus.SENT
+                MessageTicks(
+                    status = status,
+                    tint = if (status == DmStatus.SEEN) {
+                        SeenBlue
+                    } else {
+                        VybeDColors.DarkText.copy(alpha = 0.7f)
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -896,12 +986,24 @@ private fun GiftBubble(message: DmMessage) {
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
         )
-        Text(
-            text = "Gift sent (local only) • ${message.time}",
-            color = VybeDColors.Muted,
-            fontSize = 10.sp,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(top = 4.dp),
-        )
+        ) {
+            Text(
+                text = "Gift sent (local only) • ${message.time}",
+                color = VybeDColors.Muted,
+                fontSize = 10.sp,
+            )
+            if (message.fromMe) {
+                Spacer(modifier = Modifier.width(4.dp))
+                val status = message.deliveryStatus() ?: DmStatus.SENT
+                MessageTicks(
+                    status = status,
+                    tint = if (status == DmStatus.SEEN) SeenBlue else VybeDColors.Muted,
+                )
+            }
+        }
     }
 }
 
@@ -929,16 +1031,32 @@ private fun EnvelopeBubble(message: DmMessage, onTap: () -> Unit) {
             color = Color.White.copy(alpha = 0.85f),
             fontSize = 12.sp,
         )
-        Text(
-            text = if (message.envelopeClaimed) {
-                "Claimed: ${message.envelopeClaimedAmount} coins • ${message.time}"
-            } else {
-                "Tap to claim • ${message.time}"
-            },
-            color = Color.White.copy(alpha = 0.7f),
-            fontSize = 10.sp,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(top = 4.dp),
-        )
+        ) {
+            Text(
+                text = if (message.envelopeClaimed) {
+                    "Claimed: ${message.envelopeClaimedAmount} coins • ${message.time}"
+                } else {
+                    "Tap to claim • ${message.time}"
+                },
+                color = Color.White.copy(alpha = 0.7f),
+                fontSize = 10.sp,
+            )
+            if (message.fromMe) {
+                Spacer(modifier = Modifier.width(4.dp))
+                val status = message.deliveryStatus() ?: DmStatus.SENT
+                MessageTicks(
+                    status = status,
+                    tint = if (status == DmStatus.SEEN) {
+                        SeenBlue
+                    } else {
+                        Color.White.copy(alpha = 0.7f)
+                    },
+                )
+            }
+        }
     }
 }
 

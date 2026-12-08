@@ -55,6 +55,14 @@ import com.vybed.app.ui.theme.VybeDColors
  *
  * No network code lives here beyond the WebView itself: no networking
  * client, no API calls — the WebView just loads the placeholder URL.
+ *
+ * H5 GUARD (2026-12-08 — Weekly Rewards raw-JSON bug): the WebView
+ * NEVER loads an API URL and NEVER renders a raw JSON error body.
+ * [H5Guard.isApiUrl] blocks API addresses before load (and on every
+ * in-page navigation); when a loaded page turns out to be a JSON
+ * error body (`{"ok":false,"error":...}`) the screen shows the error
+ * UI instead of the raw JSON. Auth headers ride along via
+ * [authHeaders] once the backend connects (empty until then).
  */
 object H5Pages {
     /** Page key -> local placeholder URL. */
@@ -115,9 +123,21 @@ fun H5Screen(
     url: String,
     navGuard: NavGuard,
     onBack: () -> Unit,
+    /**
+     * Auth headers for the WebView request — [H5Guard.h5AuthHeaders]
+     * output. TODO-connect: empty until the backend is wired (the
+     * coordinator passes the real session token + device id then);
+     * with an empty map no header is sent and the load is unchanged.
+     */
+    authHeaders: Map<String, String> = emptyMap(),
 ) {
     var isLoading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
+    // What failed: "generic" (load / HTTP error), "api" (the URL is
+    // an API address, never a page), "json" (the page body is a raw
+    // JSON error). The overlay text follows this — raw JSON is never
+    // shown as content.
+    var errorKind by remember { mutableStateOf("generic") }
     var webView by remember { mutableStateOf<WebView?>(null) }
 
     fun goBack() {
@@ -183,10 +203,42 @@ fun H5Screen(
                                 ) {
                                     isLoading = true
                                     loadFailed = false
+                                    errorKind = "generic"
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     isLoading = false
+                                    // GUARD: a raw JSON error body (HTTP 200
+                                    // with `{"ok":false,...}`) must never
+                                    // render as a page — check the body text
+                                    // and swap in the error UI instead.
+                                    view?.evaluateJavascript(
+                                        "(function(){var t=(document.body?document.body.innerText:'').trim();" +
+                                            "return (t.charAt(0)==='{'&&(t.indexOf('\"ok\":false')!==-1" +
+                                            "||t.indexOf('\"ok\": false')!==-1||t.indexOf('\"error\"')!==-1))?1:0;})()",
+                                    ) { result ->
+                                        if (result?.trim() == "1") {
+                                            isLoading = false
+                                            errorKind = "json"
+                                            loadFailed = true
+                                        }
+                                    }
+                                }
+
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                ): Boolean {
+                                    // GUARD: never navigate the WebView to
+                                    // an API URL (in-page link / redirect).
+                                    val target = request?.url?.toString().orEmpty()
+                                    if (target.isNotEmpty() && H5Guard.isApiUrl(target)) {
+                                        isLoading = false
+                                        errorKind = "api"
+                                        loadFailed = true
+                                        return true
+                                    }
+                                    return false
                                 }
 
                                 override fun onReceivedError(
@@ -196,6 +248,7 @@ fun H5Screen(
                                 ) {
                                     if (request?.isForMainFrame == true) {
                                         isLoading = false
+                                        errorKind = "generic"
                                         loadFailed = true
                                     }
                                 }
@@ -211,11 +264,22 @@ fun H5Screen(
                                         (errorResponse?.statusCode ?: 200) >= 400
                                     ) {
                                         isLoading = false
+                                        errorKind = "generic"
                                         loadFailed = true
                                     }
                                 }
                             }
-                            loadUrl(url)
+                            // GUARD: never load an API URL — show the
+                            // error UI instead of a raw JSON body.
+                            if (H5Guard.isApiUrl(url)) {
+                                isLoading = false
+                                errorKind = "api"
+                                loadFailed = true
+                            } else if (authHeaders.isEmpty()) {
+                                loadUrl(url)
+                            } else {
+                                loadUrl(url, authHeaders)
+                            }
                             webView = this
                         }
                     },
@@ -243,7 +307,11 @@ fun H5Screen(
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
                     ) {
                         Text(
-                            "Page failed to load",
+                            when (errorKind) {
+                                "api" -> "This link is not a page"
+                                "json" -> "This page returned an error"
+                                else -> "Page failed to load"
+                            },
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
@@ -251,28 +319,39 @@ fun H5Screen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            "This H5 page is a local placeholder for now — " +
-                                "the real page comes with the backend.",
+                            when (errorKind) {
+                                "api" -> "The link points to a server address, not a page — " +
+                                    "it cannot be opened here."
+                                "json" -> "The server sent an error instead of page content. " +
+                                    "Please try again later."
+                                else -> "This H5 page is a local placeholder for now — " +
+                                    "the real page comes with the backend."
+                            },
                             color = VybeDColors.Muted,
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center,
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        OutlinedButton(
-                            onClick = {
-                                loadFailed = false
-                                isLoading = true
-                                webView?.reload()
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = null,
-                                tint = VybeDColors.Gold,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Retry", color = VybeDColors.Gold)
+                        // No Retry for an API URL — retrying the same
+                        // address can never become a page.
+                        if (errorKind != "api") {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    loadFailed = false
+                                    errorKind = "generic"
+                                    isLoading = true
+                                    webView?.reload()
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    tint = VybeDColors.Gold,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Retry", color = VybeDColors.Gold)
+                            }
                         }
                     }
                 }

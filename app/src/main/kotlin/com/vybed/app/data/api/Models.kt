@@ -556,8 +556,15 @@ data class RoomSummary(
     @SerialName("country_code")
     val countryCode: String? = null,
 ) {
-    /** Same rule as Dart `RoomSummary.roomNumber`: display ID if set, else the raw id. */
-    val roomNumber: String get() = if (!displayId.isNullOrBlank()) displayId.trim() else id
+    /**
+     * Room number shown in the UI: ALWAYS the internal id
+     * (Mr. Wrong, 2026-12-08 ~13:40 IST: "Andar ki id jaisi hi
+     * dikhni chahiye"). The display id / public id / padded form is
+     * NEVER shown — a second spelling of the same id is what made
+     * one user look like two users. [displayId] stays on the model
+     * for server parity; it is never used for display.
+     */
+    val roomNumber: String get() = id
 }
 
 /** `GET /api/rooms` response. Verified (Dart reads `['rooms']`). */

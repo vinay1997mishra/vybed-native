@@ -118,7 +118,8 @@ fun StoreScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             title = H5Pages.titleFor("store"),
             url = H5Pages.urlFor("store"),
             navGuard = navGuard,
-        ) { h5Open = false }
+            onBack = { h5Open = false },
+        )
         return
     }
     if (uniqueIdOpen) {

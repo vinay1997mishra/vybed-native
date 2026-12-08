@@ -27,9 +27,40 @@ data class RoomItem(
     val roomMode: String,
     val vipOnlyLevel: Int,
 ) {
-    /** Room number shown in the UI: the display id when set, else the id. */
-    val roomNumber: String get() = displayId?.takeIf { it.isNotBlank() } ?: id
+    /**
+     * Room number shown in the UI: ALWAYS the internal id
+     * (Mr. Wrong, 2026-12-08 ~13:40 IST: "Andar ki id jaisi hi
+     * dikhni chahiye"). The display id / public id / padded form is
+     * NEVER shown — a second spelling of the same id is what made
+     * one user look like two users. [displayId] stays on the model
+     * for server parity; it is never used for display.
+     */
+    val roomNumber: String get() = id
 }
+
+/**
+ * Single source of truth for the room-id = owner-id rule
+ * (Mr. Wrong, 2026-12-08 — FINAL): changing the owner id re-ids
+ * the room to the SAME number — [id], [displayId] and [ownerUserId]
+ * all move together, so the old number can never show anywhere.
+ * [displayId] is kept in sync but is NEVER used for display
+ * ([roomNumber] is always the internal id).
+ */
+fun RoomItem.withOwnerId(newUserId: String): RoomItem =
+    copy(id = newUserId, displayId = newUserId, ownerUserId = newUserId)
+
+/**
+ * Pure list remap for the Party "My room" sync: only rooms owned by
+ * [oldUserId] move to [newUserId] (id + owner together). Rooms owned
+ * by anyone else are returned untouched — placeholder rooms are
+ * never re-id'd. Pure + unit-testable.
+ */
+fun syncRoomOwnerId(
+    rooms: List<RoomItem>,
+    oldUserId: String,
+    newUserId: String,
+): List<RoomItem> =
+    rooms.map { if (it.ownerUserId == oldUserId) it.withOwnerId(newUserId) else it }
 
 /**
  * Placeholder room list — LOCAL ONLY, no network. 10 rooms with
