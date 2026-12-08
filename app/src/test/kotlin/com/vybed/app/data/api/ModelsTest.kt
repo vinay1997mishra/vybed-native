@@ -159,28 +159,6 @@ class ModelsTest {
     }
 
     @Test
-    fun `email otp start and verify responses parse`() {
-        val start = VybeDJson.decodeFromString<EmailOtpStartResponse>(
-            """{"ok":true,"request_id":"otp-abc","email":"a@b.c","purpose":"signup","expires_at":1700000600000}""",
-        )
-        assertTrue(start.ok)
-        assertEquals("otp-abc", start.requestId)
-        assertEquals(1_700_000_600_000L, start.expiresAt)
-
-        val verify = VybeDJson.decodeFromString<EmailOtpVerifyResponse>(
-            """{"ok":true,"email":"a@b.c","purpose":"signup","setup_token":"tok123","expires_at":1700000900000}""",
-        )
-        assertEquals("tok123", verify.setupToken)
-
-        val error = VybeDJson.decodeFromString<EmailOtpStartResponse>(
-            """{"ok":false,"error":"email_already_registered"}""",
-        )
-        assertFalse(error.ok)
-        assertEquals("email_already_registered", error.error)
-        assertNull(error.requestId)
-    }
-
-    @Test
     fun `room list parses worker listRooms shape`() {
         val json = """
             {

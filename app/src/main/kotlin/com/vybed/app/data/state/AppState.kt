@@ -96,12 +96,13 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
     val displayName: StateFlow<String?> = _displayName.asStateFlow()
 
     private val _authProvider = MutableStateFlow(
-        prefs.getString(KEY_PROVIDER, null)?.takeIf { it.isNotBlank() } ?: "email",
+        prefs.getString(KEY_PROVIDER, null)?.takeIf { it.isNotBlank() } ?: "google",
     )
     /**
-     * Sign-in provider label — "google" or "email" (local only, nothing
-     * is sent anywhere). Phase 8 follow-up (bind account): the Bind
-     * Account screen reads this; [bindGoogle] flips it to "google".
+     * Sign-in provider label — "google" (Google-only login; local only,
+     * nothing is sent anywhere). Older installs may still carry the
+     * legacy "email" label until they bind Google; the Bind Account
+     * screen reads this; [bindGoogle] flips it to "google".
      */
     val authProvider: StateFlow<String> = _authProvider.asStateFlow()
 
@@ -320,7 +321,7 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
         _displayName.value = prefs.getString(KEY_DISPLAY_NAME, null)?.trim()
             ?.takeIf { it.isNotEmpty() }
         _authProvider.value =
-            prefs.getString(KEY_PROVIDER, null)?.takeIf { it.isNotBlank() } ?: "email"
+            prefs.getString(KEY_PROVIDER, null)?.takeIf { it.isNotBlank() } ?: "google"
         _isAuthenticated.value = true
         return true
     }
@@ -328,8 +329,9 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
     /**
      * Local sign-in (no server): marks the user authenticated, generates
      * a local user id ("local-" + random) and saves the flag + name to
-     * prefs. `provider` is only the local label ("google" / "email") —
-     * nothing is sent anywhere.
+     * prefs. `provider` is only the local label ("google" for Google-only
+     * login; legacy installs may still carry "email") — nothing is
+     * sent anywhere.
      */
     fun localSignIn(displayName: String, provider: String) {
         val localId = "local-" + UUID.randomUUID().toString()
@@ -540,7 +542,7 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
         _isAuthenticated.value = false
         _userId.value = null
         _displayName.value = null
-        _authProvider.value = "email"
+        _authProvider.value = "google"
         _coins.value = 0L
         _transactions.value = emptyList()
         _diamonds.value = FRESH_DIAMONDS

@@ -21,9 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -37,7 +35,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -65,8 +62,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,20 +80,17 @@ import kotlinx.coroutines.launch
  *
  * - "Continue with Google" (LOCAL PLACEHOLDER — backend later: no
  *   Credential Manager call, no token — just a local sign-in).
- * - "Email / Gmail Login" dialog: email + password, with "Reset password"
- *   and "Create Email ID" actions.
- * - Create Email ID: profile form FIRST (name, DOB, country, gender,
- *   language, avatar, terms), then email -> OTP (6-digit, any code
- *   accepted locally) -> password (min 8, confirmed) -> account created.
  * - Profile-setup form after a first login (same fields, Dart parity).
  * - Language selector (Dart's 8 supported languages).
  * - Loading + error states; error banner like the Dart screen.
  *
+ * Login is Google-only — there is no email login, signup, OTP or
+ * password anywhere on this screen.
+ *
  * Gaps vs Dart (all marked TODO in code):
  * - Profile SAVE is local now (`AppState.applyLocalProfile`) — no
  *   server call until the backend lands.
- * - Reset password (Phase 8) and Terms & Privacy (Phase 8): local
- *   screens now — no server, OTP is any 6 digits, nothing is stored.
+ * - Terms & Privacy (Phase 8): local screen now — no server.
  * - Avatar upload comes with the backend: the photo is picked and kept
  *   locally for now. Camera capture needs FileProvider wiring (Phase 2);
  *   Gallery works now.
@@ -145,16 +137,10 @@ fun LoginScreen(
     var avatarExtension by remember { mutableStateOf("jpg") }
 
     // ---- dialog / sheet state ----
-    var showEmailLogin by remember { mutableStateOf(false) }
-    var showCreateEmail by remember { mutableStateOf(false) }
-    var showOtp by remember { mutableStateOf(false) }
-    var showPassword by remember { mutableStateOf(false) }
-    var showResetPassword by remember { mutableStateOf(false) }
     var showTerms by remember { mutableStateOf(false) }
     var showCountrySheet by remember { mutableStateOf(false) }
     var showDobPicker by remember { mutableStateOf(false) }
     var showAvatarSheet by remember { mutableStateOf(false) }
-    var createEmailPrefill by remember { mutableStateOf("") }
 
     // Phase 8: the Terms & Privacy screen replaces the login screen
     // while open (MeScreen pattern); back returns here.
@@ -189,7 +175,7 @@ fun LoginScreen(
         avatarExtension = ext
     }
 
-    val showProfileForm = uiState.needsProfileSetup || uiState.emailSignupDraft
+    val showProfileForm = uiState.needsProfileSetup
     val busy = uiState.busy
 
     fun validateProfile(): Boolean {
@@ -336,57 +322,36 @@ fun LoginScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(18.dp))
-                    if (uiState.emailSignupDraft) {
-                        GoldButton(
-                            text = "Continue to Email Sign-up",
-                            busy = busy,
-                            enabled = !busy && agreedToTerms,
-                            onClick = {
-                                if (!validateProfile()) return@GoldButton
-                                createEmailPrefill = uiState.pendingSignupEmail
-                                navGuard.tryOpenOverlay { showCreateEmail = true }
-                            },
-                        )
-                        TextButton(
-                            onClick = {
-                                viewModel.setEmailSignupDraft(false)
-                            },
-                            enabled = !busy,
-                        ) {
-                            Text("Back to Login", color = VybeDColors.Gold)
-                        }
-                    } else {
-                        // Google first-login profile form. Save is local
-                        // now (`saveProfile()` -> `AppState.applyLocalProfile`);
-                        // "Enter for now" stays as a fallback, so a new
-                        // Google user is never stuck.
-                        GoldButton(
-                            text = "Save & Enter VybeD",
-                            busy = busy,
-                            enabled = !busy && agreedToTerms,
-                            onClick = {
-                                if (!validateProfile()) return@GoldButton
-                                viewModel.saveProfile(
-                                    displayName = name.trim(),
-                                    dateOfBirth = dobMillis?.let { formatDobApi(it) } ?: "",
-                                    countryCode = selectedCountry?.countryCode,
-                                    countryName = selectedCountry?.name,
-                                    flagEmoji = selectedCountry?.flagEmoji,
-                                    gender = selectedGender,
-                                    language = selectedLanguage,
-                                )
-                            },
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        TextButton(
-                            onClick = {
-                                if (!validateProfile()) return@TextButton
-                                viewModel.enterWithoutSavingProfile()
-                            },
-                            enabled = !busy,
-                        ) {
-                            Text("Enter VybeD for now", color = VybeDColors.Muted)
-                        }
+                    // Google first-login profile form. Save is local
+                    // now (`saveProfile()` -> `AppState.applyLocalProfile`);
+                    // "Enter for now" stays as a fallback, so a new
+                    // Google user is never stuck.
+                    GoldButton(
+                        text = "Save & Enter VybeD",
+                        busy = busy,
+                        enabled = !busy && agreedToTerms,
+                        onClick = {
+                            if (!validateProfile()) return@GoldButton
+                            viewModel.saveProfile(
+                                displayName = name.trim(),
+                                dateOfBirth = dobMillis?.let { formatDobApi(it) } ?: "",
+                                countryCode = selectedCountry?.countryCode,
+                                countryName = selectedCountry?.name,
+                                flagEmoji = selectedCountry?.flagEmoji,
+                                gender = selectedGender,
+                                language = selectedLanguage,
+                            )
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(
+                        onClick = {
+                            if (!validateProfile()) return@TextButton
+                            viewModel.enterWithoutSavingProfile()
+                        },
+                        enabled = !busy,
+                    ) {
+                        Text("Enter VybeD for now", color = VybeDColors.Muted)
                     }
                 } else {
                     Spacer(modifier = Modifier.height(18.dp))
@@ -409,16 +374,6 @@ fun LoginScreen(
                             }
                         },
                     )
-                    Spacer(modifier = Modifier.height(11.dp))
-                    OutlinedButton(
-                        onClick = {
-                            navGuard.tryOpenOverlay { showEmailLogin = true }
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                    ) {
-                        Text("Email / Gmail Login", color = Color.White)
-                    }
                     Spacer(modifier = Modifier.height(11.dp))
                 }
 
@@ -465,114 +420,6 @@ fun LoginScreen(
     // Dialogs & sheets (all opened through NavGuard's overlay lock, so a
     // double-tap can never stack two of them).
     // ------------------------------------------------------------------
-
-    if (showEmailLogin) {
-        EmailLoginDialog(
-            busy = busy,
-            onDismiss = {
-                showEmailLogin = false
-                navGuard.closeOverlay()
-            },
-            onResetPassword = {
-                showEmailLogin = false
-                navGuard.closeOverlay()
-                navGuard.tryOpenOverlay { showResetPassword = true }
-            },
-            onCreateEmail = { email ->
-                showEmailLogin = false
-                navGuard.closeOverlay()
-                viewModel.setEmailSignupDraft(true, email)
-            },
-            onLogin = { email, password ->
-                viewModel.signInWithEmail(email, password) { ok ->
-                    if (ok) {
-                        showEmailLogin = false
-                        navGuard.closeOverlay()
-                    }
-                }
-            },
-        )
-    }
-
-    if (showCreateEmail) {
-        CreateEmailDialog(
-            initialEmail = createEmailPrefill,
-            busy = busy,
-            onDismiss = {
-                showCreateEmail = false
-                navGuard.closeOverlay()
-            },
-            onSendOtp = { email ->
-                viewModel.startEmailSignup(email) { ok ->
-                    if (ok) {
-                        showCreateEmail = false
-                        navGuard.closeOverlay()
-                        navGuard.tryOpenOverlay { showOtp = true }
-                    }
-                }
-            },
-        )
-    }
-
-    if (showOtp) {
-        OtpDialog(
-            busy = busy,
-            onDismiss = {
-                showOtp = false
-                navGuard.closeOverlay()
-            },
-            onVerify = { otp ->
-                viewModel.verifyEmailOtp(otp) { ok ->
-                    if (ok) {
-                        showOtp = false
-                        navGuard.closeOverlay()
-                        navGuard.tryOpenOverlay { showPassword = true }
-                    }
-                }
-            },
-        )
-    }
-
-    if (showPassword) {
-        CreatePasswordDialog(
-            busy = busy,
-            onDismiss = {
-                showPassword = false
-                navGuard.closeOverlay()
-            },
-            onCreate = { password ->
-                viewModel.completeEmailSignup(
-                    password = password,
-                    name = name.trim(),
-                    dateOfBirth = dobMillis?.let { formatDobApi(it) } ?: "",
-                ) { ok ->
-                    if (ok) {
-                        showPassword = false
-                        navGuard.closeOverlay()
-                    }
-                }
-            },
-        )
-    }
-
-    if (showResetPassword) {
-        ResetPasswordDialog(
-            busy = busy,
-            onDismiss = {
-                showResetPassword = false
-                navGuard.closeOverlay()
-            },
-            onReset = { email, otp, newPassword ->
-                viewModel.resetPasswordLocal(email, otp, newPassword) { ok ->
-                    if (ok) {
-                        showResetPassword = false
-                        navGuard.closeOverlay()
-                        notice("Password reset (local only) — signed in.")
-                    }
-                }
-            },
-        )
-    }
 
     if (showCountrySheet) {
         CountryPickerSheet(
@@ -822,266 +669,6 @@ private fun SheetRow(label: String, onClick: () -> Unit) {
     ) {
         Text(label, color = Color.White, fontSize = 16.sp)
     }
-}
-
-// ----------------------------------------------------------------------
-// Dialogs
-// ----------------------------------------------------------------------
-
-@Composable
-private fun EmailLoginDialog(
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onResetPassword: () -> Unit,
-    onCreateEmail: (String) -> Unit,
-    onLogin: (String, String) -> Unit,
-) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Email / Gmail Login") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    label = { Text("Email / Gmail ID") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("VybeD Password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onLogin(email.trim(), password) },
-                enabled = !busy && email.contains("@") && password.isNotEmpty(),
-            ) { Text("Login") }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onResetPassword, enabled = !busy) {
-                    Text("Reset password")
-                }
-                TextButton(
-                    onClick = { onCreateEmail(email.trim()) },
-                    enabled = !busy,
-                ) { Text("Create Email ID") }
-            }
-        },
-    )
-}
-
-@Composable
-private fun CreateEmailDialog(
-    initialEmail: String,
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onSendOtp: (String) -> Unit,
-) {
-    var email by remember { mutableStateOf(initialEmail) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Create Email ID") },
-        text = {
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = { Text("Email / Gmail ID") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSendOtp(email.trim()) },
-                enabled = !busy && email.contains("@"),
-            ) { Text("Send OTP") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
-        },
-    )
-}
-
-@Composable
-private fun OtpDialog(
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onVerify: (String) -> Unit,
-) {
-    var otp by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Verify Email OTP") },
-        text = {
-            OutlinedTextField(
-                value = otp,
-                onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) otp = it },
-                label = { Text("6-digit OTP") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = { onVerify(otp.trim()) },
-                enabled = !busy && otp.length == 6,
-            ) { Text("Verify") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
-        },
-    )
-}
-
-@Composable
-private fun CreatePasswordDialog(
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onCreate: (String) -> Unit,
-) {
-    var password by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
-    val valid = password.length >= 8 && password == confirm
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Create VybeD Password") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("New Password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = confirm,
-                    onValueChange = { confirm = it },
-                    label = { Text("Confirm Password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text("Minimum 8 characters", color = VybeDColors.Muted, fontSize = 11.sp)
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onCreate(password) }, enabled = !busy && valid) {
-                Text("Create")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
-        },
-    )
-}
-
-/**
- * Reset password — Phase 8 (was a dead "comes in Phase 2" notice).
- * One dialog, three fields: email + 6-digit OTP + new password
- * (confirmed). LOCAL PLACEHOLDER — backend later: no OTP is sent,
- * any 6-digit code is accepted, and no password is stored anywhere.
- */
-@Composable
-private fun ResetPasswordDialog(
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onReset: (String, String, String) -> Unit,
-) {
-    var email by remember { mutableStateOf("") }
-    var otp by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
-    val valid = email.contains("@") && otp.length == 6 &&
-        password.length >= 8 && password == confirm
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Reset VybeD Password") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    label = { Text("Email / Gmail ID") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = otp,
-                    onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) otp = it },
-                    label = { Text("6-digit OTP") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("New Password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = confirm,
-                    onValueChange = { confirm = it },
-                    label = { Text("Confirm New Password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text("Minimum 8 characters", color = VybeDColors.Muted, fontSize = 11.sp)
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onReset(email.trim(), otp.trim(), password) },
-                enabled = !busy && valid,
-            ) {
-                Text("Reset password")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
-        },
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

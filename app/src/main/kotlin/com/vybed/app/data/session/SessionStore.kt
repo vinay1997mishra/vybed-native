@@ -16,7 +16,7 @@ import java.util.UUID
  * - `deviceKey`: pehli baar UUID banta hai, phir hamesha wahi rehta
  *   hai (SharedPreferences `vybed_session`). ApiClient ka
  *   deviceKeyProvider bhi yahi use karega jab backend judega.
- * - `sessionToken`: Google/email login se milta hai
+ * - `sessionToken`: Google login se milta hai
  *   (`SessionResponse.token`, [com.vybed.app.ui.login.LoginViewModel]
  *   use yahan save karta hai). Logout par saaf hota hai — token
  *   khali hote hi [com.vybed.app.data.voice.VoiceController] room
