@@ -631,10 +631,13 @@ fun RoomScreen(
             }
 
             // ---- Gift effect overlay (full-screen, taps pass through) ----
+            // Fire-and-forget: the overlay restarts per effect id and
+            // clears itself; the id is passed so a stale overlay
+            // finishing late can never wipe a newer fast-combo gift.
             GiftEffectOverlay(
                 effect = giftEffect,
                 combo = uiState.giftCombo,
-                onClear = { viewModel.clearGiftEffect() },
+                onClear = { viewModel.clearGiftEffect(giftEffect?.id) },
             )
 
             // ---- Vehicle entry overlay (native animation, taps pass through) ----

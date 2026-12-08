@@ -44,6 +44,18 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
+ * SENT-gift sizes — 2.0x the old sizes, FINAL (2026-12-08).
+ * Small gift: 120dp -> 240dp, emoji 64 -> 128. Big gift: 180dp ->
+ * 360dp, emoji 96 -> 192. Applies ONLY to gifts being sent (this
+ * overlay: SVGA / video / emoji-circle alike). The gift BOX tiles
+ * in [GiftPanel] are NOT touched and stay exactly as they are.
+ */
+internal val SENT_GIFT_SMALL_SIZE = 240.dp
+internal const val SENT_GIFT_SMALL_EMOJI = 128
+internal val SENT_GIFT_BIG_SIZE = 360.dp
+internal const val SENT_GIFT_BIG_EMOJI = 192
+
+/**
  * The gift's VISUAL — real SVGA animation when the Flutter rule says so,
  * MP4 video gift next, emoji circle otherwise. (Phase 8 follow-up, SVGA;
  * FINAL 100% check Part B, video.)
@@ -196,7 +208,7 @@ private fun SmallGiftEffect(
                 .scale(scale.value)
                 .alpha(alpha.value),
         ) {
-            GiftVisual(effect = effect, size = 120.dp, emojiSize = 64)
+            GiftVisual(effect = effect, size = SENT_GIFT_SMALL_SIZE, emojiSize = SENT_GIFT_SMALL_EMOJI)
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = effect.gift.name,
@@ -271,7 +283,7 @@ private fun BigGiftEffect(
                 .scale(scale.value)
                 .padding(horizontal = 32.dp),
         ) {
-            GiftVisual(effect = effect, size = 180.dp, emojiSize = 96)
+            GiftVisual(effect = effect, size = SENT_GIFT_BIG_SIZE, emojiSize = SENT_GIFT_BIG_EMOJI)
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = effect.gift.name,

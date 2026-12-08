@@ -420,8 +420,13 @@ fun RoomSettingsSheet(
 
 /** Background colour for a local theme id (applied to the room screen). */
 fun roomThemeBackground(themeId: String): Color = when (themeId) {
+    // OFFICIAL is the default (black dragon, free): its background is
+    // the deep purple, stated explicitly — never an implicit fallthrough.
+    RoomTheme.OFFICIAL.id -> VybeDColors.PurpleDeep
     RoomTheme.MIDNIGHT.id -> Color(0xFF0D0620)
     RoomTheme.GOLDEN.id -> Color(0xFF2A1A05)
     RoomTheme.OCEAN.id -> Color(0xFF061A2A)
+    // Unknown id (e.g. a server-side "dark") renders as the OFFICIAL
+    // default, never as another theme — the default cannot be lost.
     else -> VybeDColors.PurpleDeep
 }
