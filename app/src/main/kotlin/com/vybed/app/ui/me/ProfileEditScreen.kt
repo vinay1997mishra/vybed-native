@@ -109,6 +109,9 @@ fun ProfileEditScreen(
     val editStore = remember { ProfileEditStore(context) }
 
     var name by remember(displayName) { mutableStateOf(displayName ?: "") }
+    // R4 F17: prefilled from the last saved DOB, falling back to the
+    // signup DOB (see ProfileEditStore.savedDob) — never an empty
+    // "YYYY-MM-DD" placeholder when signup already saved one.
     var dateOfBirth by remember { mutableStateOf(editStore.savedDob() ?: "") }
     // Local pickers (Phase 4): AppState stores country / gender /
     // language in local prefs but exposes no flows for them yet, so

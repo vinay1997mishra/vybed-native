@@ -208,10 +208,15 @@ fun StoreScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "🌐  Full store (web)",
+                        // F20 (2026-12-09): "(web)" wrapped to a second
+                        // line and made this button taller than its
+                        // neighbours — short label + maxLines = 1 keeps
+                        // all three buttons the same height.
+                        "🌐  Full store",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
+                        maxLines = 1,
                     )
                 }
             }
@@ -689,7 +694,7 @@ private fun StoreItemDetailScreen(
                     containerColor = VybeDColors.PurpleMid,
                 )
             }
-            MeLocalNote("Preview above is a local 3D placeholder — the full GLB model loads in the web store (Full store (web) above).")
+            MeLocalNote("Preview above is a local 3D placeholder — the full GLB model loads in the web store (Full store above).")
             Spacer(modifier = Modifier.height(16.dp))
         }
     }

@@ -87,12 +87,16 @@ fun WealthLevelScreen(
                 detail = "Lifetime sending: ${compactWealth(sent)} coins",
             )
             Spacer(modifier = Modifier.height(10.dp))
+            // R4 F18: with no stats loaded at all (disconnected) the
+            // next threshold is unknown — NOT "highest reached".
+            // That line is only correct when stats ARE loaded and the
+            // server really reports no next threshold (max level).
             WealthLevelCard(
                 levelLabel = "Next level",
-                detail = if (nextWealth == null) {
-                    "Highest configured level reached"
-                } else {
-                    "${compactWealth(nextWealth)} lifetime sending coins required"
+                detail = when {
+                    stats == null -> "No wealth data yet — connect to load your progress"
+                    nextWealth == null -> "Highest configured level reached"
+                    else -> "${compactWealth(nextWealth)} lifetime sending coins required"
                 },
             )
             Spacer(modifier = Modifier.height(10.dp))
@@ -103,10 +107,10 @@ fun WealthLevelScreen(
             Spacer(modifier = Modifier.height(10.dp))
             WealthLevelCard(
                 levelLabel = "Next dollar level",
-                detail = if (nextDollar == null) {
-                    "Highest configured level reached"
-                } else {
-                    "${dollarsFromCents(nextDollar)} total recharge required"
+                detail = when {
+                    stats == null -> "No wealth data yet — connect to load your progress"
+                    nextDollar == null -> "Highest configured level reached"
+                    else -> "${dollarsFromCents(nextDollar)} total recharge required"
                 },
             )
             Spacer(modifier = Modifier.height(16.dp))

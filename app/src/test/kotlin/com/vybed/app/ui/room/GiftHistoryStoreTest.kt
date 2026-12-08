@@ -97,4 +97,40 @@ class GiftHistoryStoreTest {
         assertEquals(1, parsed.size)
         assertEquals("Rose", parsed[0].giftName)
     }
+
+    // ---- Lucky 20% rule — RECEIVED value (Mr. Wrong, 2026-12-09) ----
+
+    @Test
+    fun gifts_receivedValue_luckyTwentyPercent() {
+        val entries = listOf(
+            GiftHistoryEntry("Lucky Glass Rose", 3_000L, "5", "7", 3_000L, isLucky = true),
+            GiftHistoryEntry("Rose", 100L, "5", "7", 2_000L),
+        )
+        // Receiver 7 got 600 (20% of the Lucky gift) + 100 = 700.
+        assertEquals(600L, entries[0].receivedCoins)
+        assertEquals(100L, entries[1].receivedCoins)
+        assertEquals(700L, totalReceivedCoinsByUser(entries, "7"))
+        // The sender side is untouched: sent value stays 100%.
+        assertEquals(3_100L, giftsSentByUser(entries, "5").sumOf { it.coins })
+        assertEquals(0L, totalReceivedCoinsByUser(entries, "5"))
+        assertEquals(0L, totalReceivedCoinsByUser(emptyList(), "7"))
+        assertEquals(0L, totalReceivedCoinsByUser(entries, "abc"))
+    }
+
+    @Test
+    fun gifts_serializeParse_keepsLuckyFlag() {
+        val entries = listOf(
+            GiftHistoryEntry("Lucky Glass Rose", 3_000L, "5", "7", 3_000L, isLucky = true),
+            GiftHistoryEntry("Rose", 100L, "5", "7", 2_000L),
+        )
+        val parsed = parseGiftHistory(serializeGiftHistory(entries))
+        assertEquals(entries, parsed)
+        assertEquals(600L, parsed[0].receivedCoins)
+        // Old stored rows without the flag still parse as normal (100%).
+        val oldRow = "[{\"gift_name\":\"Rose\",\"coins\":1000,\"from_user_id\":\"5\",\"to_user_id\":\"7\",\"created_at\":1000}]"
+        val oldParsed = parseGiftHistory(oldRow)
+        assertEquals(1, oldParsed.size)
+        assertEquals(false, oldParsed[0].isLucky)
+        assertEquals(1_000L, oldParsed[0].receivedCoins)
+    }
 }

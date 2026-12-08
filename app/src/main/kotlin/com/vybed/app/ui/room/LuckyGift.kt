@@ -151,6 +151,29 @@ fun poolContributionFor(spendCoins: Long): Long =
     if (spendCoins <= 0L) 0L else spendCoins / LUCKY_POOL_SHARE_DIVISOR
 
 /**
+ * Lucky 20% rule — RECEIVED value (Mr. Wrong, 2026-12-09 01:05 IST):
+ * a Lucky gift's receiver gets only 20% of its coin value (a 100-coin
+ * Lucky gift -> 20 diamonds); a normal gift's receiver gets 100%.
+ * The sender always spends 100% — the 20% never touches the spend.
+ * The Lucky WIN is NOT cut: the win (spend x multiplier, see
+ * [computeLuckyWin]) goes in FULL to the sender's wallet
+ * ([RoomViewModel.claimLuckyWin]) — no 20% calculation on the win
+ * (100 coins, 100x -> 10,000 coins to the sender).
+ * ONE place: room ranking, rocket / rocket-exp, the seat-heart
+ * calculator and the gift-history ledger all read this, never a
+ * hardcoded 20% copy. The server applies the same rule
+ * (native-backend `RECEIVED_COINS_SQL`); this is the app-side mirror
+ * for every received value the app computes locally.
+ */
+const val LUCKY_RECEIVER_SHARE_PERCENT: Int = 20
+
+/** Received value of a gift send: 20% when Lucky, 100% otherwise. */
+fun luckyReceivedCoins(totalCoins: Long, isLucky: Boolean): Long {
+    if (totalCoins <= 0L) return 0L
+    return if (isLucky) totalCoins * LUCKY_RECEIVER_SHARE_PERCENT / 100L else totalCoins
+}
+
+/**
  * Computes the Lucky win for sending [count] copies of [gift].
  * Non-Lucky gifts and empty sends never win (multiplier 0, win 0,
  * pool 0). The [random] source is injectable so tests can seed it

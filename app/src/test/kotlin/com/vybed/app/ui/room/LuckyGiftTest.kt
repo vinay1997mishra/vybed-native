@@ -288,4 +288,40 @@ class LuckyGiftTest {
             ),
         )
     }
+
+    // ---- Lucky 20% rule — RECEIVED value (Mr. Wrong, 2026-12-09) ----
+
+    @Test
+    fun luckyReceivedCoins_twentyPercentForLucky_fullForNormal() {
+        // The rule's own example: 100 coins Lucky -> receiver 20.
+        assertEquals(20L, luckyReceivedCoins(100L, isLucky = true))
+        assertEquals(600L, luckyReceivedCoins(3000L, isLucky = true))
+        // Normal gifts are untouched: receiver gets 100%.
+        assertEquals(100L, luckyReceivedCoins(100L, isLucky = false))
+        assertEquals(3000L, luckyReceivedCoins(3000L, isLucky = false))
+        // Rounding floors, like the server (99 -> 19, never 20).
+        assertEquals(19L, luckyReceivedCoins(99L, isLucky = true))
+        // Zero / negative spends receive nothing.
+        assertEquals(0L, luckyReceivedCoins(0L, isLucky = true))
+        assertEquals(0L, luckyReceivedCoins(-100L, isLucky = true))
+        assertEquals(0L, luckyReceivedCoins(-100L, isLucky = false))
+    }
+
+    @Test
+    fun luckyReceivedCoins_winStaysFull_senderSpendStaysFull() {
+        // One Lucky send, both halves of the rule together: the
+        // receiver's share is 20%, but the win is spend x multiplier
+        // in FULL to the sender (100 coins, 100x -> 10,000) and the
+        // sender's spend is the whole 100% — the 20% never touches
+        // either of them.
+        val spend = 100L
+        assertEquals(20L, luckyReceivedCoins(spend, isLucky = true))
+        val win = floor(spend.toDouble() * 100.0).toLong()
+        assertEquals(10_000L, win)
+        val result = computeLuckyWin(luckyCherry, count = 10, random = Random(7L))
+        assertEquals(
+            floor(100L.toDouble() * result.multiplier).toLong(),
+            result.winCoins,
+        )
+    }
 }

@@ -77,12 +77,16 @@ fun LocalLudoScreen(playerCount: Int, navGuard: NavGuard, onBack: () -> Unit) {
         tick++
     }
 
+    // ---- F14 (2026-12-09): opaque — the transparent Scaffold let the
+    // room behind show through (room title "210" + icons + "Empty" seat
+    // row overlapped the board). PurpleDeep is fully opaque (0xFF1E0B33).
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = VybeDColors.PurpleDeep,
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(VybeDColors.PurpleDeep)
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -337,10 +341,13 @@ fun LocalLudoScreen(playerCount: Int, navGuard: NavGuard, onBack: () -> Unit) {
 @Composable
 fun LudoPlayerChooser(navGuard: NavGuard, onPick: (Int) -> Unit, onBack: () -> Unit) {
     BackHandler { onBack() }
-    Scaffold(containerColor = Color.Transparent) { padding ->
+    // F14 (2026-12-09): opaque, same reason as LocalLudoScreen above —
+    // the chooser is the same overlay over the room.
+    Scaffold(containerColor = VybeDColors.PurpleDeep) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(VybeDColors.PurpleDeep)
                 .padding(padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {

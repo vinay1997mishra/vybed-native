@@ -89,8 +89,25 @@ class ProfileEditStore(context: android.content.Context) {
     fun countryChangeCount(): Int = prefs.getInt(KEY_COUNTRY_COUNT, 0)
     fun genderChangeCount(): Int = prefs.getInt(KEY_GENDER_COUNT, 0)
 
-    /** Last SAVED values — the baseline a new save is compared against. */
-    fun savedDob(): String? = prefs.getString(KEY_SAVED_DOB, null)
+    /**
+     * DOB saved at signup (`AppState.applyLocalProfile`, key
+     * `date_of_birth` in the same `vybed_local` prefs, `yyyy-MM-dd`
+     * — e.g. `2005-12-08`). The edit screen never wrote its own
+     * copy before the first save here, so without this the field
+     * opened empty (R4 F17).
+     */
+    fun signupDob(): String? = prefs.getString(KEY_SIGNUP_DOB, null)
+
+    /**
+     * Last SAVED values — the baseline a new save is compared against.
+     * The DOB falls back to the signup DOB (R4 F17): signup saved it,
+     * so the field prefills — and a first save that keeps the same
+     * value counts as no change, not as one of the 3 DOB changes.
+     * (Edge case: clearing the field and saving still re-shows the
+     * signup DOB next time — the DOB can never be blanked this way.)
+     */
+    fun savedDob(): String? =
+        prefs.getString(KEY_SAVED_DOB, null)?.takeIf { it.isNotBlank() } ?: signupDob()
     fun savedCountry(): String? = prefs.getString(KEY_SAVED_COUNTRY, null)
     fun savedGender(): String? = prefs.getString(KEY_SAVED_GENDER, null)
 
@@ -126,6 +143,8 @@ class ProfileEditStore(context: android.content.Context) {
         const val KEY_COUNTRY_COUNT: String = "profile_country_changes"
         const val KEY_GENDER_COUNT: String = "profile_gender_changes"
         const val KEY_SAVED_DOB: String = "profile_saved_dob"
+        /** Signup DOB key — mirrors AppState.KEY_DATE_OF_BIRTH (private there). */
+        const val KEY_SIGNUP_DOB: String = "date_of_birth"
         const val KEY_SAVED_COUNTRY: String = "profile_saved_country"
         const val KEY_SAVED_GENDER: String = "profile_saved_gender"
     }

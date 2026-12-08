@@ -39,14 +39,24 @@ import kotlinx.coroutines.flow.asStateFlow
  * local stores).
  */
 
-/** One sent / received gift. [coins] is the gift's coin value. */
+/**
+ * One sent / received gift. [coins] is the gift's coin value — what the
+ * SENDER spent (always 100%). [isLucky] marks a Lucky gift: its
+ * RECEIVED value is only 20% ([receivedCoins] — Mr. Wrong, 2026-12-09),
+ * which is what the seat-heart calculator / ranking / Owner Panel read.
+ * Old stored rows have no flag and read as normal (100%).
+ */
 data class GiftHistoryEntry(
     val giftName: String,
     val coins: Long,
     val fromUserId: String,
     val toUserId: String,
     val createdAtMillis: Long,
-)
+    val isLucky: Boolean = false,
+) {
+    /** What the receiver actually got for this gift (Lucky: 20%). */
+    val receivedCoins: Long get() = luckyReceivedCoins(coins, isLucky)
+}
 
 /** Gift-history cap: only the newest 100 gifts are kept. */
 const val MAX_GIFT_HISTORY: Int = 100
@@ -114,6 +124,19 @@ fun giftsReceivedByUser(
     return entries.filter { it.toUserId == userId }
 }
 
+/**
+ * Pure rule: total RECEIVED value of [userIdRaw]'s gifts — Lucky gifts
+ * count only 20% (Mr. Wrong, 2026-12-09). The seat-heart calculator
+ * reads this, never the raw sent sum.
+ */
+fun totalReceivedCoinsByUser(
+    entries: List<GiftHistoryEntry>,
+    userIdRaw: String,
+): Long {
+    val userId = validateInternalUserId(userIdRaw) ?: return 0L
+    return entries.filter { it.toUserId == userId }.sumOf { it.receivedCoins }
+}
+
 /** Serialize gift history to the stored JSON array (newest first). */
 fun serializeGiftHistory(entries: List<GiftHistoryEntry>): String {
     val sb = StringBuilder("[")
@@ -124,7 +147,8 @@ fun serializeGiftHistory(entries: List<GiftHistoryEntry>): String {
             .append("\"coins\":").append(entry.coins.coerceAtLeast(0L)).append(",")
             .append("\"from_user_id\":\"").append(jsonEscape(entry.fromUserId)).append("\",")
             .append("\"to_user_id\":\"").append(jsonEscape(entry.toUserId)).append("\",")
-            .append("\"created_at\":").append(entry.createdAtMillis)
+            .append("\"created_at\":").append(entry.createdAtMillis).append(",")
+            .append("\"is_lucky\":").append(if (entry.isLucky) 1 else 0)
             .append("}")
     }
     sb.append("]")
@@ -152,6 +176,8 @@ fun parseGiftHistory(raw: String?): List<GiftHistoryEntry> {
                 fromUserId = fromUserId,
                 toUserId = toUserId,
                 createdAtMillis = jsonLongField(obj, "created_at"),
+                // Old stored rows have no flag -> 0 -> normal (100%).
+                isLucky = jsonLongField(obj, "is_lucky") == 1L,
             )
         }.sortedByDescending { it.createdAtMillis }.take(MAX_GIFT_HISTORY)
     } catch (_: Exception) {
@@ -200,6 +226,7 @@ class GiftHistoryStore(context: Context) {
         giftName: String,
         coins: Long,
         nowMs: Long = System.currentTimeMillis(),
+        isLucky: Boolean = false,
     ): Boolean {
         val next = recordGiftEntry(
             _entries.value,
@@ -209,6 +236,7 @@ class GiftHistoryStore(context: Context) {
                 fromUserId = fromUserId,
                 toUserId = toUserId,
                 createdAtMillis = nowMs,
+                isLucky = isLucky,
             ),
         )
         if (next === _entries.value) return false

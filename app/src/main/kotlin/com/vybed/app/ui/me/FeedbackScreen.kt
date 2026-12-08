@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,10 +106,17 @@ fun FeedbackScreen(navGuard: NavGuard, onBack: () -> Unit, api: BackendApi? = nu
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
+        // R4 F19: imePadding so the open keyboard pushes the
+        // scrollable content above it — the text field + Submit stay
+        // reachable instead of hiding behind the keyboard.
+        // (Manifest already uses adjustResize, so the IME inset is
+        // delivered; without imePadding the Scaffold padding alone
+        // never accounts for it.)
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {

@@ -495,19 +495,26 @@ fun GiftPanel(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                                .padding(vertical = 10.dp, horizontal = 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(text = gift.emoji, fontSize = 30.sp)
                             Spacer(modifier = Modifier.height(4.dp))
+                            // R4 F10: names wrap instead of cutting off —
+                            // the longest catalogue names are 23 chars
+                            // ("Ultimate Royal Universe",
+                            // "Diamond Universe Throne"); at 10 sp they
+                            // fit in 3 lines even on a 360 dp phone, so
+                            // no name ever ellipsizes here.
                             Text(
                                 text = gift.name,
                                 color = Color.White,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
+                                lineHeight = 12.sp,
                             )
                             Text(
                                 text = "${gift.coinCost} coins",

@@ -22,12 +22,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -158,6 +160,9 @@ fun MeScreen(
     // bottom tab via onSelectTab(2).
     var openScreen by remember { mutableStateOf<String?>(null) }
 
+    // R4 F16: sign-out asks first — the dialog below owns this flag.
+    var showSignOutConfirm by remember { mutableStateOf(false) }
+
     // Sub-screen open — Me content is replaced, back returns to Me.
     when (openScreen) {
         "settings" -> {
@@ -194,6 +199,11 @@ fun MeScreen(
         }
         "visitors" -> {
             VisitorsScreen(navGuard, onBack = { openScreen = null }, userId = userId, backendApi = backendApi)
+            return
+        }
+        // R4 F13: the Follow count opens the friends list.
+        "friends" -> {
+            FriendsListScreen(navGuard, onBack = { openScreen = null })
             return
         }
         "rewards" -> {
@@ -308,7 +318,13 @@ fun MeScreen(
             // ---- (a) Profile header: avatar in a gold frame, name + flag, UID ----
             // Phase 8: VIP5+ gets the native Canvas animated frame around
             // the avatar; below VIP5 the plain gold circle stays.
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // R4 F12: the header (DP + name) opens edit profile.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable {
+                    navGuard.tryNavigate { openScreen = "profile" }
+                },
+            ) {
                 if (vipFrameIsAnimated(vipLevel)) {
                     AnimatedVipFrame(
                         vipLevel = vipLevel,
@@ -368,7 +384,16 @@ fun MeScreen(
                     .padding(vertical = 12.dp),
             ) {
                 val stats = serverStats?.stats
-                StatCell(label = "Follow", count = stats?.followingCount ?: FOLLOW_PLACEHOLDER, modifier = Modifier.weight(1f))
+                // R4 F13: Follow opens the friends list. Fans has no
+                // followers list screen in the app and Charm is a
+                // level, not a list — both stay plain (not tappable)
+                // rather than opening the wrong screen.
+                StatCell(
+                    label = "Follow",
+                    count = stats?.followingCount ?: FOLLOW_PLACEHOLDER,
+                    modifier = Modifier.weight(1f),
+                    onClick = { navGuard.tryNavigate { openScreen = "friends" } },
+                )
                 StatCell(label = "Fans", count = stats?.followersCount ?: FANS_PLACEHOLDER, modifier = Modifier.weight(1f))
                 StatCell(label = "Charm", count = stats?.charm?.level?.toLong() ?: CHARM_PLACEHOLDER, modifier = Modifier.weight(1f))
             }
@@ -602,14 +627,14 @@ fun MeScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             // ---- Sign out (real — AppState.signOut is in the contract) ----
+            // R4 F16: asks "Are you sure?" first; only the dialog's
+            // confirm signs out.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(VybeDColors.Danger.copy(alpha = 0.14f))
-                    .clickable {
-                        navGuard.tryNavigate { appState.signOut() }
-                    }
+                    .clickable { showSignOutConfirm = true }
                     .padding(16.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -618,6 +643,36 @@ fun MeScreen(
                     color = VybeDColors.Danger,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
+                )
+            }
+            if (showSignOutConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showSignOutConfirm = false },
+                    title = { Text("Sign out?", color = Color.White) },
+                    text = {
+                        Text(
+                            "Are you sure you want to sign out?",
+                            color = Color.White,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showSignOutConfirm = false
+                            appState.signOut()
+                        }) {
+                            Text(
+                                "Sign out",
+                                color = VybeDColors.Danger,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showSignOutConfirm = false }) {
+                            Text("Cancel", color = VybeDColors.Gold, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    containerColor = VybeDColors.PurpleMid,
                 )
             }
             Spacer(modifier = Modifier.height(16.dp))
@@ -634,9 +689,16 @@ private const val CHARM_PLACEHOLDER: Long = 0L
 private const val USER_LEVEL_PLACEHOLDER: String = "LV.2"
 
 @Composable
-private fun StatCell(label: String, count: Long, modifier: Modifier = Modifier) {
+private fun StatCell(
+    label: String,
+    count: Long,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     Column(
-        modifier = modifier,
+        modifier = modifier.then(
+            if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+        ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(

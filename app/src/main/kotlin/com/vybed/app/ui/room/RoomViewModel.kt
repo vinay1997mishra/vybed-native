@@ -1255,6 +1255,11 @@ class RoomViewModel(
                     toUserId = id,
                     giftName = gift.name,
                     coins = gift.coinCost * copies,
+                    // Lucky flag: the ledger's received value is 20%
+                    // for Lucky gifts (Mr. Wrong, 2026-12-09) — the
+                    // seat-heart calculator, ranking and rocket read
+                    // that received value, never the raw spend.
+                    isLucky = isLuckyGift(gift),
                 )
             }
         } catch (_: Exception) {
