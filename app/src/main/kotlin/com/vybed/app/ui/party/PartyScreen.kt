@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.api.BannerRow
 import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.components.UserAvatar
@@ -94,9 +95,15 @@ import kotlinx.coroutines.launch
  * - Pull-to-refresh + loading / empty / error states. A failed load keeps
  *   the last-known list (see PartyViewModel).
  * - "Create room" button opens the create-room sheet (fields per Dart
- *   `_CreateRoomSheet`); confirming creates the room LOCALLY via
- *   `PartyViewModel.createRoomLocal` — no server yet (APP-ONLY rewire).
- *   The room appears at the top of the list until the app restarts.
+ *   `_CreateRoomSheet`); confirming creates the room via
+ *   `PartyViewModel.createRoom` — on the server when connected
+ *   (`createRoom` + avatar `uploadImage`/`setRoomAvatar`), locally
+ *   when disconnected. The room appears at the top of the list.
+ * - Opening a room records it in Recents (Dart `_openRoom`: cap 4,
+ *   online-only) via `PartyViewModel.recordRecent`.
+ * - Banner carousel: the 5 built-in pages, plus server banners
+ *   (`activeBanners`) appended once connected; a `room:` banner link
+ *   opens that room.
  *
  * Room tap opens the room screen (Phase 2 part A — local UI only, no
  * voice/gifts/BGM yet; those come in Phase 3/4).
@@ -214,6 +221,13 @@ fun PartyScreen(
         navGuard.tryOpenOverlay { showCreateRoom = true }
     }
 
+    // Opening a room records it in Recents (Dart _openRoom: cap 4,
+    // online-only) — every Party entry point goes through here.
+    val openRoom: (RoomItem) -> Unit = { room ->
+        viewModel.recordRecent(room.id)
+        onOpenRoom(room)
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -261,7 +275,7 @@ fun PartyScreen(
                         onOpenCreateRoom = ::openCreateRoom,
                         onOpenPartyTab = { topTab = 1 },
                         onNotice = ::notice,
-                        onOpenRoom = onOpenRoom,
+                        onOpenRoom = openRoom,
                     )
                     2 -> EventsTab(
                         isRefreshing = uiState.isRefreshing,
@@ -278,7 +292,8 @@ fun PartyScreen(
                         onOpenOfficial = { openPartyPage = PartySubPage.OFFICIAL },
                         onOpenRankings = { openPartyPage = PartySubPage.RANKINGS },
                         onOpenTopFamilies = { openPartyPage = PartySubPage.TOP_FAMILIES },
-                        onOpenRoom = onOpenRoom,
+                        onOpenRoom = openRoom,
+                        onNotice = ::notice,
                     )
                 }
             }
@@ -293,11 +308,21 @@ fun PartyScreen(
                 navGuard.closeOverlay()
             },
             onCreate = { name, seatCount, partyMode, roomMode, vipOnly ->
-                // LOCAL ONLY: no server — the room is added to the list.
-                viewModel.createRoomLocal(name, seatCount, partyMode, roomMode, vipOnly)
-                showCreateRoom = false
-                navGuard.closeOverlay()
-                notice("Room \"$name\" created (local only).")
+                scope.launch {
+                    val created = viewModel.createRoom(
+                        name, seatCount, partyMode, roomMode, vipOnly,
+                    )
+                    if (created) {
+                        showCreateRoom = false
+                        navGuard.closeOverlay()
+                        notice(
+                            "Room \"$name\" created" +
+                                if (viewModel.isConnected) "." else " (local only).",
+                        )
+                    } else {
+                        notice("Could not create room. Please try again.")
+                    }
+                }
             },
             onNotice = ::notice,
         )
@@ -365,6 +390,7 @@ private fun PartyTabContent(
     onOpenRankings: () -> Unit,
     onOpenTopFamilies: () -> Unit,
     onOpenRoom: (RoomItem) -> Unit,
+    onNotice: (String) -> Unit,
 ) {
     var popular by remember { mutableStateOf(true) }
 
@@ -412,10 +438,16 @@ private fun PartyTabContent(
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         BannerCarousel(
                             navGuard = navGuard,
+                            serverBanners = uiState.serverBanners,
                             onOpenDiscover = { onSelectTab(1) },
                             onOpenWelcome = onOpenWelcome,
                             onOpenOfficial = onOpenOfficial,
                             onOpenRankings = onOpenRankings,
+                            onOpenRoomById = { id ->
+                                uiState.rooms.firstOrNull { it.id == id }?.let(onOpenRoom)
+                                    ?: onNotice("That room is not available right now.")
+                            },
+                            onNotice = onNotice,
                         )
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -468,7 +500,7 @@ private fun PartyTabContent(
 // Mine tab (Dart `_buildHomeMinePage`): "My room", Recents,
 // "My followings".
 //
-// - My room: the local user's own room(s) — created via createRoomLocal.
+// - My room: the local user's own room(s) — created via createRoom.
 //   None yet -> a "Create your room" card + a real "Create my room"
 //   button, opening the same create-room sheet. Mine is the real place
 //   where a room is created (Mr. Wrong, 2026-12-07).
@@ -940,8 +972,15 @@ private fun BannerCarousel(
     onOpenWelcome: () -> Unit,
     onOpenOfficial: () -> Unit,
     onOpenRankings: () -> Unit,
+    serverBanners: List<BannerRow> = emptyList(),
+    onOpenRoomById: (String) -> Unit = {},
+    onNotice: (String) -> Unit = {},
 ) {
-    val pagerState = rememberPagerState(pageCount = { Banners.size })
+    // Built-ins first, then server banners (activeBanners) — while
+    // disconnected the list is empty and the carousel is exactly the
+    // 5 built-in pages it always was.
+    val pageCount = Banners.size + serverBanners.size
+    val pagerState = rememberPagerState(pageCount = { pageCount })
     val scope = rememberCoroutineScope()
     Column {
         Box(
@@ -954,7 +993,21 @@ private fun BannerCarousel(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                val banner = Banners[page]
+                val serverBanner = if (page >= Banners.size) {
+                    serverBanners[page - Banners.size]
+                } else {
+                    null
+                }
+                val banner = if (serverBanner != null) {
+                    BannerItem(
+                        badge = "BANNER",
+                        title = serverBanner.name,
+                        subtitle = serverBanner.link.ifBlank { "Official banner" },
+                        icon = Icons.Default.Verified,
+                    )
+                } else {
+                    Banners[page]
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -967,12 +1020,24 @@ private fun BannerCarousel(
                             // Phase 3 part A: every banner opens a real
                             // page — Welcome / Official / rankings /
                             // Discover. NavGuard: one tap = one page.
+                            // Server banners: a `room:` link opens that
+                            // room (Dart _openOwnerBanner); any other
+                            // link is shown, not followed here.
                             navGuard.tryNavigate {
-                                when (page) {
-                                    0 -> onOpenWelcome()
-                                    1 -> onOpenOfficial()
-                                    2, 3 -> onOpenRankings()
-                                    4 -> onOpenDiscover()
+                                if (serverBanner != null) {
+                                    val link = serverBanner.link
+                                    when {
+                                        link.startsWith("room:") ->
+                                            onOpenRoomById(link.removePrefix("room:"))
+                                        link.isNotBlank() -> onNotice("Banner link: $link")
+                                    }
+                                } else {
+                                    when (page) {
+                                        0 -> onOpenWelcome()
+                                        1 -> onOpenOfficial()
+                                        2, 3 -> onOpenRankings()
+                                        4 -> onOpenDiscover()
+                                    }
                                 }
                             }
                         }
@@ -1014,7 +1079,7 @@ private fun BannerCarousel(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
         ) {
-            repeat(Banners.size) { page ->
+            repeat(pageCount) { page ->
                 val selected = page == pagerState.currentPage
                 Box(
                     modifier = Modifier
@@ -1286,10 +1351,11 @@ private fun ErrorState(message: String, onRetry: () -> Unit) {
 // ----------------------------------------------------------------------
 // Create-room sheet (Dart _CreateRoomSheet fields).
 //
-// The sheet collects the draft and creates the room LOCALLY via
-// [onCreate] (PartyViewModel.createRoomLocal) — no server yet
-// (APP-ONLY rewire). Room photo upload rides room creation when the
-// backend comes (Phase 3).
+// The sheet collects the draft and creates the room via [onCreate]
+// (PartyViewModel.createRoom — server when connected, local when
+// disconnected). Room photo upload rides room creation through the
+// avatar step, but the sheet has no photo picker yet, so no avatar
+// bytes are supplied from the UI today.
 // ----------------------------------------------------------------------
 
 @OptIn(ExperimentalMaterial3Api::class)

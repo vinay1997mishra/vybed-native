@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
+import com.vybed.app.ui.party.matchesSearch
 import com.vybed.app.ui.theme.VybeDColors
 
 /**
@@ -76,9 +77,10 @@ import com.vybed.app.ui.theme.VybeDColors
  * - Room avatar images: no avatar source in the local-only build — rows
  *   show an initial-letter tile for now; real images come with the
  *   backend (avatarKey -> file URL) when Mr. Wrong says so.
- * - The Dart Discover page also has search-result user rows and a global
- *   search; that rides the backend, so search here only filters the
- *   loaded rooms for now.
+ * - Search submits to [PartyViewModel.search] (server `search` when
+ *   connected, local filter when disconnected); the Dart Discover page
+ *   also has search-result user rows and a global search screen — those
+ *   ride a later batch, so search here shows rooms only.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,6 +91,10 @@ fun DiscoverScreen(
     onRefresh: () -> Unit,
     navGuard: NavGuard,
     onOpenRoom: (RoomItem) -> Unit,
+    /** Search results from PartyViewModel; null = no active search. */
+    searchResults: List<RoomItem>? = null,
+    /** Called on submit / clear; PartyViewModel.search when connected. */
+    onSearch: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -121,18 +127,13 @@ fun DiscoverScreen(
             while (searchHistory.size > 5) searchHistory.removeAt(searchHistory.lastIndex)
             persistHistory()
         }
+        // Server search when connected (PartyViewModel.search), local
+        // filter otherwise; blank clears the search.
+        onSearch?.invoke(q)
     }
 
-    val visible = remember(rooms, query, category) {
-        val q = query.trim().lowercase()
-        rooms
-            .filter { category.matches(it) }
-            .filter {
-                if (q.isEmpty()) true else {
-                    it.name.lowercase().contains(q) ||
-                        it.ownerName.lowercase().contains(q)
-                }
-            }
+    val visible = remember(rooms, query, category, searchResults) {
+        filterDiscoverRooms(rooms, query, category, searchResults)
     }
 
     Scaffold(
@@ -165,7 +166,10 @@ fun DiscoverScreen(
                     },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
+                            IconButton(onClick = {
+                                query = ""
+                                onSearch?.invoke("")
+                            }) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Clear search",
@@ -345,8 +349,31 @@ fun DiscoverScreen(
 /** SharedPreferences key for the persisted search history. */
 private const val SEARCH_HISTORY_KEY = "discover_search_history"
 
+/**
+ * Pure Discover list computation (unit-tested in DiscoverWiringTest):
+ * category filter, then the query filter ([matchesSearch]: name /
+ * owner / room-number). A submitted search replaces the browsed list
+ * with its results (server rows when connected, local-search results
+ * when disconnected); typing still filters live until submit. Search
+ * matches sort online DESC (Dart Discover); the plain browse list
+ * keeps the loaded order.
+ */
+internal fun filterDiscoverRooms(
+    rooms: List<RoomItem>,
+    query: String,
+    category: DiscoverCategory,
+    searchResults: List<RoomItem>? = null,
+): List<RoomItem> {
+    val q = query.trim()
+    val base = if (q.isNotEmpty() && searchResults != null) searchResults else rooms
+    val filtered = base
+        .filter { category.matches(it) }
+        .filter { matchesSearch(it, q) }
+    return if (q.isEmpty()) filtered else filtered.sortedByDescending { it.online }
+}
+
 /** Local category filter. LOCAL PLACEHOLDER — backend later. */
-private enum class DiscoverCategory(val label: String) {
+internal enum class DiscoverCategory(val label: String) {
     All("All"),
     Live("Live"),
     Voice("Voice"),

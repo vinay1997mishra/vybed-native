@@ -47,12 +47,15 @@ import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.store.CosmeticsStore
 import com.vybed.app.ui.store.StoreCatalog
 import com.vybed.app.ui.theme.VybeDColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 
 /**
- * CP Nest — LOCAL ONLY (Phase 4, page 4 of 4; request/respond + heartbeat
- * added in the Phase 8 follow-up).
+ * CP Nest (Phase 4, page 4 of 4; request/respond + heartbeat added
+ * in the Phase 8 follow-up).
  *
  * Dart parity (`mine_social_screens.dart` CpScreen):
  *
@@ -77,7 +80,18 @@ import androidx.activity.compose.BackHandler
  *   expires 24 h after it was made (server: `timedOut`).
  * - CP Ranking button opens [CpRankingScreen] (CP Ranking + CP Square
  *   tabs; rows come from the server after the backend connects).
- * No backend, no coins move.
+ *
+ * Server wiring (Batch 1d): when [CpStore] has a [BackendApi]
+ * attached, opening the screen pulls `cpState` (partner / ring /
+ * requests / disconnect / heartbeat) and the memories, and
+ * respond / disconnect / heartbeat / ring / add-memory go through
+ * the server first. With no api attached everything is local-only,
+ * exactly as before; a failed / unanswered server call keeps the
+ * local state and shows a notice (never raw JSON). Two flows stay
+ * local-only: SENDING a request (the picker only has display
+ * names — the server needs a mutual-follow user id; see
+ * [CpStore.sendRequestOnServer]) and CANCELLING a request (no
+ * server cancel endpoint exists).
  */
 @Composable
 fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
@@ -87,6 +101,7 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     val cpStore = remember { CpStore.get(context) }
     val cosmeticsStore = remember { CosmeticsStore(context) }
     val coins by appState.coins.collectAsState()
+    val userId by appState.userId.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -123,6 +138,37 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
         }
     }
 
+    // When connected, pull the server CP state on open (partner /
+    // ring / requests / disconnect / heartbeat) and the memories.
+    // A null / not-ok answer keeps the local state. A valid answer
+    // with no CP deliberately does NOT clear a local partner — only
+    // an explicit disconnect does.
+    LaunchedEffect(userId) {
+        val uid = userId ?: return@LaunchedEffect
+        if (!cpStore.hasApi) return@LaunchedEffect
+        val cp = cpStore.refreshFromServer() ?: return@LaunchedEffect
+        if (cp.state == "active") {
+            val name = cp.partnerName(uid)
+            store.setCpPartner(name)
+            partner = name
+            val ring = cp.ringId != null
+            store.setCpRing(ring)
+            ringOn = ring
+        }
+        val rows = cpStore.memoriesFromServer()
+        if (rows != null) {
+            // The server keeps ONE text field per memory; the local
+            // title+note split is flattened (title = text).
+            memories = rows.map {
+                MeLocalStore.CpMemory(
+                    title = it.body,
+                    note = "",
+                    date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(it.createdAt)),
+                )
+            }
+        }
+    }
+
     if (openScreen == "ranking") {
         CpRankingScreen(navGuard) { openScreen = null }
         return
@@ -134,7 +180,8 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             title = { Text("Disconnect CP", color = Color.White) },
             text = {
                 Text(
-                    "Ask ${partner ?: "your CP partner"} to disconnect? They must accept before the CP ends. In the full app asking costs 20,000,000 coins, paid up front and not refunded if they refuse. This is local only — nothing is sent to a server.",
+                    "Ask ${partner ?: "your CP partner"} to disconnect? They must accept before the CP ends. In the full app asking costs 20,000,000 coins, paid up front and not refunded if they refuse." +
+                        if (cpStore.hasApi) "" else " This is local only — nothing is sent to a server.",
                     color = Color.White,
                 )
             },
@@ -143,6 +190,16 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                     navGuard.tryNavigate {
                         if (coins < CP_REQUEST_COST_COINS) {
                             notice("Not enough coins — asking to disconnect costs 20,000,000 coins.")
+                        } else if (cpStore.hasApi) {
+                            scope.launch {
+                                val response = cpStore.requestDisconnectOnServer()
+                                if (response?.ok == true) {
+                                    confirmDisconnect = false
+                                    notice("Disconnect requested — waiting for your partner to accept.")
+                                } else {
+                                    notice("Could not send the disconnect request — try again.")
+                                }
+                            }
                         } else {
                             cpStore.setDisconnectOutgoing(true)
                             confirmDisconnect = false
@@ -201,10 +258,25 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                         Button(
                             onClick = {
                                 navGuard.tryNavigate {
-                                    store.setCpPartner(incoming)
-                                    cpStore.setIncomingRequest(null)
-                                    partner = incoming
-                                    notice("You are now CP partners with $incoming (local).")
+                                    if (cpStore.hasApi) {
+                                        scope.launch {
+                                            val response = cpStore.respondOnServer(true)
+                                            val cp = response?.cp
+                                            if (response?.ok == true && cp != null) {
+                                                val name = cp.partnerName(userId ?: "")
+                                                store.setCpPartner(name)
+                                                partner = name
+                                                notice("You are now CP partners with $name.")
+                                            } else {
+                                                notice("Could not accept — try again.")
+                                            }
+                                        }
+                                    } else {
+                                        store.setCpPartner(incoming)
+                                        cpStore.setIncomingRequest(null)
+                                        partner = incoming
+                                        notice("You are now CP partners with $incoming (local).")
+                                    }
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -220,8 +292,19 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                         OutlinedButton(
                             onClick = {
                                 navGuard.tryNavigate {
-                                    cpStore.setIncomingRequest(null)
-                                    notice("CP request from $incoming declined (local).")
+                                    if (cpStore.hasApi) {
+                                        scope.launch {
+                                            val response = cpStore.respondOnServer(false)
+                                            if (response?.ok == true) {
+                                                notice("CP request from $incoming declined.")
+                                            } else {
+                                                notice("Could not decline — try again.")
+                                            }
+                                        }
+                                    } else {
+                                        cpStore.setIncomingRequest(null)
+                                        notice("CP request from $incoming declined (local).")
+                                    }
                                 }
                             },
                             shape = RoundedCornerShape(12.dp),
@@ -280,6 +363,11 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                     MeSpacer()
                     MeSectionLabel("People (local contacts)")
                     Spacer(modifier = Modifier.height(8.dp))
+                    // Server wiring note: these are display names only
+                    // — the server needs a mutual-follow USER ID to
+                    // send a request (`cpRequest`), so sending stays
+                    // local until the picker carries real ids (see
+                    // CpStore.sendRequestOnServer).
                     for (name in LOCAL_CP_CONTACTS) {
                         MeRow(
                             title = name,
@@ -337,13 +425,28 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                             Button(
                                 onClick = {
                                     navGuard.tryNavigate {
-                                        store.setCpPartner(null)
-                                        store.setCpRing(false)
-                                        cpStore.setDisconnectIncoming(false)
-                                        cpStore.setDisconnectOutgoing(false)
-                                        partner = null
-                                        ringOn = false
-                                        notice("CP disconnected (local).")
+                                        if (cpStore.hasApi) {
+                                            scope.launch {
+                                                val response = cpStore.respondDisconnectOnServer(true)
+                                                if (response?.ok == true) {
+                                                    store.setCpPartner(null)
+                                                    store.setCpRing(false)
+                                                    partner = null
+                                                    ringOn = false
+                                                    notice("CP disconnected.")
+                                                } else {
+                                                    notice("Could not disconnect — try again.")
+                                                }
+                                            }
+                                        } else {
+                                            store.setCpPartner(null)
+                                            store.setCpRing(false)
+                                            cpStore.setDisconnectIncoming(false)
+                                            cpStore.setDisconnectOutgoing(false)
+                                            partner = null
+                                            ringOn = false
+                                            notice("CP disconnected (local).")
+                                        }
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(
@@ -359,8 +462,19 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                             OutlinedButton(
                                 onClick = {
                                     navGuard.tryNavigate {
-                                        cpStore.setDisconnectIncoming(false)
-                                        notice("Disconnect declined — you are still CP partners (local).")
+                                        if (cpStore.hasApi) {
+                                            scope.launch {
+                                                val response = cpStore.respondDisconnectOnServer(false)
+                                                if (response?.ok == true) {
+                                                    notice("Disconnect declined — you are still CP partners.")
+                                                } else {
+                                                    notice("Could not decline — try again.")
+                                                }
+                                            }
+                                        } else {
+                                            cpStore.setDisconnectIncoming(false)
+                                            notice("Disconnect declined — you are still CP partners (local).")
+                                        }
                                     }
                                 },
                                 shape = RoundedCornerShape(12.dp),
@@ -398,6 +512,25 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                             val next = !ringOn
                             if (next && !ownsAnyRing()) {
                                 notice("You don't own a ring yet — buy one in the Store first.")
+                            } else if (cpStore.hasApi) {
+                                // The server needs an owned ring id to
+                                // set one (null clears it); the first
+                                // owned ring is sent.
+                                val ringId = if (next) {
+                                    StoreCatalog.itemsForKind(StoreCatalog.KIND_RING)
+                                        .firstOrNull { cosmeticsStore.isOwned(it.id) }?.id
+                                } else {
+                                    null
+                                }
+                                scope.launch {
+                                    if (cpStore.setRingOnServer(ringId)) {
+                                        store.setCpRing(next)
+                                        ringOn = next
+                                        notice(if (next) "CP ring on." else "CP ring off.")
+                                    } else {
+                                        notice("Could not change the ring — try again.")
+                                    }
+                                }
                             } else {
                                 store.setCpRing(next)
                                 ringOn = next
@@ -412,9 +545,27 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                 HeartbeatPanel(
                     heartbeat = heartbeat,
                     navGuard = navGuard,
-                    onStart = { cpStore.startHeartbeatRound() },
-                    onChoose = { choice -> cpStore.chooseHeartbeatChoice(choice) },
-                    onClose = { cpStore.closeHeartbeatRound() },
+                    onStart = {
+                        if (cpStore.hasApi) {
+                            scope.launch { cpStore.heartbeatOnServer("start") }
+                        } else {
+                            cpStore.startHeartbeatRound()
+                        }
+                    },
+                    onChoose = { choice ->
+                        if (cpStore.hasApi) {
+                            scope.launch { cpStore.heartbeatOnServer("choose", choice) }
+                        } else {
+                            cpStore.chooseHeartbeatChoice(choice)
+                        }
+                    },
+                    onClose = {
+                        if (cpStore.hasApi) {
+                            scope.launch { cpStore.heartbeatOnServer("close") }
+                        } else {
+                            cpStore.closeHeartbeatRound()
+                        }
+                    },
                 )
                 MeSpacer()
 
@@ -454,12 +605,34 @@ fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                         enabled = memoryTitle.isNotBlank(),
                         onClick = {
                             navGuard.tryNavigate {
-                                store.addCpMemory(memoryTitle.trim(), memoryNote.trim())
-                                memories = store.cpMemories()
-                                memoryTitle = ""
-                                memoryNote = ""
-                                addMemory = false
-                                notice("Memory saved locally.")
+                                val title = memoryTitle.trim()
+                                val note = memoryNote.trim()
+                                if (cpStore.hasApi) {
+                                    // The server keeps ONE text field;
+                                    // title + note join into it (the
+                                    // 500-char cap is enforced locally
+                                    // by addCpMemory, same as server).
+                                    val text = if (note.isBlank()) title else "$title\n$note"
+                                    scope.launch {
+                                        if (cpStore.addMemoryOnServer(text)) {
+                                            store.addCpMemory(title, note)
+                                            memories = store.cpMemories()
+                                            memoryTitle = ""
+                                            memoryNote = ""
+                                            addMemory = false
+                                            notice("Memory saved.")
+                                        } else {
+                                            notice("Could not save the memory — try again.")
+                                        }
+                                    }
+                                } else {
+                                    store.addCpMemory(title, note)
+                                    memories = store.cpMemories()
+                                    memoryTitle = ""
+                                    memoryNote = ""
+                                    addMemory = false
+                                    notice("Memory saved locally.")
+                                }
                             }
                         },
                     )

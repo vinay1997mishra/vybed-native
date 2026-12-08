@@ -3,6 +3,11 @@ package com.vybed.app.ui.party
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.BannerRow
+import com.vybed.app.data.api.FamilyListRow
+import com.vybed.app.data.api.RoomListResponse
+import com.vybed.app.data.api.RoomSummary
 import com.vybed.app.data.state.AppState
 import com.vybed.app.data.state.normalizeOwnerId
 import kotlinx.coroutines.delay
@@ -13,16 +18,24 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Party page ViewModel — LOCAL ONLY. ABHI SIRF APP BANEGA: na backend,
- * na server, na koi API call. Rooms come from [placeholderRooms] (local
- * placeholder data) with a short simulated load so the loading /
- * pull-to-refresh states behave like the real thing. When Mr. Wrong
- * says the backend comes, this is the one file that gets rewired to
- * load from the server instead.
+ * Party page ViewModel — wired to [BackendApi] when one is attached,
+ * local-only otherwise.
+ *
+ * - Disconnected (`backendApi == null`, the default): rooms come from
+ *   [placeholderRooms] with a short simulated load, exactly as before —
+ *   the local-only behaviour is preserved EXACTLY.
+ * - Connected (connect-time only; no live client is constructed here):
+ *   [refresh] loads `listRooms` + `followedRooms` + `activeBanners` +
+ *   `familyList`, [search] calls `search`, [createRoom] calls
+ *   `createRoom` (+ `uploadImage` + `setRoomAvatar` when an avatar is
+ *   supplied). A null / error response keeps the last-known state —
+ *   never a crash, never raw JSON. [BackendApi] itself never throws
+ *   (nullable response), and every call is additionally guarded by
+ *   `runCatching`, so a misbehaving client cannot break the page.
  *
  * - Filtering mirrors the Dart `_replaceRoomsFromRemote`: rows with an
  *   empty id are dropped, and offline rooms (`online <= 0`) are dropped
- *   unless the room belongs to the current user.
+ *   unless the room belongs to the current user (see [visibleRooms]).
  * - Rooms created locally via [createRoomLocal] are kept in memory and
  *   prepended on every load, so a pull-to-refresh never wipes a room
  *   the user just created.
@@ -30,6 +43,9 @@ import kotlinx.coroutines.launch
  * CONTRACT (local AppState — parallel worker builds
  * `com.vybed.app.data.state.AppState`):
  * - `userId: StateFlow<String?>` (nullable), `displayName: StateFlow<String?>`.
+ * The primary constructor takes those flows directly so unit tests can
+ * build the ViewModel without an Android Context; the secondary
+ * constructor reads them from [AppState] for production use.
  */
 data class PartyUiState(
     val rooms: List<RoomItem> = emptyList(),
@@ -45,14 +61,35 @@ data class PartyUiState(
     val isRefreshing: Boolean = false,
     /** Last load error; null when the last load succeeded. */
     val error: String? = null,
+    /** Server banners (`activeBanners`) — empty while disconnected. */
+    val serverBanners: List<BannerRow> = emptyList(),
+    /** Top families by EXP (`familyList`) — empty while disconnected. */
+    val topFamilies: List<FamilyListRow> = emptyList(),
+    /** Search results (server or local); null = no active search. */
+    val searchResults: List<RoomItem>? = null,
+    /** Last submitted search query ("" = none). */
+    val searchQuery: String = "",
 )
 
 /** Simulated local load time, so loading / refresh states are visible. */
 private const val SIMULATED_LOAD_MS: Long = 600L
 
 class PartyViewModel(
-    private val appState: AppState,
+    private val userIdFlow: StateFlow<String?>,
+    private val displayNameFlow: StateFlow<String?>,
+    /** Null = disconnected: existing local-only behavior, unchanged. */
+    private val backendApi: BackendApi? = null,
 ) : ViewModel() {
+
+    /** Production constructor: reads identity from [AppState]. */
+    constructor(appState: AppState, backendApi: BackendApi? = null) : this(
+        appState.userId,
+        appState.displayName,
+        backendApi,
+    )
+
+    /** True once a [BackendApi] client is attached (connect-time only). */
+    val isConnected: Boolean get() = backendApi != null
 
     private val _uiState = MutableStateFlow(PartyUiState(isLoading = true))
     val uiState: StateFlow<PartyUiState> = _uiState.asStateFlow()
@@ -73,25 +110,56 @@ class PartyViewModel(
         setOf("10000001", "10000004", "10000007"),
     )
 
-    /** Derives the Mine lists from [createdRooms] + [placeholderRooms]. */
-    private fun mineLists(): Triple<List<RoomItem>, List<RoomItem>, List<RoomItem>> {
-        val all = placeholderRooms()
+    /**
+     * Derives the Mine lists from [createdRooms] + [all] (the currently
+     * loaded rooms — placeholders while disconnected, server rows once
+     * connected). My room = locally created rooms + rooms owned by me;
+     * Recents / followings resolve the kept id sets against the loaded
+     * list, so they never invent rooms (Mr. Wrong, 2026-12-07). Ids are
+     * kept in memory, gone when the app restarts.
+     */
+    private fun mineLists(
+        all: List<RoomItem>,
+        myId: String?,
+    ): Triple<List<RoomItem>, List<RoomItem>, List<RoomItem>> {
+        val createdIds = createdRooms.map { it.id }.toSet()
+        val myRooms = (createdRooms + all.filter { it.ownerUserId == myId && it.id !in createdIds })
+            .distinctBy { it.id }
         val recents = recentRoomIds.value.mapNotNull { id ->
             all.firstOrNull { it.id == id }
         }
         val followed = followedRoomIds.value.mapNotNull { id ->
             all.firstOrNull { it.id == id }
         }
-        return Triple(createdRooms.toList(), recents, followed)
+        return Triple(myRooms, recents, followed)
     }
 
-    /** Follow / unfollow a Party room, locally (Mine tab toggle). */
+    /**
+     * Follow / unfollow a Party room, locally (Mine tab toggle). The
+     * server follow call (`setRoomFollow`) is NOT wired in this batch,
+     * so the toggle still only flips the local set; a later refresh
+     * reloads the server followed list when connected.
+     */
     fun toggleFollow(roomId: String) {
         val current = followedRoomIds.value.toMutableSet()
         if (!current.add(roomId)) current.remove(roomId)
         followedRoomIds.value = current
-        val (_, _, followed) = mineLists()
+        val (_, _, followed) = mineLists(_uiState.value.rooms, userIdFlow.value)
         _uiState.update { it.copy(followedRooms = followed) }
+    }
+
+    /**
+     * Records a room visit in Recents (Dart `_openRoom`): the room moves
+     * to the front, cap 4, online-only. No-op for unknown / offline rooms.
+     */
+    fun recordRecent(roomId: String) {
+        val room = _uiState.value.rooms.firstOrNull { it.id == roomId } ?: return
+        if (room.online <= 0) return
+        val updated = (listOf(roomId) + recentRoomIds.value.filter { it != roomId }).take(4)
+        if (updated == recentRoomIds.value) return
+        recentRoomIds.value = updated
+        val (_, recents, _) = mineLists(_uiState.value.rooms, userIdFlow.value)
+        _uiState.update { it.copy(recentRooms = recents) }
     }
 
     /** Clears the local Recents list (Mine tab). */
@@ -104,6 +172,13 @@ class PartyViewModel(
         refresh()
     }
 
+    /**
+     * Reloads the Party lists. Disconnected: simulated load + placeholder
+     * rooms, exactly as before. Connected: `listRooms` + `followedRooms`
+     * + `activeBanners` + `familyList` (Dart `_refreshPartyTab`); a null
+     * / error response for any one of them keeps that list's last-known
+     * state instead of clearing it.
+     */
     fun refresh() {
         viewModelScope.launch {
             val hadRooms = _uiState.value.rooms.isNotEmpty()
@@ -114,23 +189,89 @@ class PartyViewModel(
                     error = null,
                 )
             }
-            // LOCAL ONLY: short simulated load, then placeholder data.
-            delay(SIMULATED_LOAD_MS)
-            val myId = appState.userId.value
-            val rooms = (createdRooms + placeholderRooms())
-                .filter { it.id.isNotBlank() }
-                .filter { it.online > 0 || it.ownerUserId == myId }
-            val (myRooms, recents, followed) = mineLists()
+            val api = backendApi
+            if (api == null) {
+                // LOCAL ONLY: short simulated load, then placeholder data.
+                delay(SIMULATED_LOAD_MS)
+                val myId = userIdFlow.value
+                val rooms = visibleRooms(createdRooms + placeholderRooms(), myId)
+                val (myRooms, recents, followed) = mineLists(rooms, myId)
+                _uiState.update {
+                    it.copy(
+                        rooms = rooms,
+                        myRooms = myRooms,
+                        recentRooms = recents,
+                        followedRooms = followed,
+                        isLoading = false,
+                        isRefreshing = false,
+                        error = null,
+                    )
+                }
+                return@launch
+            }
+            // CONNECTED: the server is the source of truth.
+            val myId = userIdFlow.value
+            val remoteRooms = runCatching { api.listRooms() }.getOrNull()
+                ?.usableRooms()?.map { it.toRoomItem() }
+            val rooms = remoteRooms?.let { visibleRooms(mergeRooms(createdRooms, it), myId) }
+            val serverFollowed = if (!myId.isNullOrBlank()) {
+                runCatching { api.followedRooms(myId) }.getOrNull()
+                    ?.usableRooms()?.map { it.toRoomItem() }
+            } else {
+                null
+            }
+            val banners = runCatching { api.activeBanners() }.getOrNull()
+                ?.let { if (it.ok || it.banners.isNotEmpty()) it.banners else null }
+            val families = runCatching { api.familyList() }.getOrNull()
+                ?.let { if (it.ok || it.families.isNotEmpty()) it.families else null }
+                ?.sortedByDescending { it.experience }
+            val base = rooms ?: _uiState.value.rooms
+            val (myRooms, recents, _) = mineLists(base, myId)
             _uiState.update {
                 it.copy(
-                    rooms = rooms,
+                    rooms = rooms ?: it.rooms,
                     myRooms = myRooms,
                     recentRooms = recents,
-                    followedRooms = followed,
+                    followedRooms = serverFollowed ?: it.followedRooms,
+                    serverBanners = banners ?: it.serverBanners,
+                    topFamilies = families ?: it.topFamilies,
                     isLoading = false,
                     isRefreshing = false,
                     error = null,
                 )
+            }
+        }
+    }
+
+    /**
+     * Search (Dart Discover inline search / global search, rooms side).
+     * A blank query clears the search. Disconnected: filters the loaded
+     * rooms locally (name / owner / room-number, online DESC). Connected:
+     * `GET /api/search`; a null / error response keeps the last-known
+     * search results. User rows from the global search are not shown
+     * here — the global-search screen rides a later batch.
+     */
+    fun search(query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            _uiState.update { it.copy(searchQuery = "", searchResults = null) }
+            return
+        }
+        val api = backendApi
+        if (api == null) {
+            val results = _uiState.value.rooms
+                .filter { matchesSearch(it, q) }
+                .sortedByDescending { it.online }
+            _uiState.update { it.copy(searchQuery = q, searchResults = results) }
+            return
+        }
+        viewModelScope.launch {
+            val rooms = runCatching { api.search(q) }.getOrNull()
+                ?.let { if (it.ok || it.rooms.isNotEmpty()) it.rooms else null }
+                ?.map { it.toRoomItem() }
+                ?.sortedByDescending { it.online }
+            _uiState.update {
+                it.copy(searchQuery = q, searchResults = rooms ?: it.searchResults)
             }
         }
     }
@@ -147,12 +288,12 @@ class PartyViewModel(
         roomMode: String,
         vipOnly: Int,
     ) {
-        val myId = appState.userId.value.orEmpty()
+        val myId = userIdFlow.value.orEmpty()
         val room = RoomItem(
             id = "local-${System.currentTimeMillis()}",
             displayId = null,
             name = name.trim(),
-            ownerName = appState.displayName.value?.takeIf { it.isNotBlank() } ?: "You",
+            ownerName = displayNameFlow.value?.takeIf { it.isNotBlank() } ?: "You",
             ownerUserId = myId,
             online = 1,
             seatCount = seatCount,
@@ -168,6 +309,75 @@ class PartyViewModel(
                 myRooms = createdRooms.toList(),
             )
         }
+    }
+
+    /**
+     * Creates a room. Disconnected → [createRoomLocal], exactly as before.
+     * Connected → `POST /api/rooms` ([BackendApi.createRoom]); the server
+     * id (== owner id) is used, the room is prepended, and an avatar —
+     * when bytes are supplied — is uploaded (`rooms/{id}/avatar-<ms>.<ext>`,
+     * Dart parity) via [BackendApi.uploadImage] + [BackendApi.setRoomAvatar].
+     * An avatar failure never fails the room itself. A null / error
+     * response keeps the last-known list and returns false. Returns true
+     * when the room was created.
+     *
+     * NOTE: the create sheet has no photo picker yet (audit §1 MISSING),
+     * so `avatarBytes` is null from the UI today; the upload path is
+     * wired and covered by the PartyWiringTest tests for when the picker
+     * lands.
+     */
+    suspend fun createRoom(
+        name: String,
+        seatCount: Int,
+        partyMode: String,
+        roomMode: String,
+        vipOnly: Int,
+        avatarBytes: ByteArray? = null,
+        avatarContentType: String = "image/jpeg",
+    ): Boolean {
+        val api = backendApi
+        if (api == null) {
+            createRoomLocal(name, seatCount, partyMode, roomMode, vipOnly)
+            return true
+        }
+        val myId = userIdFlow.value.orEmpty()
+        val ownerName = displayNameFlow.value?.takeIf { it.isNotBlank() } ?: "You"
+        val res = runCatching {
+            api.createRoom(myId, ownerName, name.trim(), seatCount, partyMode, roomMode, vipOnly)
+        }.getOrNull()
+        val roomId = res?.takeIf { it.ok }?.roomId?.takeIf { it.isNotBlank() } ?: return false
+        if (avatarBytes != null) {
+            val ext = when (avatarContentType.lowercase()) {
+                "image/png" -> "png"
+                "image/webp" -> "webp"
+                else -> "jpg"
+            }
+            val key = "rooms/$roomId/avatar-${System.currentTimeMillis()}.$ext"
+            val avatarKey = runCatching {
+                api.uploadImage(key, avatarBytes, avatarContentType)
+            }.getOrNull()
+            if (avatarKey != null) {
+                runCatching { api.setRoomAvatar(roomId, myId, avatarKey) }
+            }
+        }
+        val room = RoomItem(
+            id = roomId,
+            displayId = roomId,
+            name = name.trim(),
+            ownerName = ownerName,
+            ownerUserId = myId,
+            online = 1,
+            seatCount = seatCount,
+            avatarKey = null,
+            partyMode = partyMode,
+            roomMode = roomMode,
+            vipOnlyLevel = vipOnly,
+        )
+        createdRooms.add(0, room)
+        val rooms = listOf(room) + _uiState.value.rooms.filter { it.id != roomId }
+        val (myRooms, _, _) = mineLists(rooms, myId)
+        _uiState.update { it.copy(rooms = rooms, myRooms = myRooms) }
+        return true
     }
 
     /**
@@ -189,11 +399,13 @@ class PartyViewModel(
         if (updated == createdRooms) return
         createdRooms.clear()
         createdRooms.addAll(updated)
-        val myId = appState.userId.value
-        val rooms = (updated + placeholderRooms())
-            .filter { it.id.isNotBlank() }
-            .filter { it.online > 0 || it.ownerUserId == myId }
-        _uiState.update { it.copy(rooms = rooms, myRooms = updated.toList()) }
+        // Re-id in the CURRENT list (placeholders while disconnected,
+        // server rows once connected) — rebuilding from placeholders
+        // would drop server rooms. Placeholder rooms are never touched
+        // (they belong to other owners).
+        val rooms = syncRoomOwnerId(_uiState.value.rooms, oldUserId, normalized)
+        val (myRooms, _, _) = mineLists(rooms, userIdFlow.value)
+        _uiState.update { it.copy(rooms = rooms, myRooms = myRooms) }
     }
 
     /**
@@ -210,23 +422,79 @@ class PartyViewModel(
         if (updated == createdRooms) return
         createdRooms.clear()
         createdRooms.addAll(updated)
-        val myId = appState.userId.value
-        val rooms = (updated + placeholderRooms())
-            .filter { it.id.isNotBlank() }
-            .filter { it.online > 0 || it.ownerUserId == myId }
-        _uiState.update { it.copy(rooms = rooms, myRooms = updated.toList()) }
+        // Drop from the CURRENT list, not from a rebuilt placeholder
+        // list — rebuilding would resurrect nothing here, but it would
+        // drop server rooms once connected.
+        val rooms = dropRoomById(_uiState.value.rooms, roomId)
+        val (myRooms, _, _) = mineLists(rooms, userIdFlow.value)
+        _uiState.update { it.copy(rooms = rooms, myRooms = myRooms) }
     }
 
     companion object {
-        fun factory(appState: AppState): ViewModelProvider.Factory =
+        fun factory(appState: AppState, backendApi: BackendApi? = null): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     if (modelClass.isAssignableFrom(PartyViewModel::class.java)) {
-                        return PartyViewModel(appState) as T
+                        return PartyViewModel(appState, backendApi) as T
                     }
                     throw IllegalArgumentException("Unknown ViewModel class: $modelClass")
                 }
             }
     }
 }
+
+/**
+ * Maps a server room row onto the local list model (same fields, same
+ * id rule: the internal id is what the UI shows).
+ */
+fun RoomSummary.toRoomItem(): RoomItem = RoomItem(
+    id = id,
+    displayId = displayId,
+    name = name,
+    ownerName = ownerName,
+    ownerUserId = ownerUserId,
+    online = online,
+    seatCount = seatCount,
+    avatarKey = avatarKey,
+    partyMode = partyMode,
+    roomMode = roomMode,
+    vipOnlyLevel = vipOnlyLevel,
+)
+
+/**
+ * Dart `_replaceRoomsFromRemote` filter: rows with an empty id are
+ * dropped, and offline rooms (`online <= 0`) are dropped unless the
+ * room belongs to the current user.
+ */
+fun visibleRooms(rooms: List<RoomItem>, myId: String?): List<RoomItem> =
+    rooms.filter { it.id.isNotBlank() }
+        .filter { it.online > 0 || it.ownerUserId == myId }
+
+/**
+ * Merges locally created rooms with server rows: a created room the
+ * server already lists is kept once (server row wins); created rooms
+ * the server does not list yet stay on top.
+ */
+fun mergeRooms(created: List<RoomItem>, remote: List<RoomItem>): List<RoomItem> {
+    val remoteIds = remote.map { it.id }.toSet()
+    return created.filter { it.id !in remoteIds } + remote
+}
+
+/** Discover local search: name / owner / room-number contains (case-insensitive). */
+fun matchesSearch(room: RoomItem, query: String): Boolean {
+    val q = query.trim().lowercase()
+    if (q.isEmpty()) return true
+    return room.name.lowercase().contains(q) ||
+        room.ownerName.lowercase().contains(q) ||
+        room.id.lowercase().contains(q)
+}
+
+/**
+ * A list response counts when the server says `ok` OR it carries rows
+ * (rows are self-evident success even if the flag is absent). An error
+ * payload (`ok=false`, no rows) returns null so the caller keeps the
+ * last-known state.
+ */
+private fun RoomListResponse.usableRooms(): List<RoomSummary>? =
+    if (ok || rooms.isNotEmpty()) rooms else null

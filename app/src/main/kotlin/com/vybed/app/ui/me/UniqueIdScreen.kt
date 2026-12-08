@@ -21,6 +21,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.PurchaseUniqueIdResponse
+import com.vybed.app.data.api.UniqueIdCatalogResponse
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
@@ -59,7 +63,8 @@ val UNIQUE_ID_CATALOG: List<UniqueIdItem> = listOf(
 )
 
 /**
- * Unique ID store — Phase 7, Part 2 (LOCAL ONLY, no backend).
+ * Unique ID store — Phase 7, Part 2 (LOCAL ONLY by default,
+ * server-wired when a client is attached — Batch 1e wiring).
  *
  * Flutter parity (`unique_id_store_screen.dart` + Worker
  * `unique_id_store.js`): the catalog IDs above (777 is the famous one
@@ -67,18 +72,47 @@ val UNIQUE_ID_CATALOG: List<UniqueIdItem> = listOf(
  * (0 coins). Buy saves the ID locally with its expiry; Use makes it
  * your shown public ID (the Me profile header shows it instead of
  * your user id). Expiry countdown is shown per owned ID.
+ *
+ * Batch 1e wiring (optional [backendApi], default null =
+ * disconnected — everything above stays exactly as it was): opening
+ * the screen loads the server catalog (`uniqueIdCatalog` — server
+ * prices and durations replace the local seed list when they
+ * answer) and Buy calls `purchaseUniqueId`. No Play Billing call is
+ * made anywhere — the server spends coins, like the diamond
+ * exchange. On success the wallet re-syncs from `wallet()` and the
+ * catalog reloads (the server owns availability and expiry). A
+ * null/not-ok answer buys nothing and shows a generic error.
  */
 @Composable
-fun UniqueIdScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+fun UniqueIdScreen(
+    appState: AppState,
+    navGuard: NavGuard,
+    onBack: () -> Unit,
+    backendApi: BackendApi? = null,
+) {
     BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val userId by appState.userId.collectAsState()
+    val coins by appState.coins.collectAsState()
 
     var owned by remember { mutableStateOf(store.uniqueIdsOwned()) }
     var active by remember { mutableStateOf(store.activeUniqueId()) }
+
+    // Server catalog (Batch 1e wiring): null = disconnected / no
+    // answer — the local seed catalog stays.
+    var serverCatalog by remember { mutableStateOf<UniqueIdCatalogResponse?>(null) }
+
+    LaunchedEffect(backendApi, userId) {
+        if (backendApi == null || userId.isNullOrBlank()) return@LaunchedEffect
+        serverCatalog = fetchUniqueIdCatalog(backendApi, userId)
+    }
+
+    // Server entries win when they answer; the local seed list is
+    // the fallback.
+    val catalog = uniqueIdItemsFromCatalog(serverCatalog) ?: UNIQUE_ID_CATALOG
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
@@ -136,9 +170,15 @@ fun UniqueIdScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             // ---- Catalog ----
             MeSectionLabel("Unique IDs")
             Spacer(modifier = Modifier.height(8.dp))
-            MeLocalNote("All Unique IDs are free (0 coins) — buy once, use for 30 days (131313 is permanent).")
+            MeLocalNote(
+                if (serverCatalog != null) {
+                    "Prices from the server — buying spends coins, no billing."
+                } else {
+                    "All Unique IDs are free (0 coins) — buy once, use for 30 days (131313 is permanent)."
+                },
+            )
             Spacer(modifier = Modifier.height(8.dp))
-            UNIQUE_ID_CATALOG.forEach { item ->
+            catalog.forEach { item ->
                 val ownedItem = owned.firstOrNull { it.id == item.publicId }
                 val expired = ownedItem?.isExpired() == true
                 val isActive = active == item.publicId
@@ -168,7 +208,12 @@ fun UniqueIdScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                             fontWeight = FontWeight.Black,
                         )
                         Text(
-                            text = if (item.permanent) "Free • Permanent" else "Free • 30 days",
+                            text = if (item.permanent) {
+                                if (item.priceCoins > 0L) "%,d coins • Permanent".format(item.priceCoins) else "Free • Permanent"
+                            } else {
+                                val days = if (item.durationDays > 0) item.durationDays else 30
+                                if (item.priceCoins > 0L) "%,d coins • $days days".format(item.priceCoins) else "Free • $days days"
+                            },
                             color = VybeDColors.Muted,
                             fontSize = 12.sp,
                         )
@@ -220,7 +265,34 @@ fun UniqueIdScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                                 .background(VybeDColors.Gold)
                                 .clickable {
                                     navGuard.tryNavigate {
-                                        if (store.buyUniqueId(item.publicId, item.durationDays)) {
+                                        if (backendApi != null && !userId.isNullOrBlank()) {
+                                            if (item.priceCoins > coins) {
+                                                notice("Not enough coins.")
+                                                return@tryNavigate
+                                            }
+                                            scope.launch {
+                                                val result = purchaseUniqueIdOnServer(
+                                                    backendApi, userId, item.publicId,
+                                                )
+                                                if (result == null) {
+                                                    notice("Couldn't reach the server — nothing bought.")
+                                                } else {
+                                                    // Flutter parity:
+                                                    // apply the returned
+                                                    // wallet, then reload
+                                                    // the catalog (the
+                                                    // server owns
+                                                    // availability/expiry).
+                                                    appState.refreshWallet()
+                                                    val duration = result.durationDays
+                                                        ?: item.durationDays
+                                                    store.buyUniqueId(item.publicId, duration)
+                                                    serverCatalog = fetchUniqueIdCatalog(backendApi, userId)
+                                                    refresh()
+                                                    notice("Unique ID ${item.publicId} bought.")
+                                                }
+                                            }
+                                        } else if (store.buyUniqueId(item.publicId, item.durationDays)) {
                                             appState.addTransaction(
                                                 label = "Unique ID ${item.publicId} (free, local)",
                                                 coinsDelta = 0L,
@@ -245,4 +317,53 @@ fun UniqueIdScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Batch 1e wiring helpers — suspend + pure, JVM-testable (MeWiringTest).
+// Null client = disconnected; null / not-ok / thrown = keep last-known
+// state (the helpers return null, never throw).
+// ---------------------------------------------------------------------------
+
+/** `GET /api/unique-ids/catalog` — server catalog (priced). */
+suspend fun fetchUniqueIdCatalog(api: BackendApi?, userId: String?): UniqueIdCatalogResponse? {
+    if (api == null || userId.isNullOrBlank()) return null
+    val response = runCatching { api.uniqueIdCatalog(userId) }.getOrNull()
+    return response?.takeIf { it.ok }
+}
+
+/**
+ * Pure mapping: server catalog entries → [UniqueIdItem]s, or null
+ * when the answer is missing, not-ok, or empty (the caller keeps the
+ * local seed catalog then). A missing duration means 30 days unless
+ * the entry is permanent (0 = permanent).
+ */
+fun uniqueIdItemsFromCatalog(response: UniqueIdCatalogResponse?): List<UniqueIdItem>? {
+    if (response?.ok != true) return null
+    if (response.uniqueIds.isEmpty()) return null
+    return response.uniqueIds
+        .filter { it.publicId.isNotBlank() }
+        .map { entry ->
+            UniqueIdItem(
+                publicId = entry.publicId,
+                priceCoins = entry.priceCoins.coerceAtLeast(0L),
+                durationDays = if (entry.permanent) 0 else (entry.durationDays ?: 30),
+            )
+        }
+        .takeIf { it.isNotEmpty() }
+}
+
+/**
+ * `POST /api/unique-ids/purchase` — buy a unique ID. The server
+ * spends the coins (no billing call anywhere); the caller re-syncs
+ * the wallet and reloads the catalog on success.
+ */
+suspend fun purchaseUniqueIdOnServer(
+    api: BackendApi?,
+    userId: String?,
+    publicId: String,
+): PurchaseUniqueIdResponse? {
+    if (api == null || userId.isNullOrBlank() || publicId.isBlank()) return null
+    val response = runCatching { api.purchaseUniqueId(userId, publicId) }.getOrNull()
+    return response?.takeIf { it.ok }
 }

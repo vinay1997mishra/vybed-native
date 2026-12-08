@@ -19,6 +19,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.VipDailyRewardResponse
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
@@ -40,7 +43,8 @@ import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 
 /**
- * VIP home — LOCAL ONLY (Phase 4, page 4 of 4).
+ * VIP home — LOCAL ONLY by default, server-wired when a client is
+ * attached (Batch 1e wiring).
  *
  * - Current level from [AppState.vipLevel]; "VIP Not obtained" while 0.
  * - Daily reward: claimable once per day, persisted in "vybed_local"
@@ -49,9 +53,23 @@ import androidx.activity.compose.BackHandler
  *   (privileges + rewards for that level).
  * - VIP support: local ticket list + new ticket form, stored locally only.
  * No backend, no money movement.
+ *
+ * Batch 1e wiring (optional [backendApi], default null =
+ * disconnected — everything above stays exactly as it was): the
+ * daily-reward row loads `vipDailyRewardStatus` (VIP5+, once per UTC
+ * day, server amount + claimed-today) and Claim calls
+ * `claimVipDailyReward`; the credited coins arrive via
+ * `AppState.refreshWallet()`. A null/not-ok answer claims nothing
+ * and shows a generic error — the local once-a-day record is the
+ * last-known state.
  */
 @Composable
-fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+fun VipScreen(
+    appState: AppState,
+    navGuard: NavGuard,
+    onBack: () -> Unit,
+    backendApi: BackendApi? = null,
+) {
     BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
@@ -59,6 +77,7 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     val vipLevel by appState.vipLevel.collectAsState()
+    val userId by appState.userId.collectAsState()
     var openLevel by remember { mutableStateOf<Int?>(null) }
     var supportOpen by remember { mutableStateOf(false) }
     var catalogOpen by remember { mutableStateOf(false) }
@@ -66,6 +85,21 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     var uniqueIdOpen by remember { mutableStateOf(false) }
     var claimedToday by remember { mutableStateOf(store.vipDailyClaimedToday()) }
     var tickets by remember { mutableStateOf(store.vipTickets()) }
+
+    // Server daily-reward status (Batch 1e wiring): null =
+    // disconnected / no answer — the local once-a-day record stays.
+    var serverReward by remember { mutableStateOf<VipDailyRewardResponse?>(null) }
+
+    LaunchedEffect(backendApi, userId) {
+        if (backendApi == null || userId.isNullOrBlank()) return@LaunchedEffect
+        serverReward = fetchVipDailyRewardStatus(backendApi, userId)
+    }
+
+    // Server values win when present.
+    val rewardClaimedToday = serverReward?.claimedToday ?: claimedToday
+    val rewardEligible = serverReward?.eligible ?: (vipLevel >= 5)
+    val rewardAmount = serverReward?.amountCoins?.takeIf { it > 0L }
+        ?: MeLocalStore.vipDailyCoins(vipLevel)
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
@@ -102,7 +136,7 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
         return
     }
     if (uniqueIdOpen) {
-        UniqueIdScreen(appState = appState, navGuard = navGuard, onBack = { uniqueIdOpen = false })
+        UniqueIdScreen(appState = appState, navGuard = navGuard, onBack = { uniqueIdOpen = false }, backendApi = backendApi)
         return
     }
 
@@ -162,8 +196,8 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (vipLevel >= 5) {
-                            "%,d coins".format(MeLocalStore.vipDailyCoins(vipLevel))
+                        text = if (rewardEligible) {
+                            "%,d coins".format(rewardAmount)
                         } else {
                             "Reach VIP5 to unlock"
                         },
@@ -181,11 +215,46 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (claimedToday) VybeDColors.PurpleLight else VybeDColors.Gold)
+                        .background(if (rewardClaimedToday) VybeDColors.PurpleLight else VybeDColors.Gold)
                         .clickable {
                             navGuard.tryNavigate {
-                                if (vipLevel < 5) {
+                                if (!rewardEligible) {
                                     notice("Daily reward is a VIP5 privilege — reach VIP5 to claim.")
+                                } else if (backendApi != null && !userId.isNullOrBlank()) {
+                                    scope.launch {
+                                        val claimed = claimVipDailyRewardOnServer(backendApi, userId)
+                                        when {
+                                            claimed == null -> {
+                                                notice("Couldn't reach the server — nothing claimed.")
+                                            }
+                                            claimed.duplicate -> {
+                                                // Server already counted
+                                                // today: mirror it locally.
+                                                store.claimVipDaily()
+                                                claimedToday = true
+                                                serverReward = claimed
+                                                notice("Already claimed today.")
+                                            }
+                                            else -> {
+                                                val serverCoins = claimed.reward
+                                                    .takeIf { it > 0L }
+                                                    ?: claimed.claimedCoins
+                                                        .takeIf { it > 0L }
+                                                    ?: rewardAmount
+                                                store.claimVipDaily()
+                                                claimedToday = true
+                                                store.addRewardRecord(
+                                                    "VIP daily reward",
+                                                    "+%,d coins".format(serverCoins),
+                                                )
+                                                // The credited coins
+                                                // arrive via the wallet.
+                                                appState.refreshWallet()
+                                                serverReward = claimed
+                                                notice("Daily reward claimed.")
+                                            }
+                                        }
+                                    }
                                 } else if (store.claimVipDaily()) {
                                     claimedToday = true
                                     store.addRewardRecord(
@@ -202,8 +271,8 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (claimedToday) "Claimed" else "Claim",
-                        color = if (claimedToday) Color.White else Color.Black,
+                        if (rewardClaimedToday) "Claimed" else "Claim",
+                        color = if (rewardClaimedToday) Color.White else Color.Black,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                     )
@@ -406,4 +475,32 @@ private fun VipSupportScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Batch 1e wiring helpers — suspend, JVM-testable (MeWiringTest).
+// Null client = disconnected; null / not-ok / thrown = keep last-known
+// state (the helper returns null, never throws).
+// ---------------------------------------------------------------------------
+
+/** `GET /api/vip/:userId/daily-reward` — daily-reward status (VIP5+). */
+suspend fun fetchVipDailyRewardStatus(api: BackendApi?, userId: String?): VipDailyRewardResponse? {
+    if (api == null || userId.isNullOrBlank()) return null
+    val response = runCatching { api.vipDailyRewardStatus(userId) }.getOrNull()
+    return response?.takeIf { it.ok }
+}
+
+/**
+ * `POST /api/vip/:userId/daily-reward` — claim the daily reward
+ * (VIP5+, once per UTC day, server-idempotent). A claim made twice
+ * in one day returns `ok: true, duplicate: true` — callers must
+ * check [VipDailyRewardResponse.duplicate] before crediting.
+ */
+suspend fun claimVipDailyRewardOnServer(
+    api: BackendApi?,
+    userId: String?,
+): VipDailyRewardResponse? {
+    if (api == null || userId.isNullOrBlank()) return null
+    val response = runCatching { api.claimVipDailyReward(userId) }.getOrNull()
+    return response?.takeIf { it.ok }
 }

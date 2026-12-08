@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import com.google.firebase.messaging.FirebaseMessaging
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.VybeDApp
+import com.vybed.app.ui.message.MessagePushSync
 
 /**
  * De-Fluttered MainActivity (Phase 1, Part A).
@@ -74,6 +75,14 @@ class MainActivity : ComponentActivity() {
 
         // App foundation (APP-ONLY): local AppState, no backend.
         val appState = AppState(this)
+
+        // Batch 1c push hand-off ONLY: hand the FCM token to the
+        // push-sync orchestrator ([MessagePushSync.noteToken]). No
+        // BackendApi is built here and nothing is sent — the Message
+        // tab runs MessagePushSync.sync() once the connect step
+        // supplies an api + user id, and the sync dedups (register
+        // once, never twice).
+        getPushToken { token -> MessagePushSync.noteToken(token) }
 
         setContent {
             VybeDApp(appState)

@@ -3,6 +3,30 @@ package com.vybed.app.ui.room
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.BannerRow
+import com.vybed.app.data.api.BannersResponse
+import com.vybed.app.data.api.ClaimLuckyPouchResponse
+import com.vybed.app.data.api.CreateLuckyPouchResponse
+import com.vybed.app.data.api.GiftRankingRow
+import com.vybed.app.data.api.GlobalBannersResponse
+import com.vybed.app.data.api.JoinRequestRow
+import com.vybed.app.data.api.LuckyGameResponse
+import com.vybed.app.data.api.LuckyGameState
+import com.vybed.app.data.api.LuckyPouchResponse
+import com.vybed.app.data.api.OkResponse
+import com.vybed.app.data.api.RocketRewardResponse
+import com.vybed.app.data.api.RoomBgm
+import com.vybed.app.data.api.RoomBgmResponse
+import com.vybed.app.data.api.RoomBlacklistResponse
+import com.vybed.app.data.api.RoomControlsResponse
+import com.vybed.app.data.api.RoomGiftEventsResponse
+import com.vybed.app.data.api.RoomGiftRankingResponse
+import com.vybed.app.data.api.RoomJoinModeResponse
+import com.vybed.app.data.api.RoomJoinRequestsResponse
+import com.vybed.app.data.api.RoomMembersResponse
+import com.vybed.app.data.api.RoomMessagesResponse
+import com.vybed.app.data.api.RoomSettingsResponse
 import com.vybed.app.data.state.AppState
 import com.vybed.app.data.state.normalizeOwnerId
 import com.vybed.app.ui.games.luckyRangeBounds
@@ -159,6 +183,38 @@ data class RoomUiState(
     // Room messages / DM entry (local only).
     val dmMessages: List<LocalChatMessage>,
     val reported: Boolean,
+    // ---- Batch 1a: server-synced state (BackendApi, optional) ----
+    // All default to the local-only values above, so existing callers
+    // (and tests) that build RoomUiState are unaffected. When a
+    // BackendApi is attached, refreshRoom() fills these from the
+    // server; a null/error response leaves them at last-known values.
+    /** True while a server refresh is in flight. */
+    val isLoading: Boolean = false,
+    /** Small friendly server-error text (via [mapServerError]), or null. */
+    val serverError: String? = null,
+    /** Room gift ranking (server), newest refresh wins. */
+    val giftRanking: List<GiftRankingRow> = emptyList(),
+    /** How many server gift events have been applied as chat lines. */
+    val giftEventsSeen: Int = 0,
+    /** Active + global banners from the server (Batch 2 renders them). */
+    val serverBanners: List<BannerRow> = emptyList(),
+    /** Pending join-approval requests (server). */
+    val joinRequests: List<JoinRequestRow> = emptyList(),
+    /** Room now-playing BGM metadata (null = stopped / unknown). */
+    val roomBgm: RoomBgm? = null,
+    /** Server Lucky game id, when a server game is active. */
+    val luckyGameId: String? = null,
+    /** Rocket reward claimable / reached (server status). */
+    val rocketCanClaim: Boolean = false,
+    val rocketRewardReached: Boolean = false,
+    /** Users chat-banned in this room (server members + local bans). */
+    val chatBannedUserIds: Set<String> = emptySet(),
+    /** Room mic mode from the server ("free" / "apply"). */
+    val micMode: String = "free",
+    /** Seat index of an incoming seat invite for me, if any. */
+    val incomingSeatInviteSeat: Int? = null,
+    /** Display names from the server member list (id -> name). */
+    val memberNames: Map<String, String> = emptyMap(),
 )
 
 /** LOCAL PLACEHOLDER guest seats — backend later. Id -> display name. */
@@ -319,7 +375,86 @@ fun placeholderRequesterName(userId: String): String? = when (userId) {
 class RoomViewModel(
     private var room: RoomItem,
     private val appState: AppState,
+    /**
+     * Optional server client (Batch 1a wiring contract). Default
+     * `null` = disconnected: every method below behaves EXACTLY as
+     * before — local-only, no coroutine, no server call. A future
+     * connect step passes a real [BackendApi]; the ViewModel then
+     * ALSO fires the matching server call after the local apply.
+     * NOTHING in the app constructs a client yet — no live token,
+     * no live socket, no server call happens while this stays null.
+     */
+    private val backendApi: BackendApi? = null,
 ) : ViewModel() {
+
+    init {
+        // Connect-time wiring: load the server room state once when a
+        // client is attached. Disconnected (null) this is a no-op —
+        // refreshRoom() returns immediately, local state untouched.
+        refreshRoom()
+    }
+
+    /** True when a server client is attached (connect-time only). */
+    val isServerConnected: Boolean get() = backendApi != null
+
+    /** Cursor for the server gift-events poll (`after` = events seen). */
+    private var giftEventsAfter = 0
+
+    /** Guard so a Lucky draw deadline / Draw-now tap fires ONE server draw. */
+    private var luckyDrawRequested = false
+
+    /**
+     * Clears the small server-error state (the UI shows it once as a
+     * snackbar, then calls this).
+     */
+    fun dismissServerError() {
+        _uiState.update { it.copy(serverError = null) }
+    }
+
+    /** Records a server failure as friendly text — never raw JSON/codes. */
+    private fun setServerError(raw: String?) {
+        _uiState.update { it.copy(serverError = mapServerError(raw)) }
+    }
+
+    /**
+     * Runs [block] with the server client, if one is attached.
+     * Disconnected it does nothing at all — the local apply that ran
+     * before it is the whole behaviour. Transport throws are caught
+     * and become the generic error (never a crash).
+     */
+    private fun launchServer(block: suspend (BackendApi) -> Unit) {
+        val api = backendApi ?: return
+        viewModelScope.launch {
+            try {
+                block(api)
+            } catch (_: Exception) {
+                setServerError(null)
+            }
+        }
+    }
+
+    /**
+     * Runs one [BackendApi] action ([syncRoomCall]-style, returning a
+     * [RoomCallResult]) and, on failure only, runs [onFailure] (e.g.
+     * revert the optimistic local apply) and shows the mapped error.
+     * Disconnected this launches nothing — local behaviour unchanged.
+     */
+    private fun launchServerCall(
+        onFailure: (() -> Unit)? = null,
+        call: suspend (BackendApi) -> RoomCallResult,
+    ) {
+        launchServer { api ->
+            val result = try {
+                call(api)
+            } catch (_: Exception) {
+                RoomCallResult.Failed(null)
+            }
+            if (result is RoomCallResult.Failed) {
+                onFailure?.invoke()
+                setServerError(result.error)
+            }
+        }
+    }
 
     /**
      * Local user id — read LIVE from AppState on every access, never
@@ -519,6 +654,7 @@ class RoomViewModel(
         myUserId -> myDisplayName
         else -> placeholderGuestName(userId)
             ?: placeholderRequesterName(userId)
+            ?: _uiState.value.memberNames[userId]
             ?: "Guest"
     }
 
@@ -676,6 +812,18 @@ class RoomViewModel(
         )
         if (result == SeatJoinResult.OK) {
             _uiState.update { it.copy(seatedUserIds = it.seatedUserIds + myUserId) }
+            // Server join (Flutter `_takeSeatDirect`): a server
+            // rejection (e.g. 409 `seat_locked`) reverts the
+            // optimistic local sit-down, so the grid never shows me
+            // seated when the server refused.
+            launchServerCall(
+                call = { api ->
+                    syncTakeSeat(api, room.id, myUserId, seatIndex, _uiState.value.muted)
+                },
+                onFailure = {
+                    _uiState.update { it.copy(seatedUserIds = it.seatedUserIds - myUserId) }
+                },
+            )
         }
         return result
     }
@@ -683,6 +831,10 @@ class RoomViewModel(
     /** Stand up locally: my id leaves the seated set. No server call. */
     fun standUp() {
         _uiState.update { it.copy(seatedUserIds = it.seatedUserIds - myUserId) }
+        // Server leave (`setSeat(null)` — Flutter `_leaveMySeat`).
+        launchServerCall { api ->
+            syncLeaveSeat(api, room.id, myUserId, _uiState.value.muted)
+        }
     }
 
     /**
@@ -700,6 +852,12 @@ class RoomViewModel(
                     isMine = true,
                 ),
             )
+        }
+        // Server send (Flutter `_sendInlineMessage`): the local line
+        // stays even when the server rejects it (e.g.
+        // `content_blocked`) — only the small error is shown.
+        launchServerCall { api ->
+            syncSendRoomMessage(api, room.id, myUserId, trimmed)
         }
     }
 
@@ -972,6 +1130,7 @@ class RoomViewModel(
         _uiState.update {
             it.copy(bgmTrackIndex = (it.bgmTrackIndex + 1) % size)
         }
+        broadcastCurrentBgmTrack()
     }
 
     fun bgmPrevious() {
@@ -982,6 +1141,7 @@ class RoomViewModel(
                 bgmTrackIndex = (it.bgmTrackIndex - 1 + size) % size,
             )
         }
+        broadcastCurrentBgmTrack()
     }
 
     fun setBgmVolume(volume: Float) {
@@ -1009,12 +1169,39 @@ class RoomViewModel(
     }
 
     fun toggleBgmBroadcast() {
-        _uiState.update { it.copy(bgmBroadcast = !it.bgmBroadcast) }
+        val enabled = !_uiState.value.bgmBroadcast
+        _uiState.update { it.copy(bgmBroadcast = enabled) }
+        if (enabled) {
+            // Server broadcast (Flutter BGM broadcast — metadata
+            // only). No song loaded = nothing to broadcast; the local
+            // toggle still stands. A server rejection reverts it.
+            val song = _bgmSongs.value.getOrNull(_uiState.value.bgmTrackIndex)
+            if (song != null) {
+                launchServerCall(
+                    call = { api ->
+                        syncBroadcastBgm(api, room.id, song.title, song.singer)
+                    },
+                    onFailure = {
+                        _uiState.update { it.copy(bgmBroadcast = false) }
+                    },
+                )
+            }
+        } else {
+            // Broadcast off = stop the room BGM on the server.
+            launchServerCall(
+                call = { api -> syncStopBgm(api, room.id) },
+                onFailure = {
+                    _uiState.update { it.copy(bgmBroadcast = true) }
+                },
+            )
+        }
     }
 
     fun selectBgmTrack(index: Int) {
         if (index in _bgmSongs.value.indices) {
             _uiState.update { it.copy(bgmTrackIndex = index, bgmPlaying = true) }
+            // A new track while broadcasting re-broadcasts its metadata.
+            broadcastCurrentBgmTrack()
         }
     }
 
@@ -1046,6 +1233,9 @@ class RoomViewModel(
         val isBroadcasting = _uiState.value.bgmBroadcast
         if (!canStopBgm(isOwner, isAdmin, isBroadcasting)) return false
         _uiState.update { it.copy(bgmPlaying = false, bgmBroadcast = false) }
+        // Server stop (Flutter BGM stop — broadcaster/owner/admin
+        // only, else 403 `bgm_stop_not_allowed`).
+        launchServerCall { api -> syncStopBgm(api, room.id) }
         return true
     }
 
@@ -1089,6 +1279,12 @@ class RoomViewModel(
 
     fun setJoinMode(mode: JoinMode) {
         _uiState.update { it.copy(joinMode = mode) }
+        // Server join mode (Flutter `setRoomJoinMode`): a discrete
+        // choice, so it syncs at once (unlike the free-text settings,
+        // which save via [saveRoomSettings]).
+        launchServerCall { api ->
+            syncSetJoinMode(api, room.id, joinModeToServer(mode))
+        }
     }
 
     fun setTheme(themeId: String) {
@@ -1110,6 +1306,16 @@ class RoomViewModel(
         // Returns false when the caller may not set it — no change.
         if (coerced > 0 && !canMakeVipOnly(appState.vipLevel.value)) return false
         _uiState.update { it.copy(vipOnlyLevel = coerced) }
+        // Server VIP-only (Flutter `setRoomControl` `vip_only`).
+        launchServerCall { api ->
+            syncSetRoomControl(
+                api = api,
+                roomId = room.id,
+                userId = myUserId,
+                action = "vip_only",
+                vipOnly = coerced,
+            )
+        }
         return true
     }
 
@@ -1122,7 +1328,19 @@ class RoomViewModel(
     }
 
     fun togglePublicScreen() {
-        _uiState.update { it.copy(publicScreenEnabled = !it.publicScreenEnabled) }
+        val enabled = !_uiState.value.publicScreenEnabled
+        _uiState.update { it.copy(publicScreenEnabled = enabled) }
+        // Server public screen (Flutter `setRoomControl`
+        // `public_screen`).
+        launchServerCall { api ->
+            syncSetRoomControl(
+                api = api,
+                roomId = room.id,
+                userId = myUserId,
+                action = "public_screen",
+                enabled = enabled,
+            )
+        }
     }
 
     // ---- Seat admin (local only) ----
@@ -1149,6 +1367,10 @@ class RoomViewModel(
             it.copy(seatedUserIds = it.seatedUserIds - userId)
         }
         addSystemMessage("A guest was removed from their seat (local only).")
+        // Server kick (Flutter `_removeRoomMember`, ban = false).
+        launchServerCall { api ->
+            syncRemoveRoomMember(api, room.id, myUserId, userId, ban = false)
+        }
         return true
     }
 
@@ -1169,6 +1391,11 @@ class RoomViewModel(
             )
         }
         addSystemMessage("A guest was banned (local only).")
+        // Server ban (Flutter `_removeRoomMember`, ban = true). The
+        // room blacklist refresh also picks the ban up.
+        launchServerCall { api ->
+            syncRemoveRoomMember(api, room.id, myUserId, userId, ban = true)
+        }
         return true
     }
 
@@ -1179,6 +1406,10 @@ class RoomViewModel(
             it.copy(bannedUserIds = unbanUserIds(it.bannedUserIds, userId))
         }
         addSystemMessage("A guest was unbanned (local only).")
+        // Server unblock (removes the ban row).
+        launchServerCall { api ->
+            syncUnblockRoomMember(api, room.id, userId)
+        }
         return true
     }
 
@@ -1239,11 +1470,31 @@ class RoomViewModel(
      */
     fun toggleMuteUser(userId: String): Boolean {
         if (!canManageRoom(isRoomOwner, myUserId in _uiState.value.adminUserIds)) return false
+        // Flutter `seat_mute` addresses the seat, not the user: the
+        // seat index is the user's position in the seated order
+        // (owner first, then the rest sorted — same order as
+        // [seatedRecipients]). Not seated = no server call to make.
+        val seatedOrder = _uiState.value.seatedUserIds
+            .sortedWith(compareBy<String>({ it != room.ownerUserId }, { it }))
+        val seatIndex = seatedOrder.indexOf(userId)
+        val makeMuted = userId !in _uiState.value.mutedUserIds
         _uiState.update {
             if (userId in it.mutedUserIds) {
                 it.copy(mutedUserIds = it.mutedUserIds - userId)
             } else {
                 it.copy(mutedUserIds = it.mutedUserIds + userId)
+            }
+        }
+        if (seatIndex >= 0) {
+            launchServerCall { api ->
+                syncSetRoomControl(
+                    api = api,
+                    roomId = room.id,
+                    userId = myUserId,
+                    action = "seat_mute",
+                    seatIndex = seatIndex,
+                    muted = makeMuted,
+                )
             }
         }
         return true
@@ -1256,6 +1507,7 @@ class RoomViewModel(
      */
     fun toggleAdmin(userId: String): Boolean {
         if (!canManageRoom(isRoomOwner, myUserId in _uiState.value.adminUserIds)) return false
+        val makeAdmin = userId !in _uiState.value.adminUserIds
         _uiState.update {
             if (userId in it.adminUserIds) {
                 it.copy(adminUserIds = it.adminUserIds - userId)
@@ -1263,11 +1515,42 @@ class RoomViewModel(
                 it.copy(adminUserIds = it.adminUserIds + userId)
             }
         }
+        // Server admin (Flutter `_setRoomAdmin`).
+        launchServerCall { api ->
+            syncSetRoomAdmin(api, room.id, myUserId, userId, makeAdmin)
+        }
         return true
     }
 
     /** Lock / unlock a seat index locally. */
     fun toggleSeatLock(seatIndex: Int) {
+        val makeLocked = seatIndex !in _uiState.value.lockedSeats
+        _uiState.update {
+            if (seatIndex in it.lockedSeats) {
+                it.copy(lockedSeats = it.lockedSeats - seatIndex)
+            } else {
+                it.copy(lockedSeats = it.lockedSeats + seatIndex)
+            }
+        }
+        // Server lock (Flutter `setRoomControl` `seat_lock`): a
+        // server rejection reverts the optimistic local toggle.
+        launchServerCall(
+            call = { api ->
+                syncSetRoomControl(
+                    api = api,
+                    roomId = room.id,
+                    userId = myUserId,
+                    action = "seat_lock",
+                    seatIndex = seatIndex,
+                    locked = makeLocked,
+                )
+            },
+            onFailure = { toggleSeatLockLocalOnly(seatIndex) },
+        )
+    }
+
+    /** Local-only lock flip (server-revert path for [toggleSeatLock]). */
+    private fun toggleSeatLockLocalOnly(seatIndex: Int) {
         _uiState.update {
             if (seatIndex in it.lockedSeats) {
                 it.copy(lockedSeats = it.lockedSeats - seatIndex)
@@ -1285,11 +1568,19 @@ class RoomViewModel(
                 seatedUserIds = it.seatedUserIds + userId,
             )
         }
+        // Server resolve (Flutter seat-request approve).
+        launchServerCall { api ->
+            syncResolveSeatRequest(api, room.id, myUserId, userId, approved = true)
+        }
     }
 
     /** Decline a seat request locally. */
     fun declineSeatRequest(userId: String) {
         _uiState.update { it.copy(seatRequests = it.seatRequests - userId) }
+        // Server resolve (Flutter seat-request decline).
+        launchServerCall { api ->
+            syncResolveSeatRequest(api, room.id, myUserId, userId, approved = false)
+        }
     }
 
     /** Invite a user to a seat locally (adds them to the invite list). */
@@ -1297,6 +1588,20 @@ class RoomViewModel(
         _uiState.update {
             if (userId in it.seatInvites) it else it.copy(
                 seatInvites = it.seatInvites + userId,
+            )
+        }
+        // Server invite (Flutter `setRoomControl` `seat_invite`):
+        // the native invite carries no seat choice, so the first
+        // free slot (seated count in seat order) is offered.
+        val seatIndex = _uiState.value.seatedUserIds.size
+        launchServerCall { api ->
+            syncSetRoomControl(
+                api = api,
+                roomId = room.id,
+                userId = myUserId,
+                action = "seat_invite",
+                targetUserId = userId,
+                seatIndex = seatIndex,
             )
         }
     }
@@ -1321,6 +1626,10 @@ class RoomViewModel(
                     ),
                 ),
             )
+        }
+        // Server clear (Flutter `_clearRoomChat`).
+        launchServerCall { api ->
+            syncClearRoomChat(api, room.id, myUserId)
         }
         return true
     }
@@ -1380,6 +1689,15 @@ class RoomViewModel(
                 luckyError = null,
             )
         }
+        // Server game create (Flutter Lucky create): the local game
+        // opens even when the server call fails — only the error shows.
+        if (_uiState.value.luckyPhase == LuckyPhase.JOINING) {
+            luckyDrawRequested = false
+            val state = _uiState.value
+            launchLuckyGameCall { api ->
+                syncCreateLuckyGame(api, room.id, state.luckyPrice.toLong(), state.luckyRange)
+            }
+        }
     }
 
     /** 1s ticker from the sheet: closes the join window and the draw. */
@@ -1404,7 +1722,17 @@ class RoomViewModel(
             }
         }
         if (state.luckyPhase == LuckyPhase.DRAWING && nowMillis >= state.luckyDrawEndsAt) {
-            resolveLuckyDraw()
+            // Draw deadline: connected + server game = ONE server draw
+            // (guarded by [luckyDrawRequested]); local-only, no server
+            // game, or an already-requested draw = the local draw (or
+            // wait for the server answer — never draw twice).
+            val gameId = state.luckyGameId
+            if (backendApi != null && gameId != null && !luckyDrawRequested) {
+                luckyDrawRequested = true
+                launchLuckyGameCall { api -> syncDrawLuckyGame(api, room.id, gameId) }
+            } else if (backendApi == null || gameId == null) {
+                resolveLuckyDraw()
+            }
         }
     }
 
@@ -1441,6 +1769,16 @@ class RoomViewModel(
                 luckyNumbers = it.luckyNumbers + (myUserId to rollLuckyNumber(it.luckyRange)),
                 luckyError = null,
             )
+        }
+        // Server join (Flutter Lucky join — tap a seat 0–9): my seat
+        // is my position in the joined order. No server game yet =
+        // local-only join, nothing to sync.
+        val gameId = _uiState.value.luckyGameId
+        if (gameId != null) {
+            val seatIndex = _uiState.value.luckyJoinedIds.sorted().indexOf(myUserId)
+            launchLuckyGameCall { api ->
+                syncJoinLuckyGame(api, room.id, gameId, seatIndex)
+            }
         }
         return true
     }
@@ -1514,6 +1852,12 @@ class RoomViewModel(
             )
         }
         addSystemMessage("Lucky Number started — ${state.luckyJoinedIds.size} players, pot $pot (local only).")
+        // Server start (Flutter Lucky start — the server re-checks
+        // wallets, drops anyone who spent the fee, then cuts coins).
+        val gameId = _uiState.value.luckyGameId
+        if (gameId != null) {
+            launchLuckyGameCall { api -> syncStartLuckyGame(api, room.id, gameId) }
+        }
         return true
     }
 
@@ -1522,6 +1866,16 @@ class RoomViewModel(
         if (_uiState.value.luckyPhase != LuckyPhase.DRAWING) return
         if (!isLuckyStarter) {
             _uiState.update { it.copy(luckyError = "Only the room owner or an admin can draw.") }
+            return
+        }
+        // Connected + server game = the server draw (once — the
+        // deadline ticker shares the [luckyDrawRequested] guard).
+        // Otherwise the local draw.
+        val gameId = _uiState.value.luckyGameId
+        if (backendApi != null && gameId != null) {
+            if (luckyDrawRequested) return
+            luckyDrawRequested = true
+            launchLuckyGameCall { api -> syncDrawLuckyGame(api, room.id, gameId) }
             return
         }
         resolveLuckyDraw()
@@ -1579,6 +1933,9 @@ class RoomViewModel(
 
     /** Reset the Lucky Number game locally (records stay). */
     fun luckyReset() {
+        val gameId = _uiState.value.luckyGameId
+        val wasJoining = _uiState.value.luckyPhase == LuckyPhase.JOINING
+        luckyDrawRequested = false
         _uiState.update {
             it.copy(
                 luckyJoinedIds = emptySet(),
@@ -1590,7 +1947,12 @@ class RoomViewModel(
                 luckyPot = 0L,
                 luckyPayout = null,
                 luckyError = null,
+                luckyGameId = null,
             )
+        }
+        // Server cancel (Flutter Lucky cancel — creator, joining only).
+        if (wasJoining && gameId != null) {
+            launchLuckyGameCall { api -> syncCancelLuckyGame(api, room.id, gameId) }
         }
     }
 
@@ -1616,6 +1978,16 @@ class RoomViewModel(
                 pouchClaimed = false,
             )
         }
+        // Server pouch create (coins cut at create, deduped by a
+        // fresh request id per attempt — see BackendApi).
+        launchServer { api ->
+            val result = syncCreatePouch(api, room.id, myUserId, totalCoins.toLong(), slots)
+            if (result == null) {
+                setServerError(null)
+            } else if (!result.ok) {
+                setServerError(result.error)
+            }
+        }
         return true
     }
 
@@ -1634,6 +2006,15 @@ class RoomViewModel(
         }
         _uiState.update { it.copy(pouchClaimed = true) }
         addSystemMessage("You claimed a red pocket — $share coins (local only).")
+        // Server pouch claim (random split of the remaining coins).
+        launchServer { api ->
+            val result = syncClaimPouch(api, room.id, myUserId)
+            if (result == null) {
+                setServerError(null)
+            } else if (!result.ok) {
+                setServerError(result.error)
+            }
+        }
     }
 
     // ---- Rocket launch + reward chest (local only) ----
@@ -1667,6 +2048,15 @@ class RoomViewModel(
         )
         _uiState.update { it.copy(rocketChestClaimed = true) }
         addSystemMessage("You claimed the rocket reward chest — 1,000 coins (local only).")
+        // Server rocket reward claim (per-level tier reward).
+        launchServer { api ->
+            val result = syncClaimRocketReward(api, room.id, _uiState.value.rocketLevel)
+            if (result == null) {
+                setServerError(null)
+            } else if (!result.ok) {
+                setServerError(result.error)
+            }
+        }
     }
 
     // ---- Room messages / DM entry (local only) ----
@@ -1692,13 +2082,286 @@ class RoomViewModel(
         addSystemMessage("Room reported: $reason (local only).")
     }
 
+    // ---- Batch 1a: server refresh + server-backed actions ----
+    //
+    // Flutter parity: `_loadRoomSeparate` (6s poll fan-out: members /
+    // messages / controls / gift-events / settings / ranking /
+    // banners) + `_loadRoomMembers` / `_loadRoomMessages` /
+    // `_applyGlobalBanners` / join-mode + join-requests / BGM get /
+    // Lucky game get / pouch get / rocket-reward status. One call
+    // loads the whole room from the server into [RoomUiState] through
+    // the pure `withXxxApplied` transitions below (see
+    // [syncRoomFromServer] — the testable unit). Disconnected this is
+    // a no-op; a null/error response keeps last-known state and sets
+    // only the small [RoomUiState.serverError].
+
+    /**
+     * Loads the whole room from the server (members, controls,
+     * settings, messages, gift ranking/events, banners, join mode +
+     * requests, BGM, blacklist, Lucky game, pouch, rocket status).
+     * Runs once from `init` when a client is attached. Disconnected
+     * it returns immediately — local placeholders stay exactly as
+     * they were. Snapshot semantics (like Flutter's fan-out
+     * `setState`s): the fetched state replaces the snapshot taken at
+     * call time; my own just-sent chat lines are merged back in by
+     * [RoomUiState.withMessagesApplied] so a refresh can never eat
+     * them. `isLoading` is true only while the fetch runs.
+     */
+    fun refreshRoom() {
+        val api = backendApi ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val result = syncRoomFromServer(
+                    api = api,
+                    roomId = room.id,
+                    userId = myUserId,
+                    state = _uiState.value,
+                    giftEventsAfter = giftEventsAfter,
+                )
+                giftEventsAfter = result.giftEventsAfter
+                _uiState.value = result.state.copy(
+                    isLoading = true,
+                    serverError = if (result.failed) {
+                        mapServerError(result.error)
+                    } else {
+                        null
+                    },
+                )
+            } catch (_: Exception) {
+                // A refresh must never crash the room: keep last-known
+                // state and show the generic error.
+                setServerError(null)
+            } finally {
+                _uiState.update { it.copy(isLoading = false) }
+            }
+        }
+    }
+
+    /**
+     * Saves the current room settings to the server (Flutter
+     * `_saveRoomConfiguration`). The settings sheet has no save
+     * button yet, so no UI calls this today — it is the wired call
+     * site for the Batch 2 sheet save. The individual setters above
+     * stay local-only (a stepper tap must not fire a server save).
+     */
+    fun saveRoomSettings() {
+        val state = _uiState.value
+        launchServerCall { api ->
+            syncSaveRoomSettings(
+                api = api,
+                roomId = room.id,
+                userId = myUserId,
+                name = state.roomName,
+                seatCount = state.seatCount,
+                locked = state.isPrivate,
+                announcement = state.announcement,
+                themeId = state.themeId,
+                partyMode = state.roomMode,
+            )
+        }
+    }
+
+    /**
+     * Chat-ban a user (Flutter `_setChatBan` — `setRoomControl`
+     * `chat_ban`). Owner-or-admin ONLY; returns false when the caller
+     * may not ban — no change. There was no VM function for this
+     * before (audit §2 row 22); the room blacklist page (Batch 2)
+     * will call it.
+     */
+    fun setChatBan(userId: String, banned: Boolean): Boolean {
+        if (!canManageRoom(isRoomOwner, myUserId in _uiState.value.adminUserIds)) return false
+        _uiState.update {
+            if (banned) {
+                it.copy(chatBannedUserIds = it.chatBannedUserIds + userId)
+            } else {
+                it.copy(chatBannedUserIds = it.chatBannedUserIds - userId)
+            }
+        }
+        launchServerCall { api ->
+            syncSetRoomControl(
+                api = api,
+                roomId = room.id,
+                userId = myUserId,
+                action = "chat_ban",
+                targetUserId = userId,
+                banned = banned,
+            )
+        }
+        return true
+    }
+
+    /**
+     * Request a seat from the room (listener-side flow, Flutter
+     * seat-request). Server-only call — nothing changes locally
+     * until the owner approves ([approveSeatRequest]); a failure
+     * shows only the small server error.
+     */
+    fun requestSeat(seatIndex: Int) {
+        launchServerCall { api ->
+            syncRequestSeat(api, room.id, myUserId, seatIndex)
+        }
+    }
+
+    /**
+     * Answer an incoming seat invite (Flutter `seat_invite_respond`).
+     * Disconnected there is no invite to answer. On accept the
+     * server seats me ([sitDown] runs only after the server says
+     * ok); on decline the invite is just cleared.
+     */
+    fun respondToSeatInvite(accepted: Boolean) {
+        val api = backendApi ?: return
+        viewModelScope.launch {
+            val result = try {
+                syncSetRoomControl(
+                    api = api,
+                    roomId = room.id,
+                    userId = myUserId,
+                    action = "seat_invite_respond",
+                    accepted = accepted,
+                )
+            } catch (_: Exception) {
+                RoomCallResult.Failed(null)
+            }
+            if (result is RoomCallResult.Failed) {
+                setServerError(result.error)
+                return@launch
+            }
+            _uiState.update { it.copy(incomingSeatInviteSeat = null) }
+            if (accepted) sitDown()
+        }
+    }
+
+    /** Approve a pending join request (Flutter resolve `approve`). */
+    fun approveJoinRequest(userId: String) {
+        resolveJoinRequest(userId, "approve")
+    }
+
+    /** Decline a pending join request (Flutter resolve `reject`). */
+    fun declineJoinRequest(userId: String) {
+        resolveJoinRequest(userId, "reject")
+    }
+
+    private fun resolveJoinRequest(userId: String, action: String) {
+        _uiState.update {
+            it.copy(joinRequests = it.joinRequests.filter { row -> row.userId != userId })
+        }
+        launchServerCall { api ->
+            syncResolveJoinRequest(api, room.id, userId, action)
+        }
+    }
+
+    /**
+     * Applies one Lucky-game server response (create / get / join /
+     * start / draw / cancel). Null = transport failure, `!ok` =
+     * server error — both keep local state and show only the mapped
+     * error. An ok response syncs the game (players, pot, phase)
+     * through [RoomUiState.withLuckyGameApplied]; a finished game
+     * also applies the server winner (payout + record + chat line)
+     * when the local game was still drawing — the local random draw
+     * never runs alongside the server one.
+     */
+    private fun applyLuckyGameResult(result: LuckyGameResponse?) {
+        if (result == null) {
+            setServerError(null)
+            return
+        }
+        if (!result.ok) {
+            setServerError(result.error)
+            return
+        }
+        val game = result.game
+        val wasDrawing = _uiState.value.luckyPhase == LuckyPhase.DRAWING
+        _uiState.update { it.withLuckyGameApplied(result) }
+        if (wasDrawing && game != null && game.status == "finished") {
+            applyLuckyGameFinished(game)
+        }
+    }
+
+    /** Fires one Lucky-game server call and applies its result. */
+    private fun launchLuckyGameCall(call: suspend (BackendApi) -> LuckyGameResponse?) {
+        val api = backendApi ?: return
+        viewModelScope.launch {
+            val result = try {
+                call(api)
+            } catch (_: Exception) {
+                null
+            }
+            applyLuckyGameResult(result)
+        }
+    }
+
+    /**
+     * Applies a finished server Lucky game: winner payout split
+     * (90% winner / 5% owner / 5% company, same [luckySplit] as the
+     * local draw), a records entry, and a chat line. My own win is
+     * credited to the local wallet — the mirror of the server-side
+     * credit, exactly like the local draw does.
+     */
+    private fun applyLuckyGameFinished(game: LuckyGameState) {
+        val winnerId = game.winnerUserId ?: return
+        val split = luckySplit(game.pot)
+        if (winnerId == myUserId && split.winner > 0) {
+            appState.adjustCoins(split.winner)
+            appState.addTransaction(
+                label = "Lucky Number win",
+                coinsDelta = split.winner,
+                diamondsDelta = 0L,
+            )
+        }
+        val winnerName = luckyPlayerName(winnerId)
+        _uiState.update {
+            it.copy(
+                luckyPhase = LuckyPhase.DONE,
+                luckyPayout = LuckyPayout(
+                    winnerId = winnerId,
+                    winnerAmount = split.winner,
+                    ownerAmount = split.roomOwner,
+                    companyAmount = split.company,
+                ),
+                luckyRecords = (
+                    listOf(
+                        LuckyRecord(
+                            winnerName = winnerName,
+                            pot = game.pot,
+                            winnerAmount = split.winner,
+                            timeMillis = System.currentTimeMillis(),
+                        ),
+                    ) + it.luckyRecords
+                    ).take(5),
+            )
+        }
+        addSystemMessage(
+            "Lucky Number winner: $winnerName — ${split.winner} coins " +
+                "(owner ${split.roomOwner}, company ${split.company}).",
+        )
+    }
+
+    /**
+     * Broadcasts the currently selected BGM track to the room
+     * (Flutter BGM broadcast — metadata only, songs stay local).
+     * Skipped when not broadcasting or when there is no song.
+     */
+    private fun broadcastCurrentBgmTrack() {
+        val state = _uiState.value
+        if (!state.bgmBroadcast) return
+        val song = _bgmSongs.value.getOrNull(state.bgmTrackIndex) ?: return
+        launchServerCall { api ->
+            syncBroadcastBgm(api, room.id, song.title, song.singer)
+        }
+    }
+
     companion object {
-        fun factory(room: RoomItem, appState: AppState): ViewModelProvider.Factory =
+        fun factory(
+            room: RoomItem,
+            appState: AppState,
+            backendApi: BackendApi? = null,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     if (modelClass.isAssignableFrom(RoomViewModel::class.java)) {
-                        return RoomViewModel(room, appState) as T
+                        return RoomViewModel(room, appState, backendApi) as T
                     }
                     throw IllegalArgumentException("Unknown ViewModel class: $modelClass")
                 }
@@ -1757,3 +2420,718 @@ fun isUserBanned(banned: Set<String>, userId: String): Boolean = userId in banne
 
 /** A banned user cannot sit down / come back into the room. */
 fun canSitDown(banned: Set<String>, userId: String): Boolean = userId !in banned
+
+// ---------------------------------------------------------------------------
+// Batch 1a — server wiring: testable core (pure JVM, no Android runtime)
+// ---------------------------------------------------------------------------
+//
+// The ViewModel methods above are thin shells over these helpers:
+// the local apply runs first (same return values, same taps), then
+// the matching [BackendApi] call fires when a client is attached.
+// Everything here is `internal` so the unit tests can drive it with
+// a fake [BackendApi] — the ViewModel itself needs an Android
+// Context (AppState) and cannot be built in a plain JVM test (same
+// reason the existing room tests only pin pure transitions).
+//
+// Failure contract (mirrors the BackendApi doc): a null response or
+// `ok == false` keeps last-known state and surfaces only a small
+// mapped error ([mapServerError]) — never raw JSON, never a crash.
+// A null client means "disconnected": the call is never made and the
+// local behaviour is exactly what it was before this batch.
+
+/** Result of one server action call. */
+internal sealed interface RoomCallResult {
+    /** No client attached — local-only, nothing to sync. */
+    object LocalOnly : RoomCallResult
+
+    /** Server answered `ok == true`. */
+    object Ok : RoomCallResult
+
+    /** Server answered null / `ok == false` / transport threw. */
+    data class Failed(val error: String?) : RoomCallResult
+}
+
+/**
+ * Runs one [BackendApi] call and maps it to a [RoomCallResult].
+ * [isOk]/[errorOf] read the response's `ok`/`error` fields, so any
+ * response type works. A null client never runs [call] (returns
+ * [RoomCallResult.LocalOnly]); a throw or a null response is
+ * [RoomCallResult.Failed] with no code (generic error text).
+ */
+internal suspend fun <T> syncRoomResult(
+    api: BackendApi?,
+    call: suspend (BackendApi) -> T?,
+    isOk: (T) -> Boolean,
+    errorOf: (T) -> String?,
+): RoomCallResult {
+    val backend = api ?: return RoomCallResult.LocalOnly
+    val response = try {
+        call(backend)
+    } catch (_: Exception) {
+        return RoomCallResult.Failed(null)
+    }
+    if (response == null) return RoomCallResult.Failed(null)
+    return if (isOk(response)) {
+        RoomCallResult.Ok
+    } else {
+        RoomCallResult.Failed(errorOf(response))
+    }
+}
+
+/** [syncRoomResult] for the common `{ok, error}` ([OkResponse]) calls. */
+internal suspend fun syncRoomCall(
+    api: BackendApi?,
+    call: suspend (BackendApi) -> OkResponse?,
+): RoomCallResult =
+    syncRoomResult(api, call, { it.ok }, { it.error })
+
+/**
+ * Runs one [BackendApi] read and returns its response, or null when
+ * there is no client, the transport failed, or the server answered
+ * null. Callers treat null as "keep last-known state".
+ */
+internal suspend fun <T> fetchRoomCall(
+    api: BackendApi?,
+    call: suspend (BackendApi) -> T?,
+): T? {
+    val backend = api ?: return null
+    return try {
+        call(backend)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+// ---- One sync helper per wired call site (Flutter name in the doc) ----
+
+/** Flutter `_takeSeatDirect` — `POST /api/rooms/:id/seat`. */
+internal suspend fun syncTakeSeat(
+    api: BackendApi?,
+    roomId: String,
+    userId: String,
+    seatIndex: Int,
+    micMuted: Boolean,
+): RoomCallResult =
+    syncRoomCall(api) { it.setSeat(roomId, userId, seatIndex, micMuted) }
+
+/** Flutter `_leaveMySeat` — `setSeat(null)`. */
+internal suspend fun syncLeaveSeat(
+    api: BackendApi?,
+    roomId: String,
+    userId: String,
+    micMuted: Boolean,
+): RoomCallResult =
+    syncRoomCall(api) { it.setSeat(roomId, userId, null, micMuted) }
+
+/** Flutter seat-request — `POST /api/rooms/:id/seat-request`. */
+internal suspend fun syncRequestSeat(
+    api: BackendApi?,
+    roomId: String,
+    userId: String,
+    seatIndex: Int,
+): RoomCallResult =
+    syncRoomCall(api) { it.requestRoomSeat(roomId, userId, seatIndex) }
+
+/** Flutter seat-request approve/decline. */
+internal suspend fun syncResolveSeatRequest(
+    api: BackendApi?,
+    roomId: String,
+    userId: String,
+    targetUserId: String,
+    approved: Boolean,
+): RoomCallResult =
+    syncRoomCall(api) { it.resolveRoomSeatRequest(roomId, userId, targetUserId, approved) }
+
+/** Flutter `_setRoomAdmin`. */
+internal suspend fun syncSetRoomAdmin(
+    api: BackendApi?,
+    roomId: String,
+    actorUserId: String,
+    targetUserId: String,
+    admin: Boolean,
+): RoomCallResult =
+    syncRoomCall(api) { it.setRoomAdmin(roomId, actorUserId, targetUserId, admin) }
+
+/** Flutter `_removeRoomMember` (kick `ban = false`, ban `ban = true`). */
+internal suspend fun syncRemoveRoomMember(
+    api: BackendApi?,
+    roomId: String,
+    actorUserId: String,
+    targetUserId: String,
+    ban: Boolean,
+): RoomCallResult =
+    syncRoomCall(api) { it.removeRoomMember(roomId, actorUserId, targetUserId, ban) }
+
+/**
+ * Flutter `setRoomControl` — one helper for every control action:
+ * `seat_lock` / `seat_invite` / `seat_invite_respond` / `seat_mute` /
+ * `chat_ban` / `vip_only` / `public_screen`. Only the args the action
+ * needs are passed; the rest stay null (the Worker ignores them).
+ */
+internal suspend fun syncSetRoomControl(
+    api: BackendApi?,
+    roomId: String,
+    userId: String,
+    action: String,
+    seatIndex: Int? = null,
+    targetUserId: String? = null,
+    enabled: Boolean? = null,
+    locked: Boolean? = null,
+    muted: Boolean? = null,
+    banned: Boolean? = null,
+    accepted: Boolean? = null,
+    micMode: String? = null,
+    vipOnly: Int? = null,
+): RoomCallResult =
+    syncRoomResult(
+        api = api,
+        call = {
+            it.setRoomControl(
+                roomId = roomId,
+                userId = userId,
+                action = action,
+                seatIndex = seatIndex,
+                targetUserId = targetUserId,
+                enabled = enabled,
+                locked = locked,
+                muted = muted,
+                banned = banned,
+                accepted = accepted,
+                micMode = micMode,
+                vipOnly = vipOnly,
+            )
+        },
+        isOk = { it.ok },
+        errorOf = { it.error },
+    )
+
+/** Flutter `_saveRoomConfiguration` — `POST /api/rooms/:id/settings`. */
+internal suspend fun syncSaveRoomSettings(
+    api: BackendApi?,
+    roomId: String,
+    userId: String,
+    name: String,
+    seatCount: Int,
+    locked: Boolean,
+    announcement: String,
+    themeId: String,
+    partyMode: String,
+): RoomCallResult =
+    syncRoomCall(api) {
+        it.saveRoomSettings(
+            roomId = roomId,
+            userId = userId,
+            name = name,
+            seatCount = seatCount,
+            locked = locked,
+            announcement = announcement,
+            themeId = themeId,
+            partyMode = partyMode,
+            roomMode = "voice",
+        )
+    }
+
+/** Flutter join-mode save — `POST /api/rooms/:id/join-mode`. */
+internal suspend fun syncSetJoinMode(
+    api: BackendApi?,
+    roomId: String,
+    joinMode: String,
+): RoomCallResult =
+    syncRoomCall(api) { it.setRoomJoinMode(roomId, joinMode) }
+
+/** Flutter `_sendInlineMessage` — `POST /api/rooms/:id/messages`. */
+internal suspend fun syncSendRoomMessage(
+    api: BackendApi?,
+    roomId: String,
+    userId: String,
+    text: String,
+): RoomCallResult =
+    syncRoomResult(
+        api = api,
+        call = { it.sendRoomMessage(roomId, userId, text) },
+        isOk = { it.ok },
+        errorOf = { it.error },
+    )
+
+/** Flutter `_clearRoomChat` — `POST /api/rooms/:id/messages/clear`. */
+internal suspend fun syncClearRoomChat(
+    api: BackendApi?,
+    roomId: String,
+    userId: String,
+): RoomCallResult =
+    syncRoomCall(api) { it.clearRoomChat(roomId, userId) }
+
+/** Flutter join-request resolve (`approve` / `reject`). */
+internal suspend fun syncResolveJoinRequest(
+    api: BackendApi?,
+    roomId: String,
+    targetUserId: String,
+    action: String,
+): RoomCallResult =
+    syncRoomCall(api) { it.resolveJoinRequest(roomId, targetUserId, action) }
+
+/** Room blacklist unblock — `POST /api/rooms/:id/blacklist`. */
+internal suspend fun syncUnblockRoomMember(
+    api: BackendApi?,
+    roomId: String,
+    targetUserId: String,
+): RoomCallResult =
+    syncRoomCall(api) { it.unblockRoomMember(roomId, targetUserId) }
+
+/** Flutter BGM broadcast — `POST /api/rooms/:id/bgm` (metadata only). */
+internal suspend fun syncBroadcastBgm(
+    api: BackendApi?,
+    roomId: String,
+    songTitle: String,
+    singer: String,
+): RoomCallResult =
+    syncRoomCall(api) { it.broadcastRoomBgm(roomId, songTitle, singer) }
+
+/** Flutter BGM stop — `POST /api/rooms/:id/bgm/stop`. */
+internal suspend fun syncStopBgm(
+    api: BackendApi?,
+    roomId: String,
+): RoomCallResult =
+    syncRoomCall(api) { it.stopRoomBgm(roomId) }
+
+/** Flutter Lucky create — `POST /api/rooms/:id/lucky-game`. */
+internal suspend fun syncCreateLuckyGame(
+    api: BackendApi?,
+    roomId: String,
+    price: Long,
+    range: String,
+): LuckyGameResponse? =
+    fetchRoomCall(api) { it.createLuckyGame(roomId, price, range) }
+
+/** Flutter Lucky current game — `GET /api/rooms/:id/lucky-game`. */
+internal suspend fun syncGetLuckyGame(
+    api: BackendApi?,
+    roomId: String,
+): LuckyGameResponse? =
+    fetchRoomCall(api) { it.getLuckyGame(roomId) }
+
+/** Flutter Lucky join — `POST .../lucky-game/:gameId/join` (seat 0–9). */
+internal suspend fun syncJoinLuckyGame(
+    api: BackendApi?,
+    roomId: String,
+    gameId: String,
+    seatIndex: Int,
+): LuckyGameResponse? =
+    fetchRoomCall(api) { it.joinLuckyGame(roomId, gameId, seatIndex) }
+
+/** Flutter Lucky start — `POST .../lucky-game/:gameId/start`. */
+internal suspend fun syncStartLuckyGame(
+    api: BackendApi?,
+    roomId: String,
+    gameId: String,
+): LuckyGameResponse? =
+    fetchRoomCall(api) { it.startLuckyGame(roomId, gameId) }
+
+/** Flutter Lucky draw — `POST .../lucky-game/:gameId/draw`. */
+internal suspend fun syncDrawLuckyGame(
+    api: BackendApi?,
+    roomId: String,
+    gameId: String,
+): LuckyGameResponse? =
+    fetchRoomCall(api) { it.drawLuckyGame(roomId, gameId) }
+
+/** Flutter Lucky cancel — `POST .../lucky-game/:gameId/cancel`. */
+internal suspend fun syncCancelLuckyGame(
+    api: BackendApi?,
+    roomId: String,
+    gameId: String,
+): LuckyGameResponse? =
+    fetchRoomCall(api) { it.cancelLuckyGame(roomId, gameId) }
+
+/** Lucky pouch create — `POST /api/rooms/:id/lucky-pouch`. */
+internal suspend fun syncCreatePouch(
+    api: BackendApi?,
+    roomId: String,
+    userId: String,
+    totalCoins: Long,
+    slots: Int,
+): CreateLuckyPouchResponse? =
+    fetchRoomCall(api) { it.createRoomLuckyPouch(roomId, userId, totalCoins, slots) }
+
+/** Lucky pouch claim — `POST /api/rooms/:id/lucky-pouch/claim`. */
+internal suspend fun syncClaimPouch(
+    api: BackendApi?,
+    roomId: String,
+    userId: String,
+): ClaimLuckyPouchResponse? =
+    fetchRoomCall(api) { it.claimRoomLuckyPouch(roomId, userId) }
+
+/** Rocket reward status — `GET /api/rooms/:id/rocket-reward?level=`. */
+internal suspend fun syncRocketRewardStatus(
+    api: BackendApi?,
+    roomId: String,
+    rocketLevel: Int,
+): RocketRewardResponse? =
+    fetchRoomCall(api) { it.roomRocketRewardStatus(roomId, rocketLevel) }
+
+/** Rocket reward claim — `POST /api/rooms/:id/rocket-reward/claim`. */
+internal suspend fun syncClaimRocketReward(
+    api: BackendApi?,
+    roomId: String,
+    rocketLevel: Int,
+): RocketRewardResponse? =
+    fetchRoomCall(api) { it.claimRoomRocketReward(roomId, rocketLevel) }
+
+/** Server join-mode string -> local [JoinMode] (unknown -> DIRECT). */
+internal fun joinModeFromServer(mode: String): JoinMode = when (mode.lowercase()) {
+    "approval" -> JoinMode.APPROVAL
+    "prohibit" -> JoinMode.PROHIBIT
+    else -> JoinMode.DIRECT
+}
+
+/** Local [JoinMode] -> server join-mode string. */
+internal fun joinModeToServer(mode: JoinMode): String = when (mode) {
+    JoinMode.DIRECT -> "direct"
+    JoinMode.APPROVAL -> "approval"
+    JoinMode.PROHIBIT -> "prohibit"
+}
+
+/** Server Lucky status -> local [LuckyPhase] (unknown -> null, keep). */
+internal fun luckyPhaseFromServer(status: String): LuckyPhase? = when (status.lowercase()) {
+    "joining" -> LuckyPhase.JOINING
+    "drawing" -> LuckyPhase.DRAWING
+    "finished" -> LuckyPhase.DONE
+    "cancelled" -> LuckyPhase.IDLE
+    else -> null
+}
+
+// ---- Pure server-response -> state transitions (one per refresh area) ----
+// Every one returns `this` unchanged on a null response, `ok == false`,
+// or an empty payload — that IS the "keep last-known state" rule.
+
+/** Flutter `_applyRoomMembers`: rows -> seats, admins, mutes, bans, names. */
+internal fun RoomUiState.withMembersApplied(
+    response: RoomMembersResponse?,
+): RoomUiState {
+    if (response == null || !response.ok) return this
+    return copy(
+        // Seated = a seat index, or the room owner (seat 0 by
+        // convention — the owner row may carry no seat index).
+        seatedUserIds = response.members
+            .filter { it.seatIndex != null || it.isOwner }
+            .map { it.userId }
+            .toSet(),
+        adminUserIds = response.members.filter { it.isAdmin }.map { it.userId }.toSet(),
+        mutedUserIds = response.members.filter { it.micMuted }.map { it.userId }.toSet(),
+        chatBannedUserIds = response.members.filter { it.chatBanned }.map { it.userId }.toSet(),
+        memberNames = response.members.mapNotNull { member ->
+            member.displayName?.takeIf { it.isNotBlank() }?.let { member.userId to it }
+        }.toMap(),
+    )
+}
+
+/** Flutter controls load: locks, seat requests, mic mode, public screen, invite. */
+internal fun RoomUiState.withControlsApplied(
+    response: RoomControlsResponse?,
+): RoomUiState {
+    if (response == null || !response.ok) return this
+    return copy(
+        lockedSeats = response.seatControls.filter { it.locked }.map { it.seatIndex }.toSet(),
+        seatRequests = response.seatRequests.map { it.userId },
+        publicScreenEnabled = response.publicScreenEnabled,
+        micMode = response.micMode,
+        incomingSeatInviteSeat = response.seatInvite?.seatIndex,
+    )
+}
+
+/** Flutter settings load: name, seats, announcement, theme, VIP-only. */
+internal fun RoomUiState.withSettingsApplied(
+    response: RoomSettingsResponse?,
+): RoomUiState {
+    val settings = response?.settings
+    if (response == null || !response.ok || settings == null) return this
+    return copy(
+        roomName = settings.name.ifBlank { roomName },
+        seatCount = settings.seatCount.coerceIn(8, 42),
+        announcement = settings.announcement,
+        // Unknown server ids (e.g. "dark") fall back to OFFICIAL —
+        // the theme can never show and then vanish (same rule as
+        // [RoomViewModel.setTheme]).
+        themeId = normalizeThemeId(settings.themeId),
+        roomMode = settings.partyMode.ifBlank { roomMode },
+        vipOnlyLevel = settings.vipOnly,
+        publicScreenEnabled = settings.publicScreenEnabled,
+    )
+}
+
+/**
+ * Flutter `_applyRoomMessages`: server rows replace the chat list,
+ * but my own just-sent lines (not on the server yet) and the local
+ * system lines (welcome / cleared notes) are kept, so a refresh can
+ * never eat a message I just sent. Empty server list = keep
+ * last-known (a cleared room is handled by [RoomViewModel.clearChat]).
+ */
+internal fun RoomUiState.withMessagesApplied(
+    response: RoomMessagesResponse?,
+    myUserId: String,
+): RoomUiState {
+    if (response == null || !response.ok || response.messages.isEmpty()) return this
+    val serverTexts = response.messages.map { it.text }.toSet()
+    val keptMine = messages.filter { it.isMine && it.text !in serverTexts }
+    val keptSystem = messages.filter { it.isSystem }
+    return copy(
+        messages = keptSystem + keptMine + response.messages.map { row ->
+            LocalChatMessage(
+                senderName = row.displayName?.takeIf { it.isNotBlank() } ?: "Guest",
+                text = row.text,
+                isMine = row.userId == myUserId,
+            )
+        },
+    )
+}
+
+/** Room gift ranking (server rows replace the local list). */
+internal fun RoomUiState.withGiftRankingApplied(
+    response: RoomGiftRankingResponse?,
+): RoomUiState {
+    if (response == null || !response.ok) return this
+    return copy(giftRanking = response.ranking)
+}
+
+/**
+ * Room gift-events poll: other users' gifts become system chat lines
+ * (my own sends already have a local line — never duplicated).
+ * The count grows by every event applied.
+ */
+internal fun RoomUiState.withGiftEventsApplied(
+    response: RoomGiftEventsResponse?,
+    myUserId: String,
+): RoomUiState {
+    if (response == null || !response.ok || response.events.isEmpty()) return this
+    val lines = response.events
+        .filter { it.senderUserId != myUserId }
+        .map { event ->
+            LocalChatMessage(
+                senderName = "",
+                text = "${event.senderName ?: "Someone"} sent a gift x${event.count}",
+                isSystem = true,
+            )
+        }
+    return copy(
+        messages = messages + lines,
+        giftEventsSeen = giftEventsSeen + response.events.size,
+    )
+}
+
+/** Active + global banners, deduped by id (Batch 2 renders them). */
+internal fun RoomUiState.withBannersApplied(
+    active: BannersResponse?,
+    global: GlobalBannersResponse?,
+): RoomUiState {
+    // No successful source at all (both null / both !ok) = keep
+    // last-known banners — a failed fetch must never wipe the list.
+    if ((active == null || !active.ok) && (global == null || !global.ok)) return this
+    val rows = (active?.takeIf { it.ok }?.banners.orEmpty() +
+        global?.takeIf { it.ok }?.items.orEmpty())
+        .distinctBy { it.id }
+    return copy(serverBanners = rows)
+}
+
+/** Flutter join-mode load. */
+internal fun RoomUiState.withJoinModeApplied(
+    response: RoomJoinModeResponse?,
+): RoomUiState {
+    if (response == null || !response.ok) return this
+    return copy(joinMode = joinModeFromServer(response.joinMode))
+}
+
+/** Flutter join-requests load. */
+internal fun RoomUiState.withJoinRequestsApplied(
+    response: RoomJoinRequestsResponse?,
+): RoomUiState {
+    if (response == null || !response.ok) return this
+    return copy(joinRequests = response.requests)
+}
+
+/** Room BGM get: `bgm` null = stopped (clears the now-playing slot). */
+internal fun RoomUiState.withBgmApplied(
+    response: RoomBgmResponse?,
+): RoomUiState {
+    if (response == null || !response.ok) return this
+    return copy(roomBgm = response.bgm)
+}
+
+/** Room blacklist load: the server ban list is the truth. */
+internal fun RoomUiState.withBlacklistApplied(
+    response: RoomBlacklistResponse?,
+): RoomUiState {
+    if (response == null || !response.ok) return this
+    return copy(bannedUserIds = response.blacklist.map { it.userId }.toSet())
+}
+
+/**
+ * Server Lucky game sync: id, price, range, players (+ their drawn
+ * numbers), phase, deadlines, pot. A null game (none active) or an
+ * unknown status leaves the local game alone — a local-only game
+ * may be running.
+ */
+internal fun RoomUiState.withLuckyGameApplied(
+    response: LuckyGameResponse?,
+): RoomUiState {
+    val game = response?.game
+    if (response == null || !response.ok || game == null) return this
+    return copy(
+        luckyGameId = game.id,
+        luckyPrice = game.price.toInt(),
+        luckyRange = game.range.ifBlank { luckyRange },
+        luckyJoinedIds = game.players.map { it.userId }.toSet(),
+        luckyNumbers = game.players.mapNotNull { player ->
+            player.drawnNumber?.let { player.userId to it }
+        }.toMap(),
+        luckyPhase = luckyPhaseFromServer(game.status) ?: luckyPhase,
+        luckyJoinOpen = game.status == "joining",
+        luckyJoinEndsAt = game.joinDeadlineAt,
+        luckyDrawEndsAt = game.drawDeadlineAt ?: luckyDrawEndsAt,
+        luckyPot = game.pot,
+    )
+}
+
+/**
+ * Open pouch sync: `pouch` null = none open (a local-only pouch is
+ * stale once the server answers). Totals/slots come from the server.
+ */
+internal fun RoomUiState.withPouchApplied(
+    response: LuckyPouchResponse?,
+): RoomUiState {
+    if (response == null || !response.ok) return this
+    val pouch = response.pouch
+    return copy(
+        pouchActive = pouch != null,
+        pouchTotalCoins = pouch?.totalCoins?.toInt() ?: 0,
+        pouchSlots = pouch?.totalSlots ?: 1,
+        pouchClaimed = pouch?.claimed ?: false,
+    )
+}
+
+/** Rocket reward status sync (claimable / reached for this level). */
+internal fun RoomUiState.withRocketRewardApplied(
+    response: RocketRewardResponse?,
+): RoomUiState {
+    if (response == null || !response.ok) return this
+    return copy(
+        rocketCanClaim = response.canClaim,
+        rocketRewardReached = response.reached,
+    )
+}
+
+/** Result of the whole-room server refresh. */
+internal data class RoomSyncResult(
+    val state: RoomUiState,
+    /** True when at least one call failed (null response or `!ok`). */
+    val failed: Boolean,
+    /** First server error code seen, or null (transport failure). */
+    val error: String?,
+    /** Gift-events cursor for the next poll. */
+    val giftEventsAfter: Int,
+)
+
+/**
+ * The whole-room refresh fan-out (Flutter `_loadRoomSeparate`):
+ * members, controls, settings, messages, gift ranking, gift events,
+ * banners, join mode, join requests, BGM, blacklist, Lucky game,
+ * pouch, rocket status — each through its pure `withXxxApplied`
+ * transition, in that order. A failed call is recorded (first error
+ * wins) and its area keeps last-known state; the rest still apply.
+ * A null client returns the state untouched with `failed = false`.
+ */
+internal suspend fun syncRoomFromServer(
+    api: BackendApi?,
+    roomId: String,
+    userId: String,
+    state: RoomUiState,
+    giftEventsAfter: Int = 0,
+): RoomSyncResult {
+    if (api == null) return RoomSyncResult(state, failed = false, error = null, giftEventsAfter)
+    var current = state
+    var failed = false
+    var firstError: String? = null
+    fun note(code: String?) {
+        if (!failed) {
+            failed = true
+            firstError = code
+        }
+    }
+
+    val members = fetchRoomCall(api) { it.roomMembers(roomId) }
+    if (members == null) note(null)
+    else if (!members.ok) note(members.error)
+    else current = current.withMembersApplied(members)
+
+    val controls = fetchRoomCall(api) { it.roomControls(roomId) }
+    if (controls == null) note(null)
+    else if (!controls.ok) note(controls.error)
+    else current = current.withControlsApplied(controls)
+
+    val settings = fetchRoomCall(api) { it.roomSettings(roomId) }
+    if (settings == null) note(null)
+    else if (!settings.ok) note(settings.error)
+    else current = current.withSettingsApplied(settings)
+
+    val messagesState = fetchRoomCall(api) { it.roomMessagesState(roomId) }
+    if (messagesState == null) note(null)
+    else if (!messagesState.ok) note(messagesState.error)
+    else current = current.withMessagesApplied(messagesState, userId)
+
+    val ranking = fetchRoomCall(api) { it.roomGiftRanking(roomId) }
+    if (ranking == null) note(null)
+    else if (!ranking.ok) note(ranking.error)
+    else current = current.withGiftRankingApplied(ranking)
+
+    val giftEvents = fetchRoomCall(api) { it.roomGiftEvents(roomId, giftEventsAfter) }
+    var nextAfter = giftEventsAfter
+    if (giftEvents == null) note(null)
+    else if (!giftEvents.ok) note(giftEvents.error)
+    else {
+        current = current.withGiftEventsApplied(giftEvents, userId)
+        nextAfter = giftEventsAfter + giftEvents.events.size
+    }
+
+    val activeBanners = fetchRoomCall(api) { it.activeBanners() }
+    val globalBanners = fetchRoomCall(api) { it.globalBanners() }
+    if (activeBanners == null && globalBanners == null) note(null)
+    if (activeBanners != null && !activeBanners.ok) note(activeBanners.error)
+    if (globalBanners != null && !globalBanners.ok) note(globalBanners.error)
+    current = current.withBannersApplied(activeBanners, globalBanners)
+
+    val joinMode = fetchRoomCall(api) { it.roomJoinMode(roomId) }
+    if (joinMode == null) note(null)
+    else if (!joinMode.ok) note(joinMode.error)
+    else current = current.withJoinModeApplied(joinMode)
+
+    val joinRequests = fetchRoomCall(api) { it.roomJoinRequests(roomId) }
+    if (joinRequests == null) note(null)
+    else if (!joinRequests.ok) note(joinRequests.error)
+    else current = current.withJoinRequestsApplied(joinRequests)
+
+    val bgm = fetchRoomCall(api) { it.getRoomBgm(roomId) }
+    if (bgm == null) note(null)
+    else if (!bgm.ok) note(bgm.error)
+    else current = current.withBgmApplied(bgm)
+
+    val blacklist = fetchRoomCall(api) { it.roomBlacklist(roomId) }
+    if (blacklist == null) note(null)
+    else if (!blacklist.ok) note(blacklist.error)
+    else current = current.withBlacklistApplied(blacklist)
+
+    val luckyGame = fetchRoomCall(api) { it.getLuckyGame(roomId) }
+    if (luckyGame == null) note(null)
+    else if (!luckyGame.ok) note(luckyGame.error)
+    else current = current.withLuckyGameApplied(luckyGame)
+
+    val pouch = fetchRoomCall(api) { it.roomLuckyPouch(roomId) }
+    if (pouch == null) note(null)
+    else if (!pouch.ok) note(pouch.error)
+    else current = current.withPouchApplied(pouch)
+
+    val rocket = fetchRoomCall(api) { it.roomRocketRewardStatus(roomId, current.rocketLevel) }
+    if (rocket == null) note(null)
+    else if (!rocket.ok) note(rocket.error)
+    else current = current.withRocketRewardApplied(rocket)
+
+    return RoomSyncResult(current, failed, firstError, nextAfter)
+}

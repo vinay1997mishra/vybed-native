@@ -35,9 +35,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,9 +54,10 @@ import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.party.placeholderRooms
 import com.vybed.app.ui.theme.VybeDColors
+import kotlinx.coroutines.launch
 
 /**
- * Family detail — Phase 4 (LOCAL ONLY, no backend).
+ * Family detail — Phase 4.
  *
  * HOME / TRENDS tabs (Flutter `family_detail_screen.dart` parity):
  * HOME — level + EXP bar, rank, top members, family room card,
@@ -66,6 +69,15 @@ import com.vybed.app.ui.theme.VybeDColors
  * When [family] is a placeholder family the user has not joined,
  * member-only actions (wheel, check-in, tasks, posting, liking)
  * show a notice and the Join button is offered instead.
+ *
+ * Server wiring (Batch 1d): when the store has a [BackendApi]
+ * attached, opening the screen refreshes HOME detail + tasks from
+ * the server, opening the TRENDS tab refreshes the feed, and
+ * check-in / wheel / post / like / room-visit minutes go through
+ * the server first (local behaviour is kept when disconnected and
+ * whenever the server does not answer). Commenting has no text
+ * field here, so it stays local — the server comment call needs
+ * text (see the audit §5.12).
  */
 @Composable
 fun FamilyDetailScreen(
@@ -86,12 +98,29 @@ fun FamilyDetailScreen(
     var tab by remember { mutableStateOf(0) } // 0 = HOME, 1 = TRENDS
     var showRoomPicker by remember { mutableStateOf(false) }
     var postDraft by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
 
     fun goBack() {
         navGuard.tryNavigate { onBack() }
     }
 
     BackHandler { goBack() }
+
+    // When connected, refresh HOME detail + tasks from the server on
+    // open (a no-op when disconnected or for a family that is not
+    // mine — the store only ever merges into my family).
+    LaunchedEffect(family.id) {
+        if (store.hasApi) {
+            store.refreshDetailFromServer(family.id)
+            store.refreshTasksFromServer()
+        }
+    }
+    // When connected, refresh the Trends feed when the tab opens.
+    LaunchedEffect(tab) {
+        if (tab == 1 && store.hasApi) {
+            store.refreshTrendsFromServer(family.id)
+        }
+    }
 
     val rank = placeholderFamilies()
         .sortedByDescending { it.monthlyPoints() }
@@ -273,6 +302,11 @@ fun FamilyDetailScreen(
                     isMember = isMember,
                     onOpenRoom = { room ->
                         store.recordRoomVisit()
+                        // The room reports stay-minutes to the server
+                        // (1 minute per visit, from this screen; the
+                        // room itself reports ongoing minutes). A
+                        // no-op when disconnected.
+                        scope.launch { store.reportTaskProgressOnServer("stay", 1) }
                         // onOpenRoom is already NavGuard-guarded by HomeShell.
                         onOpenRoom(room)
                     },
@@ -346,10 +380,18 @@ fun FamilyDetailScreen(
                                 navGuard.tryNavigate {
                                     if (!isMember) {
                                         notice("Join this family to check in.")
-                                    } else if (store.checkIn()) {
-                                        notice("Checked in! +100 coins, +50 EXP.")
                                     } else {
-                                        notice("Already checked in today.")
+                                        scope.launch {
+                                            val award = store.checkInOnServer()
+                                            if (award != null) {
+                                                notice(
+                                                    "Checked in! +$award coins" +
+                                                        if (!store.hasApi) ", +50 EXP." else ".",
+                                                )
+                                            } else {
+                                                notice("Already checked in today.")
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -391,11 +433,13 @@ fun FamilyDetailScreen(
                                         notice("Join this family to spin the wheel.")
                                         return@tryNavigate
                                     }
-                                    val prize = store.spinWheel()
-                                    if (prize != null) {
-                                        notice("Lucky wheel: you won $prize coins!")
-                                    } else {
-                                        notice("No spins left today — come back tomorrow.")
+                                    scope.launch {
+                                        val prize = store.spinWheelOnServer()
+                                        if (prize != null) {
+                                            notice("Lucky wheel: you won $prize coins!")
+                                        } else {
+                                            notice("No spins left today — come back tomorrow.")
+                                        }
                                     }
                                 }
                             }
@@ -660,11 +704,17 @@ fun FamilyDetailScreen(
                         IconButton(
                             onClick = {
                                 navGuard.tryNavigate {
-                                    if (store.addPost(family.myName, postDraft)) {
-                                        postDraft = ""
-                                        notice("Posted in Trends.")
-                                    } else {
+                                    if (postDraft.isBlank()) {
                                         notice("Write something first.")
+                                    } else {
+                                        scope.launch {
+                                            if (store.addPostOnServer(postDraft)) {
+                                                postDraft = ""
+                                                notice("Posted in Trends.")
+                                            } else {
+                                                notice("Could not post — try again.")
+                                            }
+                                        }
                                     }
                                 }
                             },
@@ -733,7 +783,7 @@ fun FamilyDetailScreen(
                                             if (!isMember) {
                                                 notice("Join this family to like posts.")
                                             } else {
-                                                store.toggleLike(post.id)
+                                                scope.launch { store.toggleLikeOnServer(post.id) }
                                             }
                                         }
                                     },

@@ -1,6 +1,31 @@
 package com.vybed.app.ui.family
 
 import android.content.Context
+import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.CreateFamilyResponse
+import com.vybed.app.data.api.FamilyCheckInResponse
+import com.vybed.app.data.api.FamilyDetailResponse
+import com.vybed.app.data.api.FamilyJoinRequestResponse
+import com.vybed.app.data.api.FamilyJoinRequestRow
+import com.vybed.app.data.api.FamilyJoinResolveResponse
+import com.vybed.app.data.api.FamilyLeaveResponse
+import com.vybed.app.data.api.FamilyListResponse
+import com.vybed.app.data.api.FamilyListRow
+import com.vybed.app.data.api.FamilyLuckyDrawRecordsResponse
+import com.vybed.app.data.api.FamilyLuckyWheelSpinResponse
+import com.vybed.app.data.api.FamilyMemberRow
+import com.vybed.app.data.api.FamilyMonthlyRankingResponse
+import com.vybed.app.data.api.FamilySetRoleResponse
+import com.vybed.app.data.api.FamilyStateFamily
+import com.vybed.app.data.api.FamilyStateResponse
+import com.vybed.app.data.api.FamilyTaskProgressResponse
+import com.vybed.app.data.api.FamilyTasksResponse
+import com.vybed.app.data.api.FamilyTrendsResponse
+import com.vybed.app.data.api.FamilyVaultResponse
+import com.vybed.app.data.api.FamilyWalletTransfersResponse
+import com.vybed.app.data.api.FamilyWeeklyResponse
+import com.vybed.app.data.api.SendFamilyCoinsResponse
+import com.vybed.app.data.api.UpdateFamilyNameTagResponse
 import com.vybed.app.data.state.AppState
 import com.vybed.app.data.state.WalletTx
 import com.vybed.app.ui.room.dedupeByUserId
@@ -19,20 +44,32 @@ import kotlin.math.roundToLong
 import kotlin.random.Random
 
 /**
- * Family — Phase 4, Page 2 of 4 (LOCAL ONLY, no backend, no network).
+ * Family — Phase 4, Page 2 of 4. Local-first: all family state lives
+ * in the shared local prefs file "vybed_local" (same file [AppState]
+ * uses), key [KEY_FAMILY_JSON], as one JSON document. The user is
+ * Owner of a family they create, Member of a family they join.
+ * Placeholder families (Top families / Join list) are local seed
+ * data — joining one makes it your family, saved locally, with its
+ * seeded members, posts and room.
  *
- * All family state lives in the shared local prefs file "vybed_local"
- * (same file [AppState] uses), key [KEY_FAMILY_JSON], as one JSON
- * document. The user is Owner of a family they create, Member of a
- * family they join. Placeholder families (Top families / Join list)
- * are local seed data — joining one makes it your family, saved
- * locally, with its seeded members, posts and room.
+ * Server wiring (Batch 1d): [FamilyStore] takes an optional
+ * [BackendApi]. With none attached (the default) everything below
+ * behaves exactly as before — local only. With one attached, the
+ * `*OnServer` / `refresh*FromServer` methods call the matching
+ * `BackendApi` method first and update the local state from its
+ * response; a null / not-ok response keeps the last-known local
+ * state — never a crash, never raw JSON on screen. The Context-free
+ * [FamilyRemote] holds the actual calls so the wiring is unit
+ * testable without Android; the store is a thin save/apply wrapper
+ * around it. No live connection is made here — the client is only
+ * constructed (and passed in) at connect time.
  *
  * Roles: Owner > Manager > Admin > Member. Manager/Admin caps scale
  * with family level (PLAN §5 / family rules): Lv.1 = 0 Manager / 1
  * Admin, Lv.2 = 1/3, Lv.5 = 2/5, Lv.10 = 3/10, Lv.15 = 3/12,
  * Lv.20 = 4/14, Lv.30 = 5/18, Lv.40 = 5/21, Lv.50 = 10/30.
- * Levels run 1–50; EXP to next level = level * 1000.
+ * Levels run 1–50; EXP to next level = level * 1000 (Batch 3 owns
+ * the real EXP table — do NOT change this formula here).
  */
 @Serializable
 enum class FamilyRole(val label: String, val rank: Int) {
@@ -96,6 +133,12 @@ data class JoinRequest(
     val id: String,
     val name: String,
     val note: String = "",
+    /**
+     * The requester's server user id. Blank for the locally seeded
+     * requests — those are resolved locally even when connected
+     * (there is no server user to resolve).
+     */
+    val userId: String = "",
 )
 
 @Serializable
@@ -126,8 +169,20 @@ data class Family(
     val transfers: List<WalletTransfer> = emptyList(),
     val joinRequests: List<JoinRequest> = emptyList(),
     val lastWheelPrize: String = "",
+    /**
+     * Server wheel draws left for the viewer (from
+     * `familyDetail.wheel.spins_left` / a spin response). Honoured by
+     * [FamilyStore.spinsLeftToday] only on the day it was seen;
+     * null = the local 3-spins-a-day rule.
+     */
+    val serverSpinsLeft: Int? = null,
+    /**
+     * Member count from a server list row (`familyList` carries the
+     * count but not the members). Null = count the [members] list.
+     */
+    val memberCountOverride: Int? = null,
 ) {
-    val memberCount: Int get() = members.size
+    val memberCount: Int get() = memberCountOverride ?: members.size
     val myRole: FamilyRole get() = members.firstOrNull { it.isYou }?.role ?: FamilyRole.MEMBER
     val myName: String get() = members.firstOrNull { it.isYou }?.name ?: "You"
 }
@@ -509,19 +564,507 @@ fun placeholderFamilies(): List<Family> = listOf(
 /** Monthly ranking points for a family (local, deterministic). */
 fun Family.monthlyPoints(): Long = level * 1_000L + memberCount * 50L + exp / 10
 
+/** Progress +1 on one task (never past its target). Shared by the local store and the server mappers below. */
+fun bumpTaskProgress(tasks: List<FamilyTask>, taskId: String): List<FamilyTask> =
+    tasks.map { task ->
+        if (task.id == taskId && task.progress < task.target) {
+            task.copy(progress = task.progress + 1)
+        } else {
+            task
+        }
+    }
+
+// ---------------------------------------------------------------------------
+// Server wiring (Batch 1d) — pure mappings + the Context-free [FamilyRemote].
+//
+// Rule for every mapper: a null / not-ok response returns null (or the
+// input unchanged where noted) so the caller keeps its last-known
+// local state. Nothing here throws, touches prefs, or shows UI.
+// ---------------------------------------------------------------------------
+
+/** Server role string ("leader" / "manager" / "admin" / "member") -> local [FamilyRole]. */
+fun familyRoleFromServer(role: String?): FamilyRole = when (role?.lowercase()) {
+    "leader", "owner" -> FamilyRole.OWNER
+    "manager" -> FamilyRole.MANAGER
+    "admin" -> FamilyRole.ADMIN
+    else -> FamilyRole.MEMBER
+}
+
+/** Local [FamilyRole] -> the Worker role string for `POST /api/family/admin`. */
+fun familyRoleToServer(role: FamilyRole): String = when (role) {
+    FamilyRole.OWNER -> "leader"
+    FamilyRole.MANAGER -> "manager"
+    FamilyRole.ADMIN -> "admin"
+    FamilyRole.MEMBER -> "member"
+}
+
+/** Server millis -> the "MMM d, HH:mm" label local post / transfer rows show. */
+fun formatFamilyServerTime(millis: Long): String =
+    SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date(millis))
+
+fun familyMemberFromRow(row: FamilyMemberRow, userId: String, existingContribution: Long = 0L): FamilyMember =
+    FamilyMember(
+        id = row.userId,
+        name = row.displayName.ifBlank { "User" },
+        role = familyRoleFromServer(row.role),
+        // The server member rows carry no EXP (given_exp lives only
+        // in the monthly-ranking rows), so the caller passes the
+        // local contribution through — a refresh must not zero the
+        // Top-members display.
+        contribution = existingContribution,
+        isYou = row.userId == userId,
+    )
+
+fun joinRequestFromRow(row: FamilyJoinRequestRow): JoinRequest =
+    JoinRequest(
+        id = row.userId,
+        name = row.displayName.ifBlank { "User" },
+        userId = row.userId,
+    )
+
+/**
+ * Merges a `GET /api/family` state response into a local [Family].
+ * Server fields win (id / name / tag / level / EXP / wallet /
+ * members / join requests); local-only state (tasks, posts,
+ * transfers, vault, wheel day-counters, room link) is preserved
+ * when the server family is the same one as [current], and reset
+ * when it is a different family.
+ */
+fun familyFromStateFamily(
+    state: FamilyStateFamily,
+    members: List<FamilyMemberRow>,
+    requests: List<FamilyJoinRequestRow>,
+    current: Family?,
+    userId: String,
+): Family {
+    val sameFamily = current?.id == state.id
+    val contributions = current?.members?.associate { it.id to it.contribution } ?: emptyMap()
+    return Family(
+        id = state.id,
+        name = state.name,
+        tag = state.tag,
+        motto = if (sameFamily) current.motto else "",
+        level = state.level,
+        exp = state.experience,
+        members = members.map { familyMemberFromRow(it, userId, contributions[it.userId] ?: 0L) },
+        roomId = if (sameFamily) current.roomId else null,
+        roomName = if (sameFamily) current.roomName else null,
+        walletBalance = state.walletCoins,
+        vaultBalance = if (sameFamily) current.vaultBalance else 0L,
+        vaultHistory = if (sameFamily) current.vaultHistory else emptyList(),
+        lastCheckInDate = if (sameFamily) current.lastCheckInDate else "",
+        wheelSpinsDate = if (sameFamily) current.wheelSpinsDate else "",
+        wheelSpinsUsed = if (sameFamily) current.wheelSpinsUsed else 0,
+        tasks = if (sameFamily) current.tasks else defaultFamilyTasks(),
+        posts = if (sameFamily) current.posts else emptyList(),
+        transfers = if (sameFamily) current.transfers else emptyList(),
+        joinRequests = requests.map(::joinRequestFromRow),
+        lastWheelPrize = if (sameFamily) current.lastWheelPrize else "",
+        serverSpinsLeft = if (sameFamily) current.serverSpinsLeft else null,
+    )
+}
+
+/**
+ * One `GET /api/family/list` row -> a local [Family] for the join /
+ * top lists. The list carries no members, so the row's leader is the
+ * only member and the row's `member_count` is kept in
+ * [Family.memberCountOverride] until a full state/detail refresh
+ * replaces it with real members.
+ */
+fun familyFromListRow(row: FamilyListRow): Family = Family(
+    id = row.id,
+    name = row.name,
+    tag = row.tag,
+    level = row.level.level,
+    exp = row.experience,
+    members = listOf(
+        FamilyMember(
+            id = row.leaderUserId,
+            name = row.leaderName.ifBlank { "User" },
+            role = FamilyRole.OWNER,
+        ),
+    ),
+    walletBalance = row.walletCoins,
+    tasks = defaultFamilyTasks(),
+    memberCountOverride = row.memberCount,
+)
+
+/**
+ * Merges a `GET /api/family/detail` response into [current]. Returns
+ * null (keep last-known) when there is no current family, the
+ * response is not ok / has no family, or the detail is for a
+ * DIFFERENT family than [current] — the detail screen also shows
+ * placeholder families the user has not joined, and those must never
+ * overwrite the stored family. The vault balance is NOT in this
+ * response (it comes from `familyVault`); the local balance is kept.
+ */
+fun applyFamilyDetail(current: Family?, detail: FamilyDetailResponse, userId: String): Family? {
+    if (current == null) return null
+    val family = detail.family ?: return null
+    if (!detail.ok || family.id != current.id) return null
+    val myRole = family.myRole?.let(::familyRoleFromServer)
+    val contributions = current.members.associate { it.id to it.contribution }
+    val members = detail.members.map { familyMemberFromRow(it, userId, contributions[it.userId] ?: 0L) }.map { member ->
+        if (member.isYou && myRole != null) member.copy(role = myRole) else member
+    }
+    return current.copy(
+        name = family.name,
+        tag = family.tag,
+        level = family.level,
+        exp = family.experience,
+        walletBalance = family.walletCoins ?: current.walletBalance,
+        members = members,
+        memberCountOverride = null,
+        roomId = detail.room?.id ?: current.roomId,
+        roomName = detail.room?.name ?: current.roomName,
+        joinRequests = detail.joinRequests.map(::joinRequestFromRow),
+        wheelSpinsDate = if (detail.wheel != null) todayString() else current.wheelSpinsDate,
+        serverSpinsLeft = detail.wheel?.spinsLeft ?: current.serverSpinsLeft,
+    )
+}
+
+/**
+ * Merges a `GET /api/family/tasks` response into [current]. Only the
+ * sign-in is mapped — the server's stay/mic rows have no local task
+ * counterpart (the local tasks are check-in / wheel / post / room).
+ * Returns null on a null / not-ok response, [current] unchanged when
+ * the server says the user has not signed in today.
+ */
+fun applyFamilyTasks(current: Family?, tasks: FamilyTasksResponse?): Family? {
+    if (current == null || tasks == null || !tasks.ok) return null
+    if (!tasks.signedIn) return current
+    return current.copy(
+        lastCheckInDate = todayString(),
+        tasks = bumpTaskProgress(current.tasks, "checkin"),
+    )
+}
+
+/**
+ * Merges a `GET /api/family/vault` response into [current] — the
+ * reward history only. The vault BALANCE is not in this response
+ * (per the model doc it comes with `familyDetail`), so the local
+ * balance is kept. Returns null on a null / not-ok response.
+ */
+fun applyFamilyVault(current: Family?, vault: FamilyVaultResponse?): Family? {
+    if (current == null || vault == null || !vault.ok) return null
+    return current.copy(
+        vaultHistory = vault.history.map {
+            VaultTx(
+                id = it.id,
+                label = it.detail,
+                amount = it.coins,
+                time = formatFamilyServerTime(it.createdAt),
+            )
+        },
+    )
+}
+
+/** Result of a server check-in: the merged family (null = no change) + coins awarded (null = none). */
+data class FamilyCheckInResult(val family: Family?, val coinsAwarded: Long?)
+
+/**
+ * Merges a `POST /api/family/check-in` response into [current].
+ * A fresh check-in marks today, adds the server coins to the family
+ * wallet, bumps the check-in task and records the transfer. A repeat
+ * (`already_checked_in`) still marks today, but awards nothing.
+ * Server EXP (+405,000) is deliberately NOT added locally: the local
+ * EXP table (`level*1000`) is wrong by orders of magnitude and Batch
+ * 3 owns it — the next `familyState` refresh syncs level/EXP from
+ * the server instead. Returns nulls on a null / not-ok response.
+ */
+fun applyFamilyCheckIn(current: Family?, response: FamilyCheckInResponse?): FamilyCheckInResult {
+    if (current == null || response == null || !response.ok) {
+        return FamilyCheckInResult(null, null)
+    }
+    val merged = current.copy(
+        lastCheckInDate = todayString(),
+        walletBalance = current.walletBalance + response.coinsAwarded,
+        tasks = bumpTaskProgress(current.tasks, "checkin"),
+        transfers = if (response.coinsAwarded > 0L) {
+            current.transfers + WalletTransfer(
+                id = newId(),
+                label = "Daily check-in reward",
+                amount = response.coinsAwarded,
+                time = nowTimeString(),
+            )
+        } else {
+            current.transfers
+        },
+    )
+    return FamilyCheckInResult(merged, response.coinsAwarded.takeIf { !response.alreadyCheckedIn })
+}
+
+/** Result of a server wheel spin: the merged family (null = no change) + coins won (null = no win). */
+data class FamilyWheelSpin(val family: Family?, val coins: Long?)
+
+/**
+ * Merges a `POST /api/family/lucky-wheel/spin` response into
+ * [current]. A win adds the coins, records the prize and marks the
+ * server spins as used (one spin per user per day server-side).
+ * An `already_spun` error still tells the truth — this user has spun
+ * today — so the spins-left is remembered as 0 without touching the
+ * wallet. Any other null / error response returns nulls (keep
+ * last-known). The local 3-spins-a-day counter is untouched: the
+ * server regime is tracked in [Family.serverSpinsLeft].
+ */
+fun applyWheelSpin(current: Family?, response: FamilyLuckyWheelSpinResponse?): FamilyWheelSpin {
+    if (current == null || response == null) return FamilyWheelSpin(null, null)
+    if (response.ok) {
+        val merged = current.copy(
+            wheelSpinsDate = todayString(),
+            walletBalance = current.walletBalance + response.coins,
+            lastWheelPrize = "+${response.coins} coins",
+            serverSpinsLeft = 0,
+            tasks = bumpTaskProgress(current.tasks, "wheel"),
+            transfers = current.transfers + WalletTransfer(
+                id = newId(),
+                label = "Lucky wheel win",
+                amount = response.coins,
+                time = nowTimeString(),
+            ),
+        )
+        return FamilyWheelSpin(merged, response.coins)
+    }
+    if (response.error == "already_spun") {
+        // The date matters: spinsLeftToday() only honours a server
+        // spins-left on the day it was seen.
+        return FamilyWheelSpin(current.copy(wheelSpinsDate = todayString(), serverSpinsLeft = 0), null)
+    }
+    return FamilyWheelSpin(null, null)
+}
+
+/**
+ * Merges a `GET /api/family/trends` response into [current] —
+ * replaces the local posts with the server feed. Returns null on a
+ * null / not-ok response, or when the trends are for a different
+ * family than [current].
+ */
+fun applyFamilyTrends(current: Family?, familyId: String, trends: FamilyTrendsResponse?): Family? {
+    if (current == null || trends == null || !trends.ok) return null
+    if (current.id != familyId) return null
+    return current.copy(
+        posts = trends.posts.map {
+            FamilyPost(
+                id = it.id,
+                author = it.displayName.ifBlank { "User" },
+                text = it.text,
+                likes = it.likeCount,
+                likedByYou = it.likedByMe,
+                comments = it.commentCount,
+                time = formatFamilyServerTime(it.createdAt),
+            )
+        },
+    )
+}
+
+/**
+ * Maps a `GET /api/family/wallet/transfers` response to local
+ * transfer rows. Amounts are signed from the viewer's side (sent =
+ * negative, received = positive). Returns null on a null / not-ok
+ * response.
+ */
+fun transfersFromServer(response: FamilyWalletTransfersResponse?, userId: String): List<WalletTransfer>? {
+    if (response == null || !response.ok) return null
+    return response.transfers.map { row ->
+        val sentByMe = row.senderUserId == userId
+        val receivedByMe = row.receiverUserId == userId
+        val label = when {
+            sentByMe -> "Sent to ${row.receiverName.ifBlank { "User" }}"
+            receivedByMe -> "Received from ${row.senderName.ifBlank { "User" }}"
+            else -> "${row.senderName.ifBlank { "User" }} → ${row.receiverName.ifBlank { "User" }}"
+        }
+        WalletTransfer(
+            id = row.id.ifBlank { newId() },
+            label = label,
+            amount = if (sentByMe) -row.coins else row.coins,
+            time = formatFamilyServerTime(row.createdAt),
+        )
+    }
+}
+
+/** What a server join attempt came back with. */
+enum class FamilyJoinOutcome {
+    /** Direct join (open family): the user is now a member. */
+    JOINED,
+    /** Approval family: the request is pending, the user is not a member yet. */
+    APPLIED,
+    /** No answer / not ok: nothing changed locally. */
+    FAILED,
+}
+
+/** `GET /api/family` sync: my family (null = in none) + the join list. */
+data class FamilyStateSync(val family: Family?, val available: List<Family>)
+
+/**
+ * Context-free family wiring: every method takes the current local
+ * state and returns the next state (or null = no change), so the
+ * wiring is unit-testable without Android. A null [BackendApi]
+ * (disconnected) returns the input unchanged and makes no call;
+ * a null / not-ok response also keeps the last-known state.
+ * [FamilyStore] wraps this with prefs persistence.
+ */
+class FamilyRemote(private val api: BackendApi?) {
+
+    /** True once a [BackendApi] is attached (connect-time). */
+    val isConnected: Boolean get() = api != null
+
+    /** `GET /api/family?user_id=` — my family + the join list when in none. */
+    suspend fun refreshState(userId: String, current: Family?): FamilyStateSync? {
+        val response = api?.familyState(userId) ?: return null
+        if (!response.ok) return null
+        val family = response.family?.let {
+            familyFromStateFamily(it, response.members, response.joinRequests, current, userId)
+        }
+        return FamilyStateSync(family, response.availableFamilies.map(::familyFromListRow))
+    }
+
+    /** `GET /api/family/list` — the join / top lists, experience first. */
+    suspend fun refreshList(country: String? = null): List<Family>? {
+        val response = api?.familyList(country) ?: return null
+        if (!response.ok) return null
+        return response.families.map(::familyFromListRow)
+    }
+
+    /** `GET /api/family/detail?family_id=` — HOME tab data for my family. */
+    suspend fun refreshDetail(familyId: String, current: Family?, userId: String): Family? {
+        val response = api?.familyDetail(familyId) ?: return null
+        return applyFamilyDetail(current, response, userId)
+    }
+
+    /** `GET /api/family/tasks` — today's sign-in / stay / mic status. */
+    suspend fun refreshTasks(current: Family?): Family? {
+        val response = api?.familyTasks() ?: return null
+        return applyFamilyTasks(current, response)
+    }
+
+    /** `GET /api/family/vault?family_id=` — vault reward history. */
+    suspend fun refreshVault(familyId: String, current: Family?): Family? {
+        val response = api?.familyVault(familyId) ?: return null
+        return applyFamilyVault(current, response)
+    }
+
+    /** `GET /api/family/trends?family_id=` — the Trends feed. */
+    suspend fun refreshTrends(familyId: String, current: Family?): Family? {
+        val response = api?.familyTrends(familyId) ?: return null
+        return applyFamilyTrends(current, familyId, response)
+    }
+
+    /** `GET /api/family/wallet/transfers` — family wallet transfer history. */
+    suspend fun refreshTransfers(userId: String): List<WalletTransfer>? {
+        val response = api?.familyWalletTransfers() ?: return null
+        return transfersFromServer(response, userId)
+    }
+
+    /** `POST /api/family/create` — money call (90,000,000 coins, or free); logo is mandatory server-side. */
+    suspend fun createFamily(
+        userId: String,
+        name: String,
+        tag: String,
+        approvalRequired: Boolean,
+        logoKey: String?,
+    ): CreateFamilyResponse? = api?.createFamily(userId, name, tag, approvalRequired, logoKey)
+
+    /** `POST /api/family/join-request` — direct join (open) or a pending request (approval). */
+    suspend fun requestJoin(userId: String, familyId: String): FamilyJoinRequestResponse? =
+        api?.requestFamilyJoin(userId, familyId)
+
+    /** `POST /api/family/join-request/resolve` — approve / reject a join request. */
+    suspend fun resolveJoin(userId: String, targetUserId: String, approve: Boolean): FamilyJoinResolveResponse? =
+        api?.resolveFamilyJoin(userId, targetUserId, approve)
+
+    /** `POST /api/family/admin` (role form) — appoint manager / admin / member. */
+    suspend fun setRole(userId: String, targetUserId: String, role: FamilyRole): FamilySetRoleResponse? =
+        api?.setFamilyRole(userId, targetUserId, familyRoleToServer(role))
+
+    /** `POST /api/family/member/remove` — remove a member. */
+    suspend fun removeMember(userId: String, targetUserId: String): Boolean =
+        api?.removeFamilyMember(userId, targetUserId)?.ok == true
+
+    /** `POST /api/family/leave` — leave; a leader leaving alone disbands the family. */
+    suspend fun leave(userId: String): FamilyLeaveResponse? = api?.leaveFamily(userId)
+
+    /** `POST /api/family/wallet/send` — money call: send coins to a member of the same family. */
+    suspend fun sendCoins(receiverUserId: String, coins: Long): SendFamilyCoinsResponse? =
+        api?.sendFamilyCoins(receiverUserId, coins)
+
+    /** `POST /api/family/check-in` — daily sign-in. */
+    suspend fun checkIn(userId: String, current: Family?): FamilyCheckInResult =
+        applyFamilyCheckIn(current, api?.familyCheckIn(userId))
+
+    /** `POST /api/family/lucky-wheel/spin` — daily wheel spin (one per user per day). */
+    suspend fun spinWheel(userId: String, familyId: String, current: Family?): FamilyWheelSpin =
+        applyWheelSpin(current, api?.familyLuckyWheelSpin(userId, familyId))
+
+    /** `POST /api/family/task/progress` — report minutes in a family room (stay / mic). */
+    suspend fun reportTaskProgress(userId: String, kind: String, minutes: Int): FamilyTaskProgressResponse? =
+        api?.familyTaskProgress(userId, kind, minutes)
+
+    /** `POST /api/family/trends/post` — post to the Trends feed; returns the server post id on success. */
+    suspend fun postTrend(userId: String, text: String): String? {
+        val response = api?.createFamilyTrendPost(userId, text) ?: return null
+        if (!response.ok) return null
+        return response.postId
+    }
+
+    /** `POST /api/family/trends/like` — like / unlike toggle; returns the liked state on success. */
+    suspend fun likeTrend(userId: String, postId: String): Boolean? {
+        val response = api?.likeFamilyTrendPost(userId, postId) ?: return null
+        if (!response.ok) return null
+        return response.liked
+    }
+
+    /** `POST /api/family/notice` — set the family notice (leader / manager / admin). No UI yet. */
+    suspend fun updateNotice(userId: String, notice: String): Boolean =
+        api?.updateFamilyNotice(userId, notice)?.ok == true
+
+    /** `POST /api/family/update` — rename / re-tag (leader only, once per 30 days each). No UI yet. */
+    suspend fun updateNameTag(userId: String, name: String?, tag: String?): UpdateFamilyNameTagResponse? =
+        api?.updateFamilyNameTag(userId, name, tag)
+
+    /** `GET /api/family/monthly-ranking?family_id=&kind=` — Charm / Wealth / Active Star members. No UI yet. */
+    suspend fun monthlyRanking(familyId: String, kind: String): FamilyMonthlyRankingResponse? =
+        api?.familyMonthlyRanking(familyId, kind)
+
+    /** `GET /api/family/weekly?family_id=` — this week's gifting, tiers, rankings. No UI yet. */
+    suspend fun weekly(familyId: String): FamilyWeeklyResponse? = api?.familyWeekly(familyId)
+
+    /** `GET /api/family/lucky-draw-records?family_id=` — today's lucky-draw records. No UI yet. */
+    suspend fun drawRecords(familyId: String): FamilyLuckyDrawRecordsResponse? =
+        api?.familyLuckyDrawRecords(familyId)
+}
+
 /**
  * Local family store — one JSON document in "vybed_local".
  * Every mutation saves immediately and updates the flow.
  */
-class FamilyStore(context: Context) {
+class FamilyStore(context: Context, api: BackendApi? = null) {
     companion object {
         private const val KEY_FAMILY_JSON = "family_state_v1"
+        /** Mirrors AppState.KEY_USER_ID (private there) in the same prefs file. */
+        private const val KEY_USER_ID = "user_id"
         private const val WHEEL_SPINS_PER_DAY = 3
     }
 
     private val prefs = context.applicationContext
         .getSharedPreferences(AppState.PREFS_NAME, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** Server wiring (null api = disconnected = local-only, the default). */
+    private val remote = FamilyRemote(api)
+
+    /** True once a [BackendApi] is attached (connect-time); false = local-only. */
+    val hasApi: Boolean get() = remote.isConnected
+
+    private val _availableFamilies = MutableStateFlow<List<Family>>(emptyList())
+    /**
+     * Server family list (join / top lists) when connected; empty
+     * when local-only — screens fall back to [placeholderFamilies].
+     */
+    val availableFamilies: StateFlow<List<Family>> = _availableFamilies.asStateFlow()
+
+    /** The logged-in user id from the shared prefs, or null when logged out. */
+    private fun currentUserId(): String? =
+        prefs.getString(KEY_USER_ID, null)?.takeIf { it.isNotBlank() }
 
     private val _family = MutableStateFlow<Family?>(load())
     val family: StateFlow<Family?> = _family.asStateFlow()
@@ -579,7 +1122,11 @@ class FamilyStore(context: Context) {
     fun joinFamily(template: Family, yourName: String): Family {
         // One member, one row: re-joining a family that already lists
         // "you" must not add a second "you" — the first row wins.
+        // A server list row counts its members in memberCountOverride;
+        // joining adds one to that count (a full refresh replaces it
+        // with real members).
         val joined = template.copy(
+            memberCountOverride = template.memberCount + 1,
             members = dedupeByUserId(
                 template.members + FamilyMember(
                     id = "you", name = yourName, role = FamilyRole.MEMBER, isYou = true,
@@ -678,6 +1225,11 @@ class FamilyStore(context: Context) {
 
     fun spinsLeftToday(): Int {
         val current = _family.value ?: return 0
+        // A server spins-left value only applies on the day it was
+        // seen; a new day falls back to the local 3-spins-a-day rule.
+        if (current.serverSpinsLeft != null && current.wheelSpinsDate == todayString()) {
+            return current.serverSpinsLeft.coerceAtLeast(0)
+        }
         val used = if (current.wheelSpinsDate == todayString()) current.wheelSpinsUsed else 0
         return (WHEEL_SPINS_PER_DAY - used).coerceAtLeast(0)
     }
@@ -712,12 +1264,12 @@ class FamilyStore(context: Context) {
     }
 
     /** Adds a Trends post. Returns false when the text is blank. */
-    fun addPost(author: String, text: String): Boolean {
+    fun addPost(author: String, text: String, postId: String? = null): Boolean {
         if (text.isBlank()) return false
         update { family ->
             family.copy(
                 posts = listOf(
-                    FamilyPost(id = newId(), author = author, text = text.trim(), time = "Just now"),
+                    FamilyPost(id = postId ?: newId(), author = author, text = text.trim(), time = "Just now"),
                 ) + family.posts,
                 tasks = bumpTask(family.tasks, "post"),
             )
@@ -873,11 +1425,310 @@ class FamilyStore(context: Context) {
     }
 
     private fun bumpTask(tasks: List<FamilyTask>, taskId: String): List<FamilyTask> =
-        tasks.map { task ->
-            if (task.id == taskId && task.progress < task.target) {
-                task.copy(progress = task.progress + 1)
+        bumpTaskProgress(tasks, taskId)
+
+    // ---- Server wiring (Batch 1d) ----
+    //
+    // Every method below is a local fallback when no BackendApi is
+    // attached: the existing sync methods above run exactly as
+    // before. When connected, the matching BackendApi method runs
+    // first (via [FamilyRemote]) and the local state is updated
+    // from its response; a null / not-ok response keeps the
+    // last-known local state — never a crash, never raw JSON.
+
+    /** Pulls my family state from the server (or the join list when in none). */
+    suspend fun refreshFromServer(): Boolean {
+        val userId = currentUserId() ?: return false
+        val sync = remote.refreshState(userId, _family.value) ?: return false
+        if (sync.family != null) save(sync.family)
+        _availableFamilies.value = sync.available
+        return true
+    }
+
+    /** Pulls the server family list (join / top lists). */
+    suspend fun refreshAvailableFamilies(country: String? = null): Boolean {
+        val list = remote.refreshList(country) ?: return false
+        _availableFamilies.value = list
+        return true
+    }
+
+    /** Pulls HOME-tab detail for my family (no-op for other families). */
+    suspend fun refreshDetailFromServer(familyId: String): Boolean {
+        val userId = currentUserId() ?: return false
+        val merged = remote.refreshDetail(familyId, _family.value, userId) ?: return false
+        save(merged)
+        return true
+    }
+
+    /** Pulls today's sign-in / stay / mic status for my family. */
+    suspend fun refreshTasksFromServer(): Boolean {
+        val merged = remote.refreshTasks(_family.value) ?: return false
+        save(merged)
+        return true
+    }
+
+    /** Pulls the vault reward history for my family. */
+    suspend fun refreshVaultFromServer(): Boolean {
+        val familyId = _family.value?.id ?: return false
+        val merged = remote.refreshVault(familyId, _family.value) ?: return false
+        save(merged)
+        return true
+    }
+
+    /** Pulls the Trends feed for my family (no-op for other families). */
+    suspend fun refreshTrendsFromServer(familyId: String): Boolean {
+        val merged = remote.refreshTrends(familyId, _family.value) ?: return false
+        save(merged)
+        return true
+    }
+
+    /** Pulls the family wallet transfer history. */
+    suspend fun refreshTransfersFromServer(): Boolean {
+        val userId = currentUserId() ?: return false
+        _family.value ?: return false
+        val transfers = remote.refreshTransfers(userId) ?: return false
+        update { it.copy(transfers = transfers) }
+        return true
+    }
+
+    /**
+     * Creates a family. Local-only when disconnected (existing
+     * behaviour). When connected the server creates it first: on
+     * success the local family takes the server id; on any failure
+     * (including `logo_required` — the create screen has no logo
+     * picker yet — and `insufficient_coins`) nothing is created
+     * locally and null is returned. The server charges the
+     * 90,000,000 coins (or nothing when free); no coins move locally.
+     */
+    suspend fun createFamilyOnServer(
+        name: String,
+        tag: String,
+        motto: String,
+        yourName: String,
+        approvalRequired: Boolean = true,
+        logoKey: String? = null,
+    ): Family? {
+        if (!hasApi) return createFamily(name, tag, motto, yourName)
+        val userId = currentUserId() ?: return null
+        val response = remote.createFamily(userId, name, tag, approvalRequired, logoKey) ?: return null
+        if (!response.ok || response.familyId == null) return null
+        val local = createFamily(name, tag, motto, yourName)
+        val withId = local.copy(id = response.familyId)
+        save(withId)
+        return withId
+    }
+
+    /**
+     * Joins a family. Local-only when disconnected (existing
+     * behaviour). When connected the server decides: a direct join
+     * joins locally, an approval family returns [FamilyJoinOutcome.APPLIED]
+     * (request pending — NOT a member yet), any failure returns
+     * [FamilyJoinOutcome.FAILED] with nothing changed locally.
+     */
+    suspend fun joinFamilyOnServer(template: Family, yourName: String): FamilyJoinOutcome {
+        if (!hasApi) {
+            joinFamily(template, yourName)
+            return FamilyJoinOutcome.JOINED
+        }
+        val userId = currentUserId() ?: return FamilyJoinOutcome.FAILED
+        val response = remote.requestJoin(userId, template.id) ?: return FamilyJoinOutcome.FAILED
+        if (!response.ok) return FamilyJoinOutcome.FAILED
+        if (!response.joined) return FamilyJoinOutcome.APPLIED
+        joinFamily(template, yourName)
+        return FamilyJoinOutcome.JOINED
+    }
+
+    /**
+     * Resolves a join request. Local-only when disconnected, and for
+     * requests with no server user id (the seeded local requests).
+     * When connected the server resolves first; only on success is
+     * the request accepted / deleted locally.
+     */
+    suspend fun resolveJoinRequestOnServer(requestId: String, approve: Boolean): Boolean {
+        val current = _family.value ?: return false
+        val request = current.joinRequests.firstOrNull { it.id == requestId } ?: return false
+        if (!hasApi || request.userId.isBlank()) {
+            return if (approve) {
+                acceptRequest(requestId)
             } else {
-                task
+                deleteRequest(requestId)
+                true
             }
         }
+        val userId = currentUserId() ?: return false
+        val response = remote.resolveJoin(userId, request.userId, approve) ?: return false
+        if (!response.ok) return false
+        return if (approve) {
+            acceptRequest(requestId)
+        } else {
+            deleteRequest(requestId)
+            true
+        }
+    }
+
+    /**
+     * Changes a member's role. Local-only when disconnected (caps
+     * enforced by [changeRole]). When connected the server is
+     * authoritative for the role and its caps — the role it returns
+     * is applied without re-checking the local caps table.
+     */
+    suspend fun changeRoleOnServer(memberId: String, newRole: FamilyRole): Boolean {
+        if (!hasApi) return changeRole(memberId, newRole)
+        val userId = currentUserId() ?: return false
+        val response = remote.setRole(userId, memberId, newRole) ?: return false
+        if (!response.ok) return false
+        val serverRole = familyRoleFromServer(response.role ?: familyRoleToServer(newRole))
+        update { family ->
+            family.copy(
+                members = family.members.map { member ->
+                    if (member.id == memberId) member.copy(role = serverRole) else member
+                },
+            )
+        }
+        return true
+    }
+
+    /** Removes a member (not yourself). Server first when connected. */
+    suspend fun removeMemberOnServer(memberId: String): Boolean {
+        if (!hasApi) {
+            removeMember(memberId)
+            return true
+        }
+        val userId = currentUserId() ?: return false
+        if (!remote.removeMember(userId, memberId)) return false
+        removeMember(memberId)
+        return true
+    }
+
+    /** Leaves / disbands the current family. Server first when connected. */
+    suspend fun leaveFamilyOnServer(): Boolean {
+        if (!hasApi) {
+            leaveFamily()
+            return true
+        }
+        val userId = currentUserId() ?: return false
+        val response = remote.leave(userId) ?: return false
+        if (!response.ok) return false
+        leaveFamily()
+        return true
+    }
+
+    /**
+     * Sends coins from the family wallet to a member, by display
+     * name. Local-only when disconnected. When connected the name
+     * must match a member (the server needs their user id); on
+     * success the local wallet is cut the same way.
+     */
+    suspend fun sendCoinsOnServer(recipientName: String, amount: Long): Boolean {
+        val current = _family.value ?: return false
+        if (!hasApi) return sendCoins(recipientName, amount)
+        if (amount <= 0L || amount > current.walletBalance) return false
+        val receiverId = current.members.firstOrNull { it.name == recipientName }?.id ?: return false
+        val response = remote.sendCoins(receiverId, amount) ?: return false
+        if (!response.ok) return false
+        return sendCoins(recipientName, amount)
+    }
+
+    /**
+     * Daily check-in. Returns the coins awarded, or null when no
+     * check-in was applied (already done today, or no server
+     * answer — local state kept). Local-only when disconnected
+     * (100 coins + 50 EXP, as before); server coins when connected
+     * (8,100 on a fresh check-in). Server EXP is never added
+     * locally — see [applyFamilyCheckIn].
+     */
+    suspend fun checkInOnServer(): Long? {
+        if (!hasApi) return if (checkIn()) 100L else null
+        val userId = currentUserId() ?: return null
+        val result = remote.checkIn(userId, _family.value)
+        if (result.family != null) save(result.family)
+        return result.coinsAwarded
+    }
+
+    /**
+     * Lucky wheel spin. Returns the prize coins, or null when no
+     * spin happened (no spins left, or no server answer — local
+     * state kept). Local-only when disconnected (3 spins/day, local
+     * prizes); one server spin per day when connected.
+     */
+    suspend fun spinWheelOnServer(): Long? {
+        if (!hasApi) return spinWheel()
+        val userId = currentUserId() ?: return null
+        val current = _family.value ?: return null
+        val result = remote.spinWheel(userId, current.id, current)
+        if (result.family != null) save(result.family)
+        return result.coins
+    }
+
+    /**
+     * Reports minutes in a family room (stay / mic) to the server.
+     * Local-only when disconnected (the local task bump already
+     * happened in [recordRoomVisit]); returns false then, and on
+     * any server failure.
+     */
+    suspend fun reportTaskProgressOnServer(kind: String, minutes: Int): Boolean {
+        if (!hasApi) return false
+        val userId = currentUserId() ?: return false
+        return remote.reportTaskProgress(userId, kind, minutes)?.ok == true
+    }
+
+    /**
+     * Adds a Trends post. Local-only when disconnected. When
+     * connected the server post is created first and the local post
+     * takes the server id (so a later like targets the real post).
+     */
+    suspend fun addPostOnServer(text: String): Boolean {
+        if (text.isBlank()) return false
+        val current = _family.value ?: return false
+        if (!hasApi) return addPost(current.myName, text)
+        val userId = currentUserId() ?: return false
+        val postId = remote.postTrend(userId, text) ?: return false
+        return addPost(current.myName, text, postId)
+    }
+
+    /**
+     * Toggles a like on a Trends post. Local-only when disconnected.
+     * When connected the server toggle runs first and the local
+     * like is only flipped to match the server's `liked` answer.
+     */
+    suspend fun toggleLikeOnServer(postId: String): Boolean {
+        val current = _family.value ?: return false
+        val post = current.posts.firstOrNull { it.id == postId } ?: return false
+        if (!hasApi) {
+            toggleLike(postId)
+            return true
+        }
+        val userId = currentUserId() ?: return false
+        val liked = remote.likeTrend(userId, postId) ?: return false
+        if (liked != post.likedByYou) toggleLike(postId)
+        return true
+    }
+
+    /** `GET /api/family/weekly` — raw response for the weekly screen (no UI yet). */
+    suspend fun weeklyFromServer(familyId: String): FamilyWeeklyResponse? = remote.weekly(familyId)
+
+    /** `GET /api/family/monthly-ranking` — raw response (no UI yet: the native monthly screen ranks families, the endpoint ranks members of one family). */
+    suspend fun monthlyRankingFromServer(familyId: String, kind: String): FamilyMonthlyRankingResponse? =
+        remote.monthlyRanking(familyId, kind)
+
+    /** `GET /api/family/lucky-draw-records` — raw response (no UI yet: no draw-records card exists). */
+    suspend fun drawRecordsFromServer(familyId: String): FamilyLuckyDrawRecordsResponse? =
+        remote.drawRecords(familyId)
+
+    /** `POST /api/family/notice` — no UI yet (no edit-notice screen exists). */
+    suspend fun updateNoticeOnServer(notice: String): Boolean {
+        if (!hasApi) return false
+        val userId = currentUserId() ?: return false
+        return remote.updateNotice(userId, notice)
+    }
+
+    /** `POST /api/family/update` (rename / re-tag) — no UI yet (no rename screen exists). */
+    suspend fun renameOnServer(name: String?, tag: String?): Boolean {
+        if (!hasApi) return false
+        val userId = currentUserId() ?: return false
+        val response = remote.updateNameTag(userId, name, tag) ?: return false
+        if (!response.ok) return false
+        update { it.copy(name = response.name.ifBlank { it.name }, tag = response.tag.ifBlank { it.tag }) }
+        return true
+    }
 }

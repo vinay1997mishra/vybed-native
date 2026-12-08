@@ -18,6 +18,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +33,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.WeeklySignInClaimResponse
+import com.vybed.app.data.api.WeeklySignInResponse
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
@@ -76,29 +81,61 @@ fun weeklyClaimedToday(lastClaimEpochDay: Long, todayEpochDay: Long): Boolean =
     lastClaimEpochDay == todayEpochDay
 
 /**
- * Weekly sign-in — Phase 7, Part 4 (LOCAL ONLY, no backend).
+ * Weekly sign-in — Phase 7, Part 4 (LOCAL ONLY by default, server-wired
+ * when a client is attached — Batch 1e wiring).
  *
  * 7-day cycle, claim once a day, local persistence (streak day +
  * last-claim epoch day in MeLocalStore). Claiming credits the day's
  * coins at once via [AppState] and writes a Reward Record. Missing a
  * day restarts the cycle at Day 1; finishing Day 7 restarts at Day 1
  * the next day — same rules as the Worker.
+ *
+ * Batch 1e wiring (optional [backendApi], default null =
+ * disconnected — everything above stays exactly as it was): opening
+ * the screen loads `weeklySignInStatus` (server-authoritative day,
+ * claimed-through, claimed-today, and the 7 rewards) and Claim calls
+ * `claimWeeklySignIn`. The server reward is credited (a duplicate
+ * claim — already claimed today — only mirrors the claimed state
+ * locally, no coins). A null/not-ok answer claims nothing and shows
+ * a generic error — the local streak is the last-known state.
  */
 @Composable
-fun WeeklySignInScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
+fun WeeklySignInScreen(
+    appState: AppState,
+    navGuard: NavGuard,
+    onBack: () -> Unit,
+    backendApi: BackendApi? = null,
+) {
     BackHandler { onBack() }
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val userId by appState.userId.collectAsState()
 
     var streak by remember { mutableStateOf(store.weeklyStreakDay()) }
     var lastClaim by remember { mutableStateOf(store.weeklyLastClaimEpochDay()) }
     val today = weeklyEpochDay(System.currentTimeMillis())
-    val currentDay = weeklyCurrentDay(streak, lastClaim, today)
-    val claimedToday = weeklyClaimedToday(lastClaim, today)
+
+    // Server status (Batch 1e wiring): null = disconnected / no
+    // answer — the screen runs on its local streak calculation.
+    var serverStatus by remember { mutableStateOf<WeeklySignInResponse?>(null) }
+
+    LaunchedEffect(backendApi, userId) {
+        if (backendApi == null || userId.isNullOrBlank()) return@LaunchedEffect
+        serverStatus = fetchWeeklySignInStatus(backendApi, userId)
+    }
+
+    // Server values win when present (the rewards list is
+    // server-authoritative when it holds all 7 days).
+    val status = serverStatus
+    val rewards = status?.rewards?.takeIf { it.size == 7 } ?: WEEKLY_SIGN_IN_REWARDS
+    val currentDay = status?.currentDay?.coerceIn(1, 7)
+        ?: weeklyCurrentDay(streak, lastClaim, today)
+    val claimedToday = status?.claimedToday ?: weeklyClaimedToday(lastClaim, today)
     // Days before the current day in this cycle are already claimed.
-    val claimedThrough = if (claimedToday) currentDay else (currentDay - 1).coerceAtLeast(0)
+    val claimedThrough = status?.claimedThrough
+        ?: if (claimedToday) currentDay else (currentDay - 1).coerceAtLeast(0)
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
@@ -127,7 +164,7 @@ fun WeeklySignInScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Uni
             MeLocalNote("Sign in once a day for 7 days. Missing a day restarts the cycle at Day 1; after Day 7 it restarts too.")
             Spacer(modifier = Modifier.height(16.dp))
 
-            WEEKLY_SIGN_IN_REWARDS.forEachIndexed { index, reward ->
+            rewards.forEachIndexed { index, reward ->
                 val day = index + 1
                 val isCurrent = day == currentDay && !claimedToday
                 val isClaimed = day <= claimedThrough
@@ -183,13 +220,67 @@ fun WeeklySignInScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Uni
             Spacer(modifier = Modifier.height(16.dp))
             MeGoldButton(
                 text = if (claimedToday) "Already claimed today" else "Claim Day $currentDay — %,d coins".format(
-                    WEEKLY_SIGN_IN_REWARDS[currentDay - 1],
+                    rewards[currentDay - 1],
                 ),
                 enabled = !claimedToday,
                 onClick = {
                     navGuard.tryNavigate {
-                        val reward = WEEKLY_SIGN_IN_REWARDS[currentDay - 1]
-                        if (store.claimWeeklySignIn(currentDay, today)) {
+                        val reward = rewards[currentDay - 1]
+                        if (backendApi != null && !userId.isNullOrBlank()) {
+                            scope.launch {
+                                val claimed = claimWeeklySignInOnServer(backendApi, userId)
+                                when {
+                                    claimed == null -> {
+                                        notice("Couldn't reach the server — nothing claimed.")
+                                    }
+                                    claimed.duplicate -> {
+                                        // Server already counted today:
+                                        // mirror the claimed state
+                                        // locally, credit no coins.
+                                        store.claimWeeklySignIn(currentDay, today)
+                                        streak = store.weeklyStreakDay()
+                                        lastClaim = store.weeklyLastClaimEpochDay()
+                                        serverStatus = WeeklySignInResponse(
+                                            ok = true,
+                                            currentDay = claimed.currentDay,
+                                            claimedThrough = claimed.claimedThrough,
+                                            claimedToday = true,
+                                            canClaim = false,
+                                            rewards = claimed.rewards.ifEmpty { rewards },
+                                        )
+                                        notice("Already claimed today.")
+                                    }
+                                    else -> {
+                                        val serverReward =
+                                            claimed.reward.takeIf { it > 0L } ?: reward
+                                        val claimedDay =
+                                            claimed.claimedDay.takeIf { it in 1..7 } ?: currentDay
+                                        store.claimWeeklySignIn(claimedDay, today)
+                                        appState.adjustCoins(serverReward)
+                                        appState.addTransaction(
+                                            label = "Weekly sign-in — Day $claimedDay",
+                                            coinsDelta = serverReward,
+                                            diamondsDelta = 0L,
+                                        )
+                                        store.addRewardRecord(
+                                            "Weekly sign-in — Day $claimedDay",
+                                            "+%,d coins".format(serverReward),
+                                        )
+                                        streak = store.weeklyStreakDay()
+                                        lastClaim = store.weeklyLastClaimEpochDay()
+                                        serverStatus = WeeklySignInResponse(
+                                            ok = true,
+                                            currentDay = claimed.currentDay,
+                                            claimedThrough = claimed.claimedThrough,
+                                            claimedToday = claimed.claimedToday,
+                                            canClaim = claimed.canClaim,
+                                            rewards = claimed.rewards.ifEmpty { rewards },
+                                        )
+                                        notice("Claimed %,d coins for Day $claimedDay!".format(serverReward))
+                                    }
+                                }
+                            }
+                        } else if (store.claimWeeklySignIn(currentDay, today)) {
                             appState.adjustCoins(reward)
                             appState.addTransaction(
                                 label = "Weekly sign-in — Day $currentDay",
@@ -212,4 +303,32 @@ fun WeeklySignInScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Uni
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Batch 1e wiring helpers — suspend, JVM-testable (MeWiringTest).
+// Null client = disconnected; null / not-ok / thrown = keep last-known
+// state (the helper returns null, never throws).
+// ---------------------------------------------------------------------------
+
+/** `GET /api/rewards/weekly-signin` — 7-day sign-in status. */
+suspend fun fetchWeeklySignInStatus(api: BackendApi?, userId: String?): WeeklySignInResponse? {
+    if (api == null || userId.isNullOrBlank()) return null
+    val response = runCatching { api.weeklySignInStatus(userId) }.getOrNull()
+    return response?.takeIf { it.ok }
+}
+
+/**
+ * `POST /api/rewards/weekly-signin` — claim today's sign-in reward.
+ * A claim made twice in one day returns `ok: true, duplicate: true,
+ * reward: 0` — never an error — so callers must check [WeeklySignInClaimResponse.duplicate]
+ * before crediting anything.
+ */
+suspend fun claimWeeklySignInOnServer(
+    api: BackendApi?,
+    userId: String?,
+): WeeklySignInClaimResponse? {
+    if (api == null || userId.isNullOrBlank()) return null
+    val response = runCatching { api.claimWeeklySignIn(userId) }.getOrNull()
+    return response?.takeIf { it.ok }
 }

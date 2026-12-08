@@ -45,6 +45,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.SocialStatsResponse
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.components.AnimatedVipFrame
 import com.vybed.app.ui.components.UserAvatar
@@ -88,9 +90,20 @@ import kotlinx.coroutines.launch
  * in prefs and exposes no country/flag flow yet; wire the real flag once
  * it does. Follow/Fans/Charm counts and the LV.2 level are local
  * placeholders until the profile/stats API lands.
+ *
+ * Batch 1e wiring (optional [backendApi], default null =
+ * disconnected): the client is threaded to every sub-screen below,
+ * and the stats row loads `socialStats` on open (Follow / Fans /
+ * Charm from the server when it answers; the 0 placeholders stay
+ * when it does not). A null/not-ok answer keeps the local state.
  */
 @Composable
-fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit = {}) {
+fun MeScreen(
+    appState: AppState,
+    navGuard: NavGuard,
+    onSelectTab: (Int) -> Unit = {},
+    backendApi: BackendApi? = null,
+) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -101,6 +114,15 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
     val coins by appState.coins.collectAsState()
     val diamonds by appState.diamonds.collectAsState()
     val vipLevel by appState.vipLevel.collectAsState()
+
+    // Server stats (Batch 1e wiring): null = disconnected / no
+    // answer — the stats row keeps its 0 placeholders.
+    var serverStats by remember { mutableStateOf<SocialStatsResponse?>(null) }
+
+    LaunchedEffect(backendApi, userId) {
+        if (backendApi == null || userId.isNullOrBlank()) return@LaunchedEffect
+        serverStats = fetchSocialStats(backendApi, userId)
+    }
     // Header ID is ALWAYS the internal account id (Mr. Wrong,
     // 2026-12-08 ~13:40 IST: "Andar ki id jaisi hi dikhni chahiye").
     // A bought Unique ID stays buyable/activatable in its own
@@ -125,23 +147,23 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
             return
         }
         "profile" -> {
-            ProfileEditScreen(appState, navGuard) { openScreen = null }
+            ProfileEditScreen(appState, navGuard, onBack = { openScreen = null }, backendApi = backendApi)
             return
         }
         "wallet" -> {
-            WalletScreen(appState, navGuard) { openScreen = null }
+            WalletScreen(appState, navGuard, onBack = { openScreen = null }, backendApi = backendApi)
             return
         }
         "vip" -> {
-            VipScreen(appState, navGuard) { openScreen = null }
+            VipScreen(appState, navGuard, onBack = { openScreen = null }, backendApi = backendApi)
             return
         }
         "id-level" -> {
-            IdLevelScreen(navGuard) { openScreen = null }
+            IdLevelScreen(navGuard, onBack = { openScreen = null }, userId = userId, backendApi = backendApi)
             return
         }
         "invite" -> {
-            InviteScreen(appState, navGuard) { openScreen = null }
+            InviteScreen(appState, navGuard, onBack = { openScreen = null }, backendApi = backendApi)
             return
         }
         "medal" -> {
@@ -153,7 +175,7 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
             return
         }
         "visitors" -> {
-            VisitorsScreen(navGuard) { openScreen = null }
+            VisitorsScreen(navGuard, onBack = { openScreen = null }, userId = userId, backendApi = backendApi)
             return
         }
         "rewards" -> {
@@ -161,19 +183,19 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
             return
         }
         "feedback" -> {
-            FeedbackScreen(navGuard) { openScreen = null }
+            FeedbackScreen(navGuard, onBack = { openScreen = null }, api = backendApi)
             return
         }
         "unique-id" -> {
-            UniqueIdScreen(appState, navGuard) { openScreen = null }
+            UniqueIdScreen(appState, navGuard, onBack = { openScreen = null }, backendApi = backendApi)
             return
         }
         "weekly-signin" -> {
-            WeeklySignInScreen(appState, navGuard) { openScreen = null }
+            WeeklySignInScreen(appState, navGuard, onBack = { openScreen = null }, backendApi = backendApi)
             return
         }
         "welcome-pack" -> {
-            WelcomePackScreen(appState, navGuard) { openScreen = null }
+            WelcomePackScreen(appState, navGuard, onBack = { openScreen = null }, backendApi = backendApi)
             return
         }
         "store" -> {
@@ -269,7 +291,8 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
             }
             Spacer(modifier = Modifier.height(16.dp))
 
-            // ---- (b) Stats row: Follow / Fans / Charm (local placeholders) ----
+            // ---- (b) Stats row: Follow / Fans / Charm (local placeholders,
+            // server values from `socialStats` when they answer) ----
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -277,9 +300,10 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
                     .background(VybeDColors.PurpleMid)
                     .padding(vertical = 12.dp),
             ) {
-                StatCell(label = "Follow", count = FOLLOW_PLACEHOLDER, modifier = Modifier.weight(1f))
-                StatCell(label = "Fans", count = FANS_PLACEHOLDER, modifier = Modifier.weight(1f))
-                StatCell(label = "Charm", count = CHARM_PLACEHOLDER, modifier = Modifier.weight(1f))
+                val stats = serverStats?.stats
+                StatCell(label = "Follow", count = stats?.followingCount ?: FOLLOW_PLACEHOLDER, modifier = Modifier.weight(1f))
+                StatCell(label = "Fans", count = stats?.followersCount ?: FANS_PLACEHOLDER, modifier = Modifier.weight(1f))
+                StatCell(label = "Charm", count = stats?.charm?.level?.toLong() ?: CHARM_PLACEHOLDER, modifier = Modifier.weight(1f))
             }
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -566,3 +590,16 @@ private fun SectionRow(title: String, subtitle: String, onClick: () -> Unit) {
 
 /** Dart parity: large balances print as plain integers (no K/M shortening). */
 private fun formatBalance(value: Long): String = "%,d".format(value)
+
+// ---------------------------------------------------------------------------
+// Batch 1e wiring helpers — suspend, JVM-testable (MeWiringTest).
+// Null client = disconnected; null / not-ok / thrown = keep last-known
+// state (the helper returns null, never throws).
+// ---------------------------------------------------------------------------
+
+/** `GET /api/social/stats` — follow/fans/charm for the Me header. */
+suspend fun fetchSocialStats(api: BackendApi?, userId: String?): SocialStatsResponse? {
+    if (api == null || userId.isNullOrBlank()) return null
+    val response = runCatching { api.socialStats(userId) }.getOrNull()
+    return response?.takeIf { it.ok }
+}

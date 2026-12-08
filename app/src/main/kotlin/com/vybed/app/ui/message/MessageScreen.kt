@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.api.BackendApi
 import com.vybed.app.ui.gifts.BackpackStore
 import com.vybed.app.ui.gifts.CustomGiftStore
 import com.vybed.app.ui.gifts.GiftCategory
@@ -79,6 +80,7 @@ import com.vybed.app.ui.gifts.giftsForCategory
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 
@@ -86,13 +88,21 @@ import androidx.activity.compose.BackHandler
  * Message tab — DM inbox + chat (Dart `messages_screen.dart` and
  * `conversation_screen.dart`).
  *
- * Phase 4, Page 3 of 4 — LOCAL ONLY, no backend, no network.
- * Conversations (unread + muted), per-chat messages (text, gifts,
- * red envelopes) and the official feed are persisted in
- * "vybed_local" through [MessageStore], so everything survives a
+ * Phase 4, Page 3 of 4 — LOCAL ONLY when [api] is null (no backend,
+ * no network): conversations (unread + muted), per-chat messages
+ * (text, gifts, red envelopes) and the official feed are persisted
+ * in "vybed_local" through [MessageStore], so everything survives a
  * restart. Opening a chat marks it read. Every tap does something
  * real: new-message picker, gift picker, red-envelope create/claim,
  * official feed, mute and delete.
+ *
+ * Batch 1c wiring: pass a [BackendApi] + [userId] (connect step)
+ * and the store syncs instead — inbox/thread/official refresh,
+ * server sends, server mute/delete, server envelope send/claim,
+ * plus the Flutter 5s foreground poll (inbox refresh + incoming
+ * 1-to-1-call check) and the FCM push-token sync. A null/error
+ * server response keeps the local state and the error surfaces as
+ * a snackbar — never raw JSON, never a crash.
  *
  * NOTE (backend later): red envelopes are VIP6-gated in the Flutter
  * app — that gating is backend data and is NOT enforced here; see
@@ -101,15 +111,40 @@ import androidx.activity.compose.BackHandler
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MessageScreen(navGuard: NavGuard) {
+fun MessageScreen(
+    navGuard: NavGuard,
+    /** Batch 1c: null (default) = disconnected, local-only. Set by the connect step. */
+    api: BackendApi? = null,
+    /** Batch 1c: my user id for the server calls; null = disconnected. */
+    userId: String? = null,
+) {
     val context = LocalContext.current
-    val store = remember { MessageStore(context) }
+    val store = remember(api, userId) { MessageStore(context, api, userId) }
     val state by store.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
+    }
+
+    // Batch 1c — Flutter `MessagesScreen.initState` 5s foreground
+    // poll (audit §3 row 2): inbox refresh + incoming-call check,
+    // only while connected and only while this tab is composed
+    // (leaving the tab cancels the effect, like Flutter's
+    // foreground-only timer). Also the first-run refresh + FCM
+    // push-token sync. Disconnected: the whole block is a no-op.
+    LaunchedEffect(store) {
+        if (!store.isConnected) return@LaunchedEffect
+        store.refreshInbox()
+        store.refreshOfficial()
+        store.syncPushToken()
+        while (true) {
+            delay(5_000)
+            store.syncPushToken()
+            store.refreshInbox()
+            store.checkIncomingCall()
+        }
     }
 
     // Local view switch — inbox / chat / picker / official feed.
@@ -267,12 +302,22 @@ fun MessageScreen(navGuard: NavGuard) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    store.toggleMute(target.id)
-                                    notice(
-                                        if (target.muted) "${target.name} unmuted"
-                                        else "${target.name} muted",
-                                    )
-                                    actionTarget = null
+                                    // Batch 1c: server mute first when
+                                    // connected (local flag from the
+                                    // server list), local toggle when
+                                    // disconnected. The notice reads
+                                    // the flag AFTER the call.
+                                    scope.launch {
+                                        store.toggleMuteRemote(target.id)
+                                        val muted = store.conversation(target.id)?.muted
+                                            ?: target.muted
+                                        notice(
+                                            if (muted) "${target.name} muted"
+                                            else "${target.name} unmuted",
+                                        )
+                                        store.takeLastError()?.let { notice(it) }
+                                        actionTarget = null
+                                    }
                                 }
                                 .padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -330,10 +375,21 @@ fun MessageScreen(navGuard: NavGuard) {
                     confirmButton = {
                         TextButton(
                             onClick = {
-                                store.deleteConversation(target.id)
-                                if (openChatId == target.id) openChatId = null
-                                confirmDelete = null
-                                notice("Conversation deleted")
+                                // Batch 1c: server delete-for-me first
+                                // when connected; the chat only closes
+                                // when the delete actually applied.
+                                scope.launch {
+                                    val deleted = store.deleteConversationRemote(target.id)
+                                    if (deleted) {
+                                        if (openChatId == target.id) openChatId = null
+                                        confirmDelete = null
+                                        notice("Conversation deleted")
+                                    } else {
+                                        confirmDelete = null
+                                        store.takeLastError()?.let { notice(it) }
+                                            ?: notice("Couldn't delete conversation")
+                                    }
+                                }
                             },
                         ) { Text("Delete", color = VybeDColors.Danger) }
                     },
@@ -680,17 +736,30 @@ private fun ChatScreen(
     var draft by remember { mutableStateOf("") }
     var showGiftSheet by remember { mutableStateOf(false) }
     var showEnvelopeSheet by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // Batch 1c: "(local only)" suffixes below only apply when
+    // disconnected; connected sends/claims go through the server.
+    val localOnlySuffix = if (store.isConnected) "" else " (local only)"
+
+    // Local-only delivery simulation: opening the chat means the
+    // channel is live, so my sent messages are delivered.
+    LaunchedEffect(conversation.id) {
+        store.markOutgoingDelivered(conversation.id)
+        // Batch 1c: server thread + envelopes on open (no-op when
+        // disconnected). Reading the thread marks messages read
+        // server-side, so merged `read_at` values turn the Seen
+        // ticks real instead of simulated.
+        if (store.isConnected) {
+            store.refreshThread(conversation.id)
+            store.refreshEnvelopes(conversation.id)
+        }
+    }
     // Claim sheet tracks the envelope by id and looks it up from the
     // live message list, so it refreshes to "already claimed" after
     // a claim instead of holding a stale snapshot.
     var claimTargetId by remember { mutableStateOf<String?>(null) }
     val claimTarget = claimTargetId?.let { id -> messages.firstOrNull { it.id == id } }
 
-    // Local-only delivery simulation: opening the chat means the
-    // channel is live, so my sent messages are delivered.
-    LaunchedEffect(conversation.id) {
-        store.markOutgoingDelivered(conversation.id)
-    }
     // A NEW incoming message while the chat is open means the other
     // side read my messages — mark them Seen. The remembered
     // baseline (per chat) stops the first composition — seeded
@@ -710,8 +779,16 @@ private fun ChatScreen(
         }
     }
 
+    // Batch 1c: server send first when connected (nothing is
+    // appended on failure, so the draft stays for a retry); local
+    // send when disconnected. The server error, if any, shows as a
+    // plain-words snackbar — never raw JSON.
     fun sendText() {
-        if (store.sendText(conversation.id, draft)) draft = ""
+        val text = draft
+        scope.launch {
+            if (store.sendMessage(conversation.id, text)) draft = ""
+            store.takeLastError()?.let { onNotice(it) }
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -833,9 +910,15 @@ private fun ChatScreen(
         ) {
             DmGiftPicker(
                 onSend = { gift ->
-                    store.sendGift(conversation.id, gift)
-                    showGiftSheet = false
-                    onNotice("${gift.name} sent (local only)")
+                    // Batch 1c: server gift send when connected
+                    // (nothing appended on failure); local when not.
+                    scope.launch {
+                        if (store.sendGiftMessage(conversation.id, gift)) {
+                            showGiftSheet = false
+                            onNotice("${gift.name} sent$localOnlySuffix")
+                        }
+                        store.takeLastError()?.let { onNotice(it) }
+                    }
                 },
                 onClose = { showGiftSheet = false },
             )
@@ -851,9 +934,15 @@ private fun ChatScreen(
         ) {
             EnvelopeCreateSheet(
                 onSend = { total, slots ->
-                    if (store.sendEnvelope(conversation.id, total, slots)) {
-                        showEnvelopeSheet = false
-                        onNotice("Red envelope sent (local only)")
+                    // Batch 1c: server envelope first when connected
+                    // (never retried — a second send would cut coins
+                    // again); local when disconnected.
+                    scope.launch {
+                        if (store.sendEnvelopeMessage(conversation.id, total, slots)) {
+                            showEnvelopeSheet = false
+                            onNotice("Red envelope sent$localOnlySuffix")
+                        }
+                        store.takeLastError()?.let { onNotice(it) }
                     }
                 },
                 onClose = { showEnvelopeSheet = false },
@@ -871,9 +960,16 @@ private fun ChatScreen(
             EnvelopeClaimSheet(
                 message = envelope,
                 onClaim = {
-                    val amount = store.claimEnvelope(conversation.id, envelope.id)
-                    if (amount != null) {
-                        onNotice("You received $amount coins (local only)")
+                    // Batch 1c: server claim (server amount wins)
+                    // when connected and the envelope has a server
+                    // id; local claim otherwise. On failure the
+                    // envelope stays unclaimed and the error shows.
+                    scope.launch {
+                        val amount = store.claimEnvelopeMessage(conversation.id, envelope.id)
+                        if (amount != null) {
+                            onNotice("You received $amount coins$localOnlySuffix")
+                        }
+                        store.takeLastError()?.let { onNotice(it) }
                     }
                 },
                 onClose = { claimTargetId = null },
