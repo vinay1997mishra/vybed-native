@@ -183,7 +183,7 @@ fun MeScreen(
             return
         }
         "feedback" -> {
-            FeedbackScreen(navGuard) { openScreen = null }
+            FeedbackScreen(navGuard, onBack = { openScreen = null }, api = backendApi)
             return
         }
         "unique-id" -> {

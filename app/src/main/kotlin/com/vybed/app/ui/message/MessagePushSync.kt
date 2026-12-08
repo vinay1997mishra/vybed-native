@@ -84,7 +84,8 @@ class MessagePushSync(
     suspend fun sync(token: String?, enabled: Boolean = true): Boolean {
         val cleanToken = token?.trim().orEmpty()
         val me = userId?.trim().orEmpty()
-        if (api == null || me.isEmpty() || cleanToken.isEmpty()) return false
+        val client = api
+        if (client == null || me.isEmpty() || cleanToken.isEmpty()) return false
         synchronized(lock) {
             if (cleanToken == registeredToken) return true
             if (syncing) return false
@@ -92,7 +93,7 @@ class MessagePushSync(
         }
         try {
             val response = runCatching {
-                api.registerPushDevice(me, cleanToken, enabled)
+                client.registerPushDevice(me, cleanToken, enabled)
             }.getOrNull()
             if (response?.ok == true) {
                 synchronized(lock) { registeredToken = cleanToken }
@@ -112,9 +113,10 @@ class MessagePushSync(
      */
     suspend fun setMessagePushEnabled(enabled: Boolean): Boolean {
         val me = userId?.trim().orEmpty()
-        if (api == null || me.isEmpty()) return false
+        val client = api
+        if (client == null || me.isEmpty()) return false
         val response = runCatching {
-            api.setMessagePushEnabled(me, enabled)
+            client.setMessagePushEnabled(me, enabled)
         }.getOrNull()
         return response?.ok == true
     }

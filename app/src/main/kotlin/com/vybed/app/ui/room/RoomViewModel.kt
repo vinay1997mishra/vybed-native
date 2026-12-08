@@ -440,8 +440,8 @@ class RoomViewModel(
      * Disconnected this launches nothing — local behaviour unchanged.
      */
     private fun launchServerCall(
-        call: suspend (BackendApi) -> RoomCallResult,
         onFailure: (() -> Unit)? = null,
+        call: suspend (BackendApi) -> RoomCallResult,
     ) {
         launchServer { api ->
             val result = try {
