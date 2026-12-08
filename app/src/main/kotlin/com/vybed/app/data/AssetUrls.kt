@@ -98,3 +98,15 @@ fun svgaUrlForKey(svgaKey: String): String {
     if (svgaKey.isBlank()) return ""
     return buildAssetUrl(assetBaseUrl, svgaKey.trim())
 }
+
+/**
+ * Full MP4 file URL for a gift's [videoKey] (Worker `video_key`, e.g.
+ * "gifts/video/rose.mp4"), or "" when the key is blank or the asset
+ * base is not configured. Same asset base as [svgaUrlForKey] — plain
+ * asset fetch, no API call: the same pattern Flutter uses
+ * (`backend.fileUrl(videoKey)` → `VideoPlayerController.networkUrl`).
+ */
+fun videoUrlForKey(videoKey: String): String {
+    if (videoKey.isBlank()) return ""
+    return buildAssetUrl(assetBaseUrl, videoKey.trim())
+}

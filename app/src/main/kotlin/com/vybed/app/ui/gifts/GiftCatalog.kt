@@ -31,6 +31,20 @@ data class GiftItem(
      * load failures. Flutter rule: SVGA plays only at unit cost >= 20,000.
      */
     val svgaKey: String = "",
+    /**
+     * Worker `video_key` (MP4, e.g. "gifts/video/<id>.mp4"), "" = no
+     * video file. The STATIC Worker catalogue (`gift_catalog.js`
+     * `BASE_GIFT_CATALOG` + extras, 121 entries) carries NO `video_key`
+     * at all — the value only arrives via owner D1 overrides
+     * (`effectiveGiftCatalog`, `owner_catalog` kind='gift') at runtime,
+     * so no static mapping can be filled in here. The field + player
+     * are ready: when the server sends a `video_key` with a gift event
+     * (connect time), the overlay plays it with no rework. Until then
+     * every catalogue entry stays "" and video playback is dormant.
+     * Flutter precedence (`room_screen.dart`): big SVGA first, then
+     * video, then GLB, else the fly effect — see [GiftEffectOverlay].
+     */
+    val videoKey: String = "",
 )
 
 /** The 10 gift categories (Flutter `gifts_screen.dart` labels). */

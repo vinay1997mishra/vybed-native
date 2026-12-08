@@ -66,8 +66,16 @@ class MeLocalStore(context: Context) {
         /** EXP needed to finish the current ID level (local placeholder). */
         const val ID_EXP_TO_NEXT: Int = 1000
 
-        /** One VIP level's daily-reward coins, local only. */
-        fun vipDailyCoins(vipLevel: Int): Long = 2_000L + 1_000L * maxOf(0, vipLevel)
+        /**
+         * One VIP level's daily-reward coins — the SERVER formula
+         * ([VipCatalog.dailyRewardCoinsForLevel]: (level $ value × 0.70) /
+         * 30 at $1 = 8,000,000 coins; level $ value = total EXP / 150).
+         * 0 below VIP5 (the server minimum) — the claim itself is gated
+         * at VIP5 in [VipScreen]; the amount the server would pay is
+         * still only settled at connect time.
+         */
+        fun vipDailyCoins(vipLevel: Int): Long =
+            VipCatalog.dailyRewardCoinsForLevel(vipLevel)
 
         /** Coins for an ID-level reward, local only. */
         fun idLevelRewardCoins(level: Int): Long = 10_000L * level
@@ -217,12 +225,23 @@ class MeLocalStore(context: Context) {
         return out
     }
 
+    /**
+     * Adds a CP memory locally. The server keeps ONE `text` field per
+     * memory, max [CP_MEMORY_MAX_CHARS] chars (ModelsCp.kt) — at
+     * connect time the local title + note join into that `text`
+     * (`title + "\n" + note`, or the title alone when the note is
+     * blank), so the cap is enforced here on the joined length: the
+     * note is trimmed to whatever of the 500 chars the title leaves.
+     */
     fun addCpMemory(title: String, note: String) {
+        val cleanTitle = title.take(CP_MEMORY_MAX_CHARS)
+        val remaining = (CP_MEMORY_MAX_CHARS - cleanTitle.length - 1).coerceAtLeast(0)
+        val cleanNote = if (note.isBlank()) "" else note.take(remaining)
         val arr = JSONArray(prefs.getString(KEY_CP_MEMORIES, "[]"))
         arr.put(
             JSONObject()
-                .put("title", title)
-                .put("note", note)
+                .put("title", cleanTitle)
+                .put("note", cleanNote)
                 .put("date", nowDisplay()),
         )
         prefs.edit().putString(KEY_CP_MEMORIES, arr.toString()).apply()

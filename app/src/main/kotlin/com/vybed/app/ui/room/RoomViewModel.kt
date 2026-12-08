@@ -863,10 +863,15 @@ class RoomViewModel(
     }
 
     // ---- Room chat clear (Basic Tools -> Chat clear) ----
-    // Dart rule: the owner clears for everyone. The local user is the
-    // owner in this placeholder, so clear removes all local messages.
+    // Dart rule: the owner clears for everyone; an admin clear leaves
+    // the messages visible only to the room owner. Locally there is
+    // one message list, so the gate is owner-or-admin and the effect
+    // is the same local clear; the admin-visibility nuance needs the
+    // backend. Returns false when the caller may not clear.
 
-    fun clearChat() {
+    fun clearChat(): Boolean {
+        val isAdmin = myUserId in _uiState.value.adminUserIds
+        if (!canClearChat(isRoomOwner, isAdmin)) return false
         _uiState.update {
             it.copy(
                 messages = listOf(
@@ -878,6 +883,7 @@ class RoomViewModel(
                 ),
             )
         }
+        return true
     }
 
     // ---- Lucky Number game (local only) — FINAL design ----
@@ -1291,6 +1297,12 @@ fun canDeleteRoom(isOwner: Boolean): Boolean = isOwner
 
 /** Ban is owner-only (never for admins). */
 fun canBanUser(isOwner: Boolean): Boolean = isOwner
+
+/** Chat clear is owner-or-admin (Dart rule: owner clears for everyone, admin clear leaves messages visible only to the owner). */
+fun canClearChat(isOwner: Boolean, isAdmin: Boolean): Boolean = isOwner || isAdmin
+
+/** Room settings + seat management are owner-or-admin (same gate as chat-clear). */
+fun canManageRoom(isOwner: Boolean, isAdmin: Boolean): Boolean = isOwner || isAdmin
 
 /** Pure ban add (set semantics — banning twice is a no-op). */
 fun banUserIds(banned: Set<String>, userId: String): Set<String> = banned + userId

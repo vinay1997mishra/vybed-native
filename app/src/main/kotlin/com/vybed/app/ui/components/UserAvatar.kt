@@ -46,7 +46,9 @@ import com.vybed.app.ui.theme.VybeDColors
  * of an animated drawable, so images appear directly instead.
  *
  * `imageUrl` is null everywhere in the local-only build (no avatar
- * source until the backend connects — Phase 9 `fileUrl` feeds it),
+ * source until the backend connects — the backend file URL feeds it
+ * at connect; the native client has no `fileUrl` helper yet, cf.
+ * Flutter `BackendApi.fileUrl`),
  * so behaviour today is pixel-identical to the old tiles; the GIF
  * path is wired and unit-tested, not faked.
  */

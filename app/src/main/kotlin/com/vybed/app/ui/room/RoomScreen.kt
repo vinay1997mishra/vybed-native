@@ -160,6 +160,10 @@ fun RoomScreen(
     }
 
     fun openSettings(section: RoomSettingsSection) {
+        if (!canManageRoom(viewModel.isRoomOwner, viewModel.myUserId in uiState.adminUserIds)) {
+            notice("Only the room owner or an admin can change room settings.")
+            return
+        }
         settingsSection = section
         sheet = RoomSheet.SETTINGS
     }
@@ -243,7 +247,13 @@ fun RoomScreen(
             RoomTool.ROOM_MODE -> openSettings(RoomSettingsSection.MODE)
             RoomTool.ROOM_THEME -> openSettings(RoomSettingsSection.THEME)
             RoomTool.BLOCK_EFFECTS -> sheet = RoomSheet.BLOCK_EFFECTS
-            RoomTool.SEAT -> sheet = RoomSheet.SEAT
+            RoomTool.SEAT -> {
+                if (canManageRoom(viewModel.isRoomOwner, viewModel.myUserId in uiState.adminUserIds)) {
+                    sheet = RoomSheet.SEAT
+                } else {
+                    notice("Only the room owner or an admin can manage seats.")
+                }
+            }
             RoomTool.PRIVATE_ROOM -> openSettings(RoomSettingsSection.PRIVATE)
             RoomTool.COUNTER -> {
                 viewModel.toggleCounter()
@@ -258,9 +268,12 @@ fun RoomScreen(
             RoomTool.LAUNCH_EVENT -> sheet = RoomSheet.ROCKET
             RoomTool.VIP_ONLY_ROOM -> openSettings(RoomSettingsSection.VIP)
             RoomTool.CHAT_CLEAR -> {
-                viewModel.clearChat()
-                notice("Room chat cleared (local only).")
-                closeSheet()
+                if (viewModel.clearChat()) {
+                    notice("Room chat cleared (local only).")
+                    closeSheet()
+                } else {
+                    notice("Only the room owner or an admin can clear the chat.")
+                }
             }
             RoomTool.MESSAGES -> sheet = RoomSheet.MESSAGES
             // Room Owner Panel — the tile itself is owner-only (filtered

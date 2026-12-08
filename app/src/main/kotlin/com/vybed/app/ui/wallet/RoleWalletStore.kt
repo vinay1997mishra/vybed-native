@@ -20,7 +20,9 @@ import java.security.MessageDigest
  * Each has a balance, a credential (set/change with confirm + old
  * credential when one is set), and a Send Coins form (receiver VybeD ID,
  * amount, credential; merchants choose the receiver wallet — Normal or
- * Seller — coin sellers send only to a normal wallet).
+ * Seller — coin sellers send only to a normal wallet). Wrong PIN
+ * attempts lock the local PIN: 5 fails → 15 minutes, mirroring the
+ * server rule (`wallet_credential_locked`).
  *
  * LOCAL SCOPE (honest split): the credential/PIN management is REAL here
  * — the credential is stored as a SHA-256 hash in local prefs, never in
@@ -84,6 +86,62 @@ fun isValidCredential(type: RoleWalletType, credential: String): Boolean =
     }
 
 /**
+ * PIN lockout — mirrors the server rule (Worker
+ * `transfer_idempotency.js`: `PIN_MAX_FAILURES = 5`,
+ * `PIN_LOCK_MS = 15*60*1000`, error `wallet_credential_locked`).
+ * The server locks on failed *transfer* attempts; the local PIN gates
+ * only the local Send form, so the local lock mirrors it here: 5
+ * consecutive wrong attempts lock the local PIN for 15 minutes.
+ */
+
+/** Max consecutive wrong PIN attempts before the local PIN locks. */
+const val PIN_MAX_FAILURES: Int = 5
+
+/** Local PIN lock duration after [PIN_MAX_FAILURES] failed attempts. */
+const val PIN_LOCK_MS: Long = 15L * 60L * 1000L
+
+/**
+ * Pure PIN-attempt state (JVM-testable): consecutive wrong attempts,
+ * and until when (epoch ms) the PIN is locked (0 = not locked).
+ */
+data class PinAttemptState(
+    val failures: Int = 0,
+    val lockedUntilMs: Long = 0L,
+)
+
+/** Pure rule: is the PIN locked at [nowMs]? */
+fun isPinLocked(state: PinAttemptState, nowMs: Long): Boolean =
+    nowMs < state.lockedUntilMs
+
+/** Pure rule: ms of lock left at [nowMs] (0 when not locked). */
+fun pinLockRemainingMs(state: PinAttemptState, nowMs: Long): Long =
+    (state.lockedUntilMs - nowMs).coerceAtLeast(0L)
+
+/**
+ * Pure rule: the next attempt state after one verify attempt.
+ * A correct attempt clears failures + lock. A wrong attempt counts
+ * up; the 5th consecutive wrong attempt locks the PIN for 15 minutes.
+ * While locked, attempts change nothing (no counting past the lock).
+ * A lock that has already expired resets the counter — the next wrong
+ * attempt after expiry counts as 1, not 6 (no instant re-lock).
+ */
+fun recordPinAttempt(
+    state: PinAttemptState,
+    matched: Boolean,
+    nowMs: Long,
+): PinAttemptState {
+    if (isPinLocked(state, nowMs)) return state
+    if (matched) return PinAttemptState()
+    val baseFailures = if (state.failures >= PIN_MAX_FAILURES) 0 else state.failures
+    val failures = baseFailures + 1
+    return if (failures >= PIN_MAX_FAILURES) {
+        PinAttemptState(failures = failures, lockedUntilMs = nowMs + PIN_LOCK_MS)
+    } else {
+        PinAttemptState(failures = failures, lockedUntilMs = 0L)
+    }
+}
+
+/**
  * Pure rule: does [credential] match the stored SHA-256 [storedHash]?
  * No stored hash (never set) never matches.
  */
@@ -134,6 +192,8 @@ class RoleWalletStore(context: Context) {
 
     private fun hashKey(type: RoleWalletType) = "role_wallet_${type.key}_credential_hash"
     private fun balanceKey(type: RoleWalletType) = "role_wallet_${type.key}_balance"
+    private fun failuresKey(type: RoleWalletType) = "role_wallet_${type.key}_pin_failures"
+    private fun lockedUntilKey(type: RoleWalletType) = "role_wallet_${type.key}_pin_locked_until"
 
     private val _credentialSet = MutableStateFlow(
         RoleWalletType.entries.associateWith { isCredentialSet(it) },
@@ -151,15 +211,57 @@ class RoleWalletStore(context: Context) {
     private fun storedHash(type: RoleWalletType): String? =
         prefs.getString(hashKey(type), null)
 
-    fun verifyCredential(type: RoleWalletType, credential: String): Boolean =
-        credentialMatches(storedHash(type), credential)
+    /** Current PIN-attempt state for [type] (failures + lock-until). */
+    fun pinAttemptState(type: RoleWalletType): PinAttemptState =
+        PinAttemptState(
+            failures = prefs.getInt(failuresKey(type), 0).coerceAtLeast(0),
+            lockedUntilMs = prefs.getLong(lockedUntilKey(type), 0L).coerceAtLeast(0L),
+        )
+
+    private fun savePinAttemptState(type: RoleWalletType, state: PinAttemptState) {
+        prefs.edit()
+            .putInt(failuresKey(type), state.failures)
+            .putLong(lockedUntilKey(type), state.lockedUntilMs)
+            .apply()
+    }
+
+    /** True while this wallet's local PIN is locked (5 fails → 15 min). */
+    fun isPinLocked(type: RoleWalletType, nowMs: Long = System.currentTimeMillis()): Boolean =
+        isPinLocked(pinAttemptState(type), nowMs)
+
+    /** Ms of PIN lock left for [type] (0 when not locked). */
+    fun pinLockRemainingMs(
+        type: RoleWalletType,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Long = pinLockRemainingMs(pinAttemptState(type), nowMs)
+
+    /**
+     * Verify [credential] against the stored hash, with the server
+     * lockout rule: 5 consecutive wrong attempts lock the local PIN
+     * for 15 minutes (further attempts return false without counting).
+     * A correct attempt clears failures + lock. When no credential is
+     * set, returns false without counting (nothing to lock).
+     */
+    fun verifyCredential(
+        type: RoleWalletType,
+        credential: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (!isCredentialSet(type)) return false
+        val state = pinAttemptState(type)
+        if (isPinLocked(state, nowMs)) return false
+        val matched = credentialMatches(storedHash(type), credential)
+        savePinAttemptState(type, recordPinAttempt(state, matched, nowMs))
+        return matched
+    }
 
     /**
      * Set a new credential, or change the existing one.
      * Returns false (and changes nothing) when the new credential is
      * invalid, the confirmation does not match, or — when one is already
      * set — the [oldCredential] does not match. Otherwise stores the
-     * SHA-256 hash and returns true.
+     * SHA-256 hash and returns true. A successful set/change also
+     * clears any PIN lockout (a fresh credential starts fresh).
      */
     fun setCredential(
         type: RoleWalletType,
@@ -173,6 +275,7 @@ class RoleWalletStore(context: Context) {
             return false
         }
         prefs.edit().putString(hashKey(type), sha256Hex(newCredential)).apply()
+        savePinAttemptState(type, PinAttemptState())
         _credentialSet.value = _credentialSet.value + (type to true)
         return true
     }

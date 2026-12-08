@@ -41,8 +41,9 @@ import com.vybed.app.ui.theme.VybeDColors
  * Room admin sheet — Phase 3 part B, LOCAL ONLY.
  *
  * Opens when another seated user's seat is tapped: a profile popover
- * with actions. Send gift, View profile (local info), Kick, Ban,
- * Mute, Make admin, Block — all local state only. Kick removes the guest
+ * with actions. Send gift, View profile (local info), Kick,
+ * Mute, Make admin, Block — all local state only. (Ban lives ONLY in
+ * the Room Owner Panel, never here.) Kick removes the guest
  * from the seats grid locally; Block adds the user to the local
  * blocklist (Settings → Blocklist to unblock).
  */

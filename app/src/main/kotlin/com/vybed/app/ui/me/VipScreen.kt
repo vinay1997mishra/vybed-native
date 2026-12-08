@@ -160,7 +160,11 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "%,d coins".format(MeLocalStore.vipDailyCoins(vipLevel)),
+                        text = if (vipLevel >= 5) {
+                            "%,d coins".format(MeLocalStore.vipDailyCoins(vipLevel))
+                        } else {
+                            "Reach VIP5 to unlock"
+                        },
                         color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
@@ -178,7 +182,9 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
                         .background(if (claimedToday) VybeDColors.PurpleLight else VybeDColors.Gold)
                         .clickable {
                             navGuard.tryNavigate {
-                                if (store.claimVipDaily()) {
+                                if (vipLevel < 5) {
+                                    notice("Daily reward is a VIP5 privilege — reach VIP5 to claim.")
+                                } else if (store.claimVipDaily()) {
                                     claimedToday = true
                                     store.addRewardRecord(
                                         "VIP daily reward",
@@ -221,7 +227,12 @@ fun VipScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             MeRow(
                 title = "Say Hi",
                 subtitle = "4 free Say Hi a day, 30 words each (VIP5 privilege)",
-                onClick = { navGuard.tryNavigate { sayHiOpen = true } },
+                onClick = {
+                    navGuard.tryNavigate {
+                        if (vipLevel >= 5) sayHiOpen = true
+                        else notice("Say Hi is a VIP5 privilege — reach VIP5 to send free Say Hi.")
+                    }
+                },
             )
             MeSpacer()
             MeRow(

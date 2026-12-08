@@ -25,6 +25,7 @@ class CpStore(context: Context) {
         private const val KEY_INCOMING_REQUEST = "cp_incoming_request"
         private const val KEY_DISCONNECT_OUTGOING = "cp_disconnect_outgoing"
         private const val KEY_DISCONNECT_INCOMING = "cp_disconnect_incoming"
+        private const val KEY_DISCONNECT_REQUESTED_AT = "cp_disconnect_requested_at"
         private const val KEY_HB_PHASE = "cp_hb_phase"
         private const val KEY_HB_MY_CHOICE = "cp_hb_my_choice"
         private const val KEY_HB_PARTNER_CHOICE = "cp_hb_partner_choice"
@@ -61,6 +62,16 @@ class CpStore(context: Context) {
     )
     /** True once the partner asked the local user to disconnect. */
     val disconnectIncoming: StateFlow<Boolean> = _disconnectIncoming.asStateFlow()
+
+    private val _disconnectRequestedAt = MutableStateFlow(
+        prefs.getLong(KEY_DISCONNECT_REQUESTED_AT, 0L),
+    )
+    /**
+     * When the open disconnect ask was made (millis, 0 = none).
+     * The ask expires 24 h later ([CP_DISCONNECT_TIMEOUT_MS], Worker
+     * `RELATION_DISCONNECT_TIMEOUT_MS`) — see [clearExpiredDisconnectAsk].
+     */
+    val disconnectRequestedAt: StateFlow<Long> = _disconnectRequestedAt.asStateFlow()
 
     private val _heartbeat = MutableStateFlow(loadHeartbeat())
     /** The current heartbeat round (IDLE when none is running). */
@@ -108,13 +119,56 @@ class CpStore(context: Context) {
     fun setDisconnectOutgoing(requested: Boolean) {
         prefs.edit().putBoolean(KEY_DISCONNECT_OUTGOING, requested).apply()
         _disconnectOutgoing.value = requested
+        stampDisconnectAsk()
     }
 
     /** Record the partner's disconnect ask (server sync fills this in later). */
     fun setDisconnectIncoming(requested: Boolean) {
         prefs.edit().putBoolean(KEY_DISCONNECT_INCOMING, requested).apply()
         _disconnectIncoming.value = requested
+        stampDisconnectAsk()
     }
+
+    /**
+     * Stamps `disconnect_requested_at` when the first ask opens (a
+     * re-ask never refreshes it — the server returns the same state);
+     * clears it once no ask is open in either direction.
+     */
+    private fun stampDisconnectAsk() {
+        if (_disconnectOutgoing.value || _disconnectIncoming.value) {
+            if (_disconnectRequestedAt.value == 0L) {
+                val now = System.currentTimeMillis()
+                prefs.edit().putLong(KEY_DISCONNECT_REQUESTED_AT, now).apply()
+                _disconnectRequestedAt.value = now
+            }
+        } else {
+            prefs.edit().remove(KEY_DISCONNECT_REQUESTED_AT).apply()
+            _disconnectRequestedAt.value = 0L
+        }
+    }
+
+    /**
+     * Clears an open disconnect ask that has timed out (24 h,
+     * [disconnectAskExpired]). Returns true when an ask expired and
+     * was cleared. Call when the CP screen opens / the ask state is
+     * read — the server reports the same ask as `timedOut`.
+     */
+    fun clearExpiredDisconnectAsk(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (!disconnectAskExpired(_disconnectRequestedAt.value, nowMillis)) return false
+        if (!_disconnectOutgoing.value && !_disconnectIncoming.value) return false
+        prefs.edit()
+            .putBoolean(KEY_DISCONNECT_OUTGOING, false)
+            .putBoolean(KEY_DISCONNECT_INCOMING, false)
+            .remove(KEY_DISCONNECT_REQUESTED_AT)
+            .apply()
+        _disconnectOutgoing.value = false
+        _disconnectIncoming.value = false
+        _disconnectRequestedAt.value = 0L
+        return true
+    }
+
+    /** The `state` heartbeat read — the current phase, never a transition. */
+    fun heartbeatState(): CpHeartbeatPhase = heartbeatState(_heartbeat.value)
 
     /** Start a heartbeat round (see [startHeartbeat]). */
     fun startHeartbeatRound() = saveHeartbeat(startHeartbeat())

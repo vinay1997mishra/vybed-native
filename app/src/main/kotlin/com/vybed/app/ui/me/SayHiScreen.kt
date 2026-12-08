@@ -49,8 +49,8 @@ fun sayHiWordCount(text: String): Int {
  * Flutter parity (`vip_policy.dart` + `room_screen.dart` Free Say Hi):
  * a VIP5 privilege — 4 free Say Hi messages a day, each limited to
  * 30 words. Locally the limit is enforced and sends are saved on this
- * phone; the VIP5 gate is NOT enforced locally (same local-behaviour
- * rule as the VIP daily reward — the full app gates it at VIP5).
+ * phone; the VIP5 gate is enforced at the entry point (the VipScreen
+ * row — the only caller — refuses below VIP5 with a clear notice).
  */
 @Composable
 fun SayHiScreen(navGuard: NavGuard, onBack: () -> Unit) {
