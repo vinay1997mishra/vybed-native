@@ -45,9 +45,12 @@ import com.vybed.app.ui.gifts.CustomGiftStore
 import com.vybed.app.ui.gifts.GiftCategory
 import com.vybed.app.ui.gifts.GiftFavorites
 import com.vybed.app.ui.gifts.GiftItem
+import com.vybed.app.ui.gifts.LOCAL_FALLBACK_NOTE
+import com.vybed.app.ui.gifts.ResolvedCategoryGifts
+import com.vybed.app.ui.gifts.emptyGiftsMessage
 import com.vybed.app.ui.gifts.giftById
 import com.vybed.app.ui.gifts.giftItemForOwned
-import com.vybed.app.ui.gifts.giftsForCategory
+import com.vybed.app.ui.gifts.resolveCategoryGifts
 import com.vybed.app.ui.gifts.searchGifts
 import com.vybed.app.ui.gifts.totalGiftCost
 import com.vybed.app.ui.theme.VybeDColors
@@ -110,12 +113,27 @@ fun GiftPanel(
     }
 
     // Gifts for the current tab (backpack gifts carry their owned count).
-    val displayGifts: List<PanelGift> = remember(category, backpackItems, customItems, ownedBackpack) {
+    // Resolved through the local-catalogue fallback: the Lucky tab (and
+    // every other tab) always shows the saved local gifts even if a
+    // server fetch fails or returns nothing — never a bare empty grid.
+    // Today there is no server source yet (remoteGifts = null), so this
+    // is the local catalogue; the seam is ready for when one arrives.
+    val resolvedGifts = remember(category, backpackItems, customItems, ownedBackpack) {
+        if (category == GiftCategory.BACKPACK) {
+            ResolvedCategoryGifts(
+                gifts = ownedBackpack.map { giftItemForOwned(it) },
+                usedLocalFallback = false,
+            )
+        } else {
+            resolveCategoryGifts(category, backpackItems, customItems)
+        }
+    }
+    val usedLocalFallback = resolvedGifts.usedLocalFallback
+    val displayGifts: List<PanelGift> = remember(resolvedGifts, ownedBackpack) {
         if (category == GiftCategory.BACKPACK) {
             ownedBackpack.map { PanelGift(giftItemForOwned(it), it.count) }
         } else {
-            giftsForCategory(category, backpackItems, customItems)
-                .map { PanelGift(it) }
+            resolvedGifts.gifts.map { PanelGift(it) }
         }
     }
     val visibleGifts = remember(displayGifts, search) {
@@ -358,13 +376,23 @@ fun GiftPanel(
         }
 
         // ---- Gift grid ----
+        // Local-fallback note: when the saved catalogue stood in for a
+        // failed / empty server fetch, say so — the gifts are still here.
+        if (usedLocalFallback && visibleGifts.isNotEmpty()) {
+            Text(
+                text = LOCAL_FALLBACK_NOTE,
+                color = VybeDColors.GoldBright,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                textAlign = TextAlign.Center,
+            )
+        }
         if (visibleGifts.isEmpty()) {
             Text(
-                text = if (search.isNotBlank()) {
-                    "No gifts match \"$search\"."
-                } else {
-                    "No gifts in this category yet."
-                },
+                text = emptyGiftsMessage(category, search, usedLocalFallback),
                 color = VybeDColors.Muted,
                 fontSize = 13.sp,
                 modifier = Modifier

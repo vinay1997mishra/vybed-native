@@ -6,6 +6,7 @@ import com.vybed.app.ui.gifts.GiftItem
 import com.vybed.app.ui.party.RoomItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -171,6 +172,28 @@ class GiftComboFastTest {
         assertEquals("midnight", normalizeThemeId("midnight"))
         assertEquals("golden", normalizeThemeId("golden"))
         assertEquals("ocean", normalizeThemeId("ocean"))
+    }
+
+    @Test
+    fun bigSentCount_thirtySendsThenTwentyMore_shows30Then50() {
+        // Item 1 (2026-12-08): the big centre number is the LIVE sent
+        // count — 30 sends show "30", 20 more sends show "50". The
+        // count is giftCombo (+1 per send action, applied synchronously
+        // by withGiftSendApplied), formatted by bigSentCountText.
+        var state = baseState()
+        repeat(30) { state = state.withGiftSendApplied(rose, listOf("Ara")) }
+        assertEquals(30, state.giftCombo)
+        assertEquals("30", bigSentCountText(state.giftCombo))
+        repeat(20) { state = state.withGiftSendApplied(rose, listOf("Rio")) }
+        assertEquals(50, state.giftCombo)
+        assertEquals("50", bigSentCountText(state.giftCombo))
+    }
+
+    @Test
+    fun bigSentCount_zeroComboShowsNothing() {
+        // No sends yet in this burst -> no big number on screen.
+        assertNull(bigSentCountText(0))
+        assertEquals("1", bigSentCountText(1))
     }
 
     @Test
