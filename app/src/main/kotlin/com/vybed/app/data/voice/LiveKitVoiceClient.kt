@@ -10,7 +10,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -205,8 +206,11 @@ class LiveKitVoiceClient(
     }
 
     private fun observeEvents(liveRoom: Room) {
-        scope.launch {
-            liveRoom.events.collect { event ->
+        // NOTE: `events.collect { }` yahan nahi chalta — `collect` ka
+        // no-arg overload resolve hota hai (CI compile error, PR #50).
+        // Isliye `onEach + launchIn` use hota hai, wahi kaam karta hai.
+        liveRoom.events
+            .onEach { event ->
                 when (event) {
                     is RoomEvent.ParticipantConnected -> {
                         setRemotes(remoteIdentities + event.participant.identity.toString())
@@ -237,7 +241,7 @@ class LiveKitVoiceClient(
                     else -> Unit
                 }
             }
-        }
+            .launchIn(scope)
     }
 
     /**
