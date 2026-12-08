@@ -857,6 +857,132 @@ interface BackendApi {
      * `category`). Null = no response reached the app.
      */
     suspend fun sendGameRoomMessage(roomId: String, userId: String, text: String): SendGameRoomMessageResponse?
+
+    // -- Family (Phase 9, group §2.8) -----------------------------------------
+
+    /** `GET /api/family/list?limit=100(&country=)` — family list, experience first. */
+    suspend fun familyList(country: String? = null): FamilyListResponse?
+
+    /** `GET /api/family?user_id=` — my family state; `family` is null when in none. */
+    suspend fun familyState(userId: String): FamilyStateResponse?
+
+    /**
+     * `POST /api/family/create` — create a family. Money call: costs
+     * 90,000,000 coins (free for Wealth Lv>=30 / VIP Lv>=6); a logo
+     * is mandatory (`logoKey` null -> `logo_required`). A fresh
+     * `idempotencyKey` is generated per attempt by default (the
+     * Worker reads no key on this route today — forward-compat only,
+     * see [CreateFamilyRequest]).
+     */
+    suspend fun createFamily(
+        userId: String,
+        name: String,
+        tag: String,
+        approvalRequired: Boolean = true,
+        logoKey: String? = null,
+        idempotencyKey: String = ApiClient.newIdempotencyKey(),
+    ): CreateFamilyResponse?
+
+    /** `POST /api/family/join-request` — request to join, or join directly (open family). */
+    suspend fun requestFamilyJoin(userId: String, familyId: String): FamilyJoinRequestResponse?
+
+    /** `POST /api/family/join-request/resolve` — approve / reject a join request. */
+    suspend fun resolveFamilyJoin(userId: String, targetUserId: String, approve: Boolean): FamilyJoinResolveResponse?
+
+    /** `POST /api/family/admin` — Dart parity: toggle admin (`admin` true / false). */
+    suspend fun setFamilyAdmin(userId: String, targetUserId: String, admin: Boolean): FamilySetRoleResponse?
+
+    /**
+     * `POST /api/family/admin` — Worker `role` form (`manager` /
+     * `admin` / `member`); the only way to appoint a manager. No Dart
+     * call site sends this.
+     */
+    suspend fun setFamilyRole(userId: String, targetUserId: String, role: String): FamilySetRoleResponse?
+
+    /** `POST /api/family/member/remove` — remove a member. */
+    suspend fun removeFamilyMember(userId: String, targetUserId: String): OkResponse?
+
+    /**
+     * `POST /api/family/leave` — leave; a leader leaving alone
+     * disbands the family (`disbanded: true`).
+     */
+    suspend fun leaveFamily(userId: String): FamilyLeaveResponse?
+
+    /** `POST /api/family/update` — rename / re-tag (leader only, once per 30 days each). */
+    suspend fun updateFamilyNameTag(userId: String, name: String? = null, tag: String? = null): UpdateFamilyNameTagResponse?
+
+    /** `POST /api/family/notice` — set the family notice (leader / manager / admin). */
+    suspend fun updateFamilyNotice(userId: String, notice: String): FamilyNoticeResponse?
+
+    /** `GET /api/family/wallet/transfers?limit=` — family wallet transfer history. */
+    suspend fun familyWalletTransfers(limit: Int = 100): FamilyWalletTransfersResponse?
+
+    /**
+     * `POST /api/family/wallet/send` — send coins to a member of the
+     * same family. Money call: a fresh `idempotencyKey` is generated
+     * per attempt by default (the Worker reads no key on this route
+     * today — forward-compat only, see [SendFamilyCoinsRequest]).
+     */
+    suspend fun sendFamilyCoins(
+        receiverUserId: String,
+        coins: Long,
+        idempotencyKey: String = ApiClient.newIdempotencyKey(),
+    ): SendFamilyCoinsResponse?
+
+    /** `POST /api/family/check-in` — daily sign-in (+405,000 EXP + 8,100 coins). */
+    suspend fun familyCheckIn(userId: String): FamilyCheckInResponse?
+
+    /** `GET /api/family/detail?family_id=` — HOME tab: EXP card, rank, top members, room, wheel. */
+    suspend fun familyDetail(familyId: String): FamilyDetailResponse?
+
+    /** `GET /api/family/monthly-ranking?family_id=&kind=` — Charm / Wealth / Active Star tabs. */
+    suspend fun familyMonthlyRanking(familyId: String, kind: String): FamilyMonthlyRankingResponse?
+
+    /** `GET /api/family/tasks` — today's sign-in / stay / mic status. */
+    suspend fun familyTasks(): FamilyTasksResponse?
+
+    /**
+     * `POST /api/family/task/progress` — report minutes in a family
+     * room (1 min at a time; `kind` `stay` / `mic`).
+     */
+    suspend fun familyTaskProgress(userId: String, kind: String, minutes: Int): FamilyTaskProgressResponse?
+
+    /** `GET /api/family/vault?family_id=&limit=` — vault reward history (level-up + monthly top-10). */
+    suspend fun familyVault(familyId: String, limit: Int = 50): FamilyVaultResponse?
+
+    /** `GET /api/family/trends?family_id=&limit=` — Trends feed. */
+    suspend fun familyTrends(familyId: String, limit: Int = 50): FamilyTrendsResponse?
+
+    /** `POST /api/family/trends/post` — post to the Trends feed (members only). */
+    suspend fun createFamilyTrendPost(userId: String, text: String): CreateFamilyTrendPostResponse?
+
+    /** `POST /api/family/trends/like` — like / unlike a Trends post (toggle). */
+    suspend fun likeFamilyTrendPost(userId: String, postId: String): LikeFamilyTrendPostResponse?
+
+    /** `POST /api/family/trends/comment` — comment on a Trends post. */
+    suspend fun commentFamilyTrendPost(userId: String, postId: String, text: String): CommentFamilyTrendPostResponse?
+
+    /** `GET /api/family/trends/comments?post_id=` — comments of a Trends post. */
+    suspend fun familyTrendComments(postId: String): FamilyTrendCommentsResponse?
+
+    /** `GET /api/family/weekly?family_id=` — this week's gifting, tiers, This / Last rankings. */
+    suspend fun familyWeekly(familyId: String): FamilyWeeklyResponse?
+
+    /**
+     * `POST /api/family/lucky-wheel/spin` — daily wheel spin (one per
+     * user per day; every spin wins). Money call: a fresh
+     * `idempotencyKey` is generated per attempt by default (the
+     * Worker reads no key on this route today — forward-compat only,
+     * see [FamilyLuckyWheelSpinRequest]).
+     */
+    suspend fun familyLuckyWheelSpin(
+        userId: String,
+        familyId: String,
+        idempotencyKey: String = ApiClient.newIdempotencyKey(),
+    ): FamilyLuckyWheelSpinResponse?
+
+    /** `GET /api/family/lucky-draw-records?family_id=&limit=` — today's lucky-draw records. */
+    suspend fun familyLuckyDrawRecords(familyId: String, limit: Int = 100): FamilyLuckyDrawRecordsResponse?
 }
 
 /**
@@ -1474,6 +1600,104 @@ internal interface BackendService {
 
     @POST("/api/game-rooms/{id}/messages")
     suspend fun sendGameRoomMessage(@Path("id") roomId: String, @Body body: SendGameRoomMessageRequest): Response<SendGameRoomMessageResponse>
+
+    // -- Family (Phase 9, group §2.8) ----------------------------------------
+
+    @GET("/api/family/list")
+    suspend fun familyList(
+        @Query("limit") limit: Int,
+        @Query("country") country: String?,
+    ): Response<FamilyListResponse>
+
+    @GET("/api/family")
+    suspend fun familyState(@Query("user_id") userId: String): Response<FamilyStateResponse>
+
+    @POST("/api/family/create")
+    suspend fun createFamily(@Body body: CreateFamilyRequest): Response<CreateFamilyResponse>
+
+    @POST("/api/family/join-request")
+    suspend fun requestFamilyJoin(@Body body: FamilyJoinRequest): Response<FamilyJoinRequestResponse>
+
+    @POST("/api/family/join-request/resolve")
+    suspend fun resolveFamilyJoin(@Body body: ResolveFamilyJoinRequest): Response<FamilyJoinResolveResponse>
+
+    @POST("/api/family/admin")
+    suspend fun setFamilyAdmin(@Body body: SetFamilyAdminRequest): Response<FamilySetRoleResponse>
+
+    @POST("/api/family/admin")
+    suspend fun setFamilyRole(@Body body: SetFamilyRoleRequest): Response<FamilySetRoleResponse>
+
+    @POST("/api/family/member/remove")
+    suspend fun removeFamilyMember(@Body body: RemoveFamilyMemberRequest): Response<OkResponse>
+
+    @POST("/api/family/leave")
+    suspend fun leaveFamily(@Body body: LeaveFamilyRequest): Response<FamilyLeaveResponse>
+
+    @POST("/api/family/update")
+    suspend fun updateFamilyNameTag(@Body body: UpdateFamilyNameTagRequest): Response<UpdateFamilyNameTagResponse>
+
+    @POST("/api/family/notice")
+    suspend fun updateFamilyNotice(@Body body: UpdateFamilyNoticeRequest): Response<FamilyNoticeResponse>
+
+    @GET("/api/family/wallet/transfers")
+    suspend fun familyWalletTransfers(@Query("limit") limit: Int): Response<FamilyWalletTransfersResponse>
+
+    @POST("/api/family/wallet/send")
+    suspend fun sendFamilyCoins(@Body body: SendFamilyCoinsRequest): Response<SendFamilyCoinsResponse>
+
+    @POST("/api/family/check-in")
+    suspend fun familyCheckIn(@Body body: FamilyCheckInRequest): Response<FamilyCheckInResponse>
+
+    @GET("/api/family/detail")
+    suspend fun familyDetail(@Query("family_id") familyId: String): Response<FamilyDetailResponse>
+
+    @GET("/api/family/monthly-ranking")
+    suspend fun familyMonthlyRanking(
+        @Query("family_id") familyId: String,
+        @Query("kind") kind: String,
+    ): Response<FamilyMonthlyRankingResponse>
+
+    @GET("/api/family/tasks")
+    suspend fun familyTasks(): Response<FamilyTasksResponse>
+
+    @POST("/api/family/task/progress")
+    suspend fun familyTaskProgress(@Body body: FamilyTaskProgressRequest): Response<FamilyTaskProgressResponse>
+
+    @GET("/api/family/vault")
+    suspend fun familyVault(
+        @Query("family_id") familyId: String,
+        @Query("limit") limit: Int,
+    ): Response<FamilyVaultResponse>
+
+    @GET("/api/family/trends")
+    suspend fun familyTrends(
+        @Query("family_id") familyId: String,
+        @Query("limit") limit: Int,
+    ): Response<FamilyTrendsResponse>
+
+    @POST("/api/family/trends/post")
+    suspend fun createFamilyTrendPost(@Body body: CreateFamilyTrendPostRequest): Response<CreateFamilyTrendPostResponse>
+
+    @POST("/api/family/trends/like")
+    suspend fun likeFamilyTrendPost(@Body body: LikeFamilyTrendPostRequest): Response<LikeFamilyTrendPostResponse>
+
+    @POST("/api/family/trends/comment")
+    suspend fun commentFamilyTrendPost(@Body body: CommentFamilyTrendPostRequest): Response<CommentFamilyTrendPostResponse>
+
+    @GET("/api/family/trends/comments")
+    suspend fun familyTrendComments(@Query("post_id") postId: String): Response<FamilyTrendCommentsResponse>
+
+    @GET("/api/family/weekly")
+    suspend fun familyWeekly(@Query("family_id") familyId: String): Response<FamilyWeeklyResponse>
+
+    @POST("/api/family/lucky-wheel/spin")
+    suspend fun familyLuckyWheelSpin(@Body body: FamilyLuckyWheelSpinRequest): Response<FamilyLuckyWheelSpinResponse>
+
+    @GET("/api/family/lucky-draw-records")
+    suspend fun familyLuckyDrawRecords(
+        @Query("family_id") familyId: String,
+        @Query("limit") limit: Int,
+    ): Response<FamilyLuckyDrawRecordsResponse>
 }
 
 /**
@@ -2164,6 +2388,107 @@ internal class BackendApiImpl(
 
     override suspend fun sendGameRoomMessage(roomId: String, userId: String, text: String): SendGameRoomMessageResponse? =
         safeCall { service.sendGameRoomMessage(roomId, SendGameRoomMessageRequest(userId, text)) }
+
+    // -- Family (Phase 9, group §2.8) ----------------------------------------
+
+    override suspend fun familyList(country: String?): FamilyListResponse? =
+        safeCall { service.familyList(100, country) }
+
+    override suspend fun familyState(userId: String): FamilyStateResponse? =
+        safeCall { service.familyState(userId) }
+
+    override suspend fun createFamily(
+        userId: String,
+        name: String,
+        tag: String,
+        approvalRequired: Boolean,
+        logoKey: String?,
+        idempotencyKey: String,
+    ): CreateFamilyResponse? = safeCall {
+        service.createFamily(CreateFamilyRequest(userId, name, tag, approvalRequired, logoKey, idempotencyKey))
+    }
+
+    override suspend fun requestFamilyJoin(userId: String, familyId: String): FamilyJoinRequestResponse? =
+        safeCall { service.requestFamilyJoin(FamilyJoinRequest(userId, familyId)) }
+
+    override suspend fun resolveFamilyJoin(userId: String, targetUserId: String, approve: Boolean): FamilyJoinResolveResponse? =
+        safeCall { service.resolveFamilyJoin(ResolveFamilyJoinRequest(userId, targetUserId, approve)) }
+
+    override suspend fun setFamilyAdmin(userId: String, targetUserId: String, admin: Boolean): FamilySetRoleResponse? =
+        safeCall { service.setFamilyAdmin(SetFamilyAdminRequest(userId, targetUserId, admin)) }
+
+    override suspend fun setFamilyRole(userId: String, targetUserId: String, role: String): FamilySetRoleResponse? =
+        safeCall { service.setFamilyRole(SetFamilyRoleRequest(userId, targetUserId, role)) }
+
+    override suspend fun removeFamilyMember(userId: String, targetUserId: String): OkResponse? =
+        safeCall { service.removeFamilyMember(RemoveFamilyMemberRequest(userId, targetUserId)) }
+
+    override suspend fun leaveFamily(userId: String): FamilyLeaveResponse? =
+        safeCall { service.leaveFamily(LeaveFamilyRequest(userId)) }
+
+    override suspend fun updateFamilyNameTag(userId: String, name: String?, tag: String?): UpdateFamilyNameTagResponse? =
+        safeCall { service.updateFamilyNameTag(UpdateFamilyNameTagRequest(userId, name, tag)) }
+
+    override suspend fun updateFamilyNotice(userId: String, notice: String): FamilyNoticeResponse? =
+        safeCall { service.updateFamilyNotice(UpdateFamilyNoticeRequest(userId, notice)) }
+
+    override suspend fun familyWalletTransfers(limit: Int): FamilyWalletTransfersResponse? =
+        safeCall { service.familyWalletTransfers(limit) }
+
+    override suspend fun sendFamilyCoins(
+        receiverUserId: String,
+        coins: Long,
+        idempotencyKey: String,
+    ): SendFamilyCoinsResponse? = safeCall {
+        service.sendFamilyCoins(SendFamilyCoinsRequest(receiverUserId, coins, idempotencyKey))
+    }
+
+    override suspend fun familyCheckIn(userId: String): FamilyCheckInResponse? =
+        safeCall { service.familyCheckIn(FamilyCheckInRequest(userId)) }
+
+    override suspend fun familyDetail(familyId: String): FamilyDetailResponse? =
+        safeCall { service.familyDetail(familyId) }
+
+    override suspend fun familyMonthlyRanking(familyId: String, kind: String): FamilyMonthlyRankingResponse? =
+        safeCall { service.familyMonthlyRanking(familyId, kind) }
+
+    override suspend fun familyTasks(): FamilyTasksResponse? =
+        safeCall { service.familyTasks() }
+
+    override suspend fun familyTaskProgress(userId: String, kind: String, minutes: Int): FamilyTaskProgressResponse? =
+        safeCall { service.familyTaskProgress(FamilyTaskProgressRequest(userId, kind, minutes)) }
+
+    override suspend fun familyVault(familyId: String, limit: Int): FamilyVaultResponse? =
+        safeCall { service.familyVault(familyId, limit) }
+
+    override suspend fun familyTrends(familyId: String, limit: Int): FamilyTrendsResponse? =
+        safeCall { service.familyTrends(familyId, limit) }
+
+    override suspend fun createFamilyTrendPost(userId: String, text: String): CreateFamilyTrendPostResponse? =
+        safeCall { service.createFamilyTrendPost(CreateFamilyTrendPostRequest(userId, text)) }
+
+    override suspend fun likeFamilyTrendPost(userId: String, postId: String): LikeFamilyTrendPostResponse? =
+        safeCall { service.likeFamilyTrendPost(LikeFamilyTrendPostRequest(userId, postId)) }
+
+    override suspend fun commentFamilyTrendPost(userId: String, postId: String, text: String): CommentFamilyTrendPostResponse? =
+        safeCall { service.commentFamilyTrendPost(CommentFamilyTrendPostRequest(userId, postId, text)) }
+
+    override suspend fun familyTrendComments(postId: String): FamilyTrendCommentsResponse? =
+        safeCall { service.familyTrendComments(postId) }
+
+    override suspend fun familyWeekly(familyId: String): FamilyWeeklyResponse? =
+        safeCall { service.familyWeekly(familyId) }
+
+    override suspend fun familyLuckyWheelSpin(
+        userId: String,
+        familyId: String,
+        idempotencyKey: String,
+    ): FamilyLuckyWheelSpinResponse? = safeCall {
+        service.familyLuckyWheelSpin(FamilyLuckyWheelSpinRequest(userId, familyId, idempotencyKey))
+    }
+
+    override suspend fun familyLuckyDrawRecords(familyId: String, limit: Int): FamilyLuckyDrawRecordsResponse? =
+        safeCall { service.familyLuckyDrawRecords(familyId, limit) }
 }
 
 /**
