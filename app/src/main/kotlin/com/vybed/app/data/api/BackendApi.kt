@@ -583,6 +583,120 @@ interface BackendApi {
         amountUsdCents: Long,
         idempotencyKey: String = ApiClient.newIdempotencyKey(),
     ): WithdrawInviteDollarsResponse?
+
+    // -- Messages / DM / calls (Phase 9, group §2.6) ------------------------
+
+    /** `GET /api/messages/inbox?user_id=` — DM inbox (one row per conversation, latest first). */
+    suspend fun inbox(userId: String): InboxResponse?
+
+    /** `GET /api/messages/thread?user_id=&other_user_id=` — DM thread (reading marks messages read). */
+    suspend fun messageThread(userId: String, otherUserId: String): MessageThreadResponse?
+
+    /**
+     * `POST /api/messages/send` — send a DM (text and/or picture).
+     * Returns the error body too: `content_blocked` (+ `category`),
+     * `friends_required`, `blocked_user`. Null = no response reached
+     * the app (offline / transport).
+     */
+    suspend fun sendDirectMessage(
+        senderUserId: String,
+        receiverUserId: String,
+        text: String,
+        imageKey: String? = null,
+    ): SendDirectMessageResponse?
+
+    /**
+     * `POST /api/messages/conversation/delete` — delete-for-me only:
+     * hides the conversation for the caller (persistently — a new
+     * message does not bring it back); the other person keeps it.
+     */
+    suspend fun deleteConversation(userId: String, otherUserId: String): DeleteConversationResponse?
+
+    /** `POST /api/messages/mute-user` — mute DM push from one person (messages still arrive). */
+    suspend fun muteMessageUser(userId: String, mutedUserId: String): MessageMuteResponse?
+
+    /** `POST /api/messages/unmute-user` — unmute DM push from one person. */
+    suspend fun unmuteMessageUser(userId: String, mutedUserId: String): MessageMuteResponse?
+
+    /** `GET /api/messages/muted-users?user_id=` — muted DM senders (full user rows). */
+    suspend fun mutedMessageUsers(userId: String): MutedMessageUsersResponse?
+
+    /** `GET /api/messages/official` — official messages (latest 100). */
+    suspend fun officialMessages(): OfficialMessagesResponse?
+
+    /** `GET /api/messages/activity?user_id=` — activity feed (wallet / visitors / gifts, latest 100). */
+    suspend fun activityMessages(userId: String): ActivityMessagesResponse?
+
+    /**
+     * `POST /api/messages/activity/read` — mark activity items read.
+     * Dart parity: an empty list returns ok with `read_count` 0 and
+     * sends no request.
+     */
+    suspend fun markActivityMessagesRead(userId: String, itemIds: List<String>): MarkActivityReadResponse?
+
+    /** `GET /api/messages/red-envelopes?user_id=&other_user_id=` — DM red envelopes (oldest first). */
+    suspend fun inboxRedEnvelopes(userId: String, otherUserId: String): RedEnvelopesResponse?
+
+    /**
+     * `POST /api/messages/red-envelope` — send a DM red envelope.
+     * MONEY call (sender coins cut at send, VIP6+ required) — but
+     * Dart parity: NO `idempotency_key` is sent, the Worker reads
+     * none on this route, so a retry creates a SECOND envelope;
+     * callers must never blind-retry an unknown outcome.
+     */
+    suspend fun sendInboxRedEnvelope(senderUserId: String, receiverUserId: String, amount: Long): SendRedEnvelopeResponse?
+
+    /**
+     * `POST /api/messages/red-envelope/:id/claim` — claim a red
+     * envelope. Safe to retry: the Worker dedups by claim token and
+     * returns `duplicate: true` on a re-claim.
+     */
+    suspend fun claimInboxRedEnvelope(userId: String, envelopeId: String): ClaimRedEnvelopeResponse?
+
+    /**
+     * `POST /api/calls/start` — start a direct call. 400,000
+     * coins/minute from the caller (must hold >= 400,000);
+     * `call_muted` when the receiver muted all calls or this caller,
+     * `user_busy` when either side is already on a call.
+     */
+    suspend fun startDirectCall(userId: String, receiverUserId: String): DirectCallResponse?
+
+    /** `GET /api/calls/incoming?user_id=` — the ringing call for this user, or null. */
+    suspend fun incomingDirectCall(userId: String): DirectCallResponse?
+
+    /** `POST /api/calls/respond` — accept or decline a ringing call. */
+    suspend fun respondDirectCall(userId: String, callId: String, accept: Boolean): DirectCallResponse?
+
+    /** `GET /api/calls/status?user_id=&call_id=` — call state (2 s poll while live; settles billing). */
+    suspend fun directCallStatus(userId: String, callId: String): DirectCallResponse?
+
+    /** `POST /api/calls/end` — end a call (ringing or active). */
+    suspend fun endDirectCall(userId: String, callId: String): DirectCallResponse?
+
+    /** `GET /api/calls/mute-settings?user_id=` — call mute-all + ringtone + muted ids. */
+    suspend fun callMuteSettings(userId: String): CallMuteSettingsResponse?
+
+    /** `POST /api/calls/mute-settings` — set mute-all and/or ringtone (only set fields are sent). */
+    suspend fun setCallMuteSettings(userId: String, muteAll: Boolean? = null, ringtone: String? = null): CallMuteSettingsResponse?
+
+    /** `POST /api/calls/mute-user` — mute calls from one person. */
+    suspend fun muteCallUser(userId: String, mutedUserId: String): CallMuteSettingsResponse?
+
+    /** `POST /api/calls/unmute-user` — unmute calls from one person. */
+    suspend fun unmuteCallUser(userId: String, mutedUserId: String): CallMuteSettingsResponse?
+
+    /** `GET /api/calls/muted-users?user_id=` — muted callers (full user rows). */
+    suspend fun mutedCallUsers(userId: String): MutedCallUsersResponse?
+
+    /**
+     * `POST /api/push/device` — register the FCM token (platform
+     * `'android'`). `deviceKey` null = the Worker falls back to the
+     * `x-device-id` header. `enabled` false deletes the token row.
+     */
+    suspend fun registerPushDevice(userId: String, token: String, enabled: Boolean, deviceKey: String? = null): PushDeviceResponse?
+
+    /** `POST /api/push/preferences` — message push on/off (default true when never set). */
+    suspend fun setMessagePushEnabled(userId: String, enabled: Boolean): PushPreferencesResponse?
 }
 
 /**
@@ -990,6 +1104,95 @@ internal interface BackendService {
 
     @POST("/api/invite/withdraw")
     suspend fun withdrawInviteDollars(@Body body: WithdrawInviteDollarsRequest): Response<WithdrawInviteDollarsResponse>
+
+    // -- Messages / DM / calls (Phase 9, group §2.6) ------------------------
+
+    @GET("/api/messages/inbox")
+    suspend fun inbox(@Query("user_id") userId: String): Response<InboxResponse>
+
+    @GET("/api/messages/thread")
+    suspend fun messageThread(
+        @Query("user_id") userId: String,
+        @Query("other_user_id") otherUserId: String,
+    ): Response<MessageThreadResponse>
+
+    @POST("/api/messages/send")
+    suspend fun sendDirectMessage(@Body body: SendDirectMessageRequest): Response<SendDirectMessageResponse>
+
+    @POST("/api/messages/conversation/delete")
+    suspend fun deleteConversation(@Body body: DeleteConversationRequest): Response<DeleteConversationResponse>
+
+    @POST("/api/messages/mute-user")
+    suspend fun muteMessageUser(@Body body: MuteUserRequest): Response<MessageMuteResponse>
+
+    @POST("/api/messages/unmute-user")
+    suspend fun unmuteMessageUser(@Body body: MuteUserRequest): Response<MessageMuteResponse>
+
+    @GET("/api/messages/muted-users")
+    suspend fun mutedMessageUsers(@Query("user_id") userId: String): Response<MutedMessageUsersResponse>
+
+    @GET("/api/messages/official")
+    suspend fun officialMessages(): Response<OfficialMessagesResponse>
+
+    @GET("/api/messages/activity")
+    suspend fun activityMessages(@Query("user_id") userId: String): Response<ActivityMessagesResponse>
+
+    @POST("/api/messages/activity/read")
+    suspend fun markActivityMessagesRead(@Body body: MarkActivityReadRequest): Response<MarkActivityReadResponse>
+
+    @GET("/api/messages/red-envelopes")
+    suspend fun inboxRedEnvelopes(
+        @Query("user_id") userId: String,
+        @Query("other_user_id") otherUserId: String,
+    ): Response<RedEnvelopesResponse>
+
+    @POST("/api/messages/red-envelope")
+    suspend fun sendInboxRedEnvelope(@Body body: SendRedEnvelopeRequest): Response<SendRedEnvelopeResponse>
+
+    @POST("/api/messages/red-envelope/{id}/claim")
+    suspend fun claimInboxRedEnvelope(
+        @Path("id") envelopeId: String,
+        @Body body: ClaimRedEnvelopeRequest,
+    ): Response<ClaimRedEnvelopeResponse>
+
+    @POST("/api/calls/start")
+    suspend fun startDirectCall(@Body body: StartDirectCallRequest): Response<DirectCallResponse>
+
+    @GET("/api/calls/incoming")
+    suspend fun incomingDirectCall(@Query("user_id") userId: String): Response<DirectCallResponse>
+
+    @POST("/api/calls/respond")
+    suspend fun respondDirectCall(@Body body: RespondDirectCallRequest): Response<DirectCallResponse>
+
+    @GET("/api/calls/status")
+    suspend fun directCallStatus(
+        @Query("user_id") userId: String,
+        @Query("call_id") callId: String,
+    ): Response<DirectCallResponse>
+
+    @POST("/api/calls/end")
+    suspend fun endDirectCall(@Body body: EndDirectCallRequest): Response<DirectCallResponse>
+
+    @GET("/api/calls/mute-settings")
+    suspend fun callMuteSettings(@Query("user_id") userId: String): Response<CallMuteSettingsResponse>
+
+    @POST("/api/calls/mute-settings")
+    suspend fun setCallMuteSettings(@Body body: SetCallMuteSettingsRequest): Response<CallMuteSettingsResponse>
+
+    @POST("/api/calls/mute-user")
+    suspend fun muteCallUser(@Body body: MuteUserRequest): Response<CallMuteSettingsResponse>
+
+    @POST("/api/calls/unmute-user")
+    suspend fun unmuteCallUser(@Body body: MuteUserRequest): Response<CallMuteSettingsResponse>
+
+    @GET("/api/calls/muted-users")
+    suspend fun mutedCallUsers(@Query("user_id") userId: String): Response<MutedCallUsersResponse>
+
+    @POST("/api/push/device")
+    suspend fun registerPushDevice(@Body body: RegisterPushDeviceRequest): Response<PushDeviceResponse>
+
+    @POST("/api/push/preferences")
+    suspend fun setMessagePushEnabled(@Body body: PushPreferencesRequest): Response<PushPreferencesResponse>
 }
 
 /**
@@ -1477,6 +1680,92 @@ internal class BackendApiImpl(
     ): WithdrawInviteDollarsResponse? = safeCall {
         service.withdrawInviteDollars(WithdrawInviteDollarsRequest(userId, providerUserId, amountUsdCents, idempotencyKey))
     }
+
+    // -- Messages / DM / calls (Phase 9, group §2.6) ------------------------
+
+    override suspend fun inbox(userId: String): InboxResponse? =
+        safeCall { service.inbox(userId) }
+
+    override suspend fun messageThread(userId: String, otherUserId: String): MessageThreadResponse? =
+        safeCall { service.messageThread(userId, otherUserId) }
+
+    override suspend fun sendDirectMessage(
+        senderUserId: String,
+        receiverUserId: String,
+        text: String,
+        imageKey: String?,
+    ): SendDirectMessageResponse? = safeCall {
+        service.sendDirectMessage(SendDirectMessageRequest(senderUserId, receiverUserId, text, imageKey))
+    }
+
+    override suspend fun deleteConversation(userId: String, otherUserId: String): DeleteConversationResponse? =
+        safeCall { service.deleteConversation(DeleteConversationRequest(userId, otherUserId)) }
+
+    override suspend fun muteMessageUser(userId: String, mutedUserId: String): MessageMuteResponse? =
+        safeCall { service.muteMessageUser(MuteUserRequest(userId, mutedUserId)) }
+
+    override suspend fun unmuteMessageUser(userId: String, mutedUserId: String): MessageMuteResponse? =
+        safeCall { service.unmuteMessageUser(MuteUserRequest(userId, mutedUserId)) }
+
+    override suspend fun mutedMessageUsers(userId: String): MutedMessageUsersResponse? =
+        safeCall { service.mutedMessageUsers(userId) }
+
+    override suspend fun officialMessages(): OfficialMessagesResponse? =
+        safeCall { service.officialMessages() }
+
+    override suspend fun activityMessages(userId: String): ActivityMessagesResponse? =
+        safeCall { service.activityMessages(userId) }
+
+    override suspend fun markActivityMessagesRead(userId: String, itemIds: List<String>): MarkActivityReadResponse? =
+        // Dart parity: an empty list returns ok with read_count 0 and
+        // sends no request.
+        if (itemIds.isEmpty()) MarkActivityReadResponse(ok = true, readCount = 0)
+        else safeCall { service.markActivityMessagesRead(MarkActivityReadRequest(userId, itemIds)) }
+
+    override suspend fun inboxRedEnvelopes(userId: String, otherUserId: String): RedEnvelopesResponse? =
+        safeCall { service.inboxRedEnvelopes(userId, otherUserId) }
+
+    override suspend fun sendInboxRedEnvelope(senderUserId: String, receiverUserId: String, amount: Long): SendRedEnvelopeResponse? =
+        safeCall { service.sendInboxRedEnvelope(SendRedEnvelopeRequest(senderUserId, receiverUserId, amount)) }
+
+    override suspend fun claimInboxRedEnvelope(userId: String, envelopeId: String): ClaimRedEnvelopeResponse? =
+        safeCall { service.claimInboxRedEnvelope(envelopeId, ClaimRedEnvelopeRequest(userId)) }
+
+    override suspend fun startDirectCall(userId: String, receiverUserId: String): DirectCallResponse? =
+        safeCall { service.startDirectCall(StartDirectCallRequest(userId, receiverUserId)) }
+
+    override suspend fun incomingDirectCall(userId: String): DirectCallResponse? =
+        safeCall { service.incomingDirectCall(userId) }
+
+    override suspend fun respondDirectCall(userId: String, callId: String, accept: Boolean): DirectCallResponse? =
+        safeCall { service.respondDirectCall(RespondDirectCallRequest(userId, callId, accept)) }
+
+    override suspend fun directCallStatus(userId: String, callId: String): DirectCallResponse? =
+        safeCall { service.directCallStatus(userId, callId) }
+
+    override suspend fun endDirectCall(userId: String, callId: String): DirectCallResponse? =
+        safeCall { service.endDirectCall(EndDirectCallRequest(userId, callId)) }
+
+    override suspend fun callMuteSettings(userId: String): CallMuteSettingsResponse? =
+        safeCall { service.callMuteSettings(userId) }
+
+    override suspend fun setCallMuteSettings(userId: String, muteAll: Boolean?, ringtone: String?): CallMuteSettingsResponse? =
+        safeCall { service.setCallMuteSettings(SetCallMuteSettingsRequest(userId, muteAll, ringtone)) }
+
+    override suspend fun muteCallUser(userId: String, mutedUserId: String): CallMuteSettingsResponse? =
+        safeCall { service.muteCallUser(MuteUserRequest(userId, mutedUserId)) }
+
+    override suspend fun unmuteCallUser(userId: String, mutedUserId: String): CallMuteSettingsResponse? =
+        safeCall { service.unmuteCallUser(MuteUserRequest(userId, mutedUserId)) }
+
+    override suspend fun mutedCallUsers(userId: String): MutedCallUsersResponse? =
+        safeCall { service.mutedCallUsers(userId) }
+
+    override suspend fun registerPushDevice(userId: String, token: String, enabled: Boolean, deviceKey: String?): PushDeviceResponse? =
+        safeCall { service.registerPushDevice(RegisterPushDeviceRequest(userId, token, "android", enabled, deviceKey)) }
+
+    override suspend fun setMessagePushEnabled(userId: String, enabled: Boolean): PushPreferencesResponse? =
+        safeCall { service.setMessagePushEnabled(PushPreferencesRequest(userId, enabled)) }
 }
 
 /**
