@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -84,6 +85,7 @@ private val RoomGames: List<RoomGame> = listOf(
  * lobby. Every entry opens a real screen — no dead taps, no
  * "comes later" notice anywhere.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GamesScreen(
     navGuard: NavGuard,
