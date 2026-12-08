@@ -6,7 +6,7 @@ import com.vybed.app.data.api.*
  * Test fake for [BackendApi] (Batch 1e wiring tests).
  *
  * Generated from the real interface (see /tmp/gen_fake.py) so it
- * stays in step with the 221-method contract: every method is
+ * stays in step with the 217-method contract: every method is
  * overridden; methods the wiring does not call return null, and
  * the wired methods record their calls in [calls] and return
  * their configurable `*Response` var (null by default, i.e. a
@@ -41,8 +41,6 @@ class FakeBackendApi : BackendApi {
     var claimWeeklySignInResponse: WeeklySignInClaimResponse? = null
     /** Canned answer for [coinsHistory] (null = no server answer). */
     var coinsHistoryResponse: CoinsHistoryResponse? = null
-    /** Canned answer for [completeEmailPassword] (null = no server answer). */
-    var completeEmailPasswordResponse: SessionResponse? = null
     /** Canned answer for [convertDiamonds] (null = no server answer). */
     var convertDiamondsResponse: ConvertDiamondsResponse? = null
     /** Canned answer for [diamondsHistory] (null = no server answer). */
@@ -67,18 +65,12 @@ class FakeBackendApi : BackendApi {
     var setUserLanguageResponse: OkResponse? = null
     /** Canned answer for [socialStats] (null = no server answer). */
     var socialStatsResponse: SocialStatsResponse? = null
-    /** Canned answer for [startEmailOtp] (null = no server answer). */
-    var startEmailOtpResponse: EmailOtpStartResponse? = null
-    /** Canned answer for [startEmailSession] (null = no server answer). */
-    var startEmailSessionResponse: SessionResponse? = null
     /** Canned answer for [startGoogleSession] (null = no server answer). */
     var startGoogleSessionResponse: SessionResponse? = null
     /** Canned answer for [uniqueIdCatalog] (null = no server answer). */
     var uniqueIdCatalogResponse: UniqueIdCatalogResponse? = null
     /** Canned answer for [userProfile] (null = no server answer). */
     var userProfileResponse: UserProfileResponse? = null
-    /** Canned answer for [verifyEmailOtp] (null = no server answer). */
-    var verifyEmailOtpResponse: EmailOtpVerifyResponse? = null
     /** Canned answer for [vipDailyRewardStatus] (null = no server answer). */
     var vipDailyRewardStatusResponse: VipDailyRewardResponse? = null
     /** Canned answer for [vipStatus] (null = no server answer). */
@@ -100,30 +92,6 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun apiConfig(): ApiConfig? {
         return null
-    }
-
-    override suspend fun startEmailOtp(email: String, purpose: String): EmailOtpStartResponse? {
-        if (throwingMethods.contains("startEmailOtp")) throw IllegalStateException("fake startEmailOtp failure")
-        calls += Call("startEmailOtp", listOf(email, purpose))
-        return startEmailOtpResponse
-    }
-
-    override suspend fun verifyEmailOtp(requestId: String, otp: String): EmailOtpVerifyResponse? {
-        if (throwingMethods.contains("verifyEmailOtp")) throw IllegalStateException("fake verifyEmailOtp failure")
-        calls += Call("verifyEmailOtp", listOf(requestId, otp))
-        return verifyEmailOtpResponse
-    }
-
-    override suspend fun completeEmailPassword(setupToken: String, password: String, displayName: String?, dateOfBirth: String?): SessionResponse? {
-        if (throwingMethods.contains("completeEmailPassword")) throw IllegalStateException("fake completeEmailPassword failure")
-        calls += Call("completeEmailPassword", listOf(setupToken, password, displayName, dateOfBirth))
-        return completeEmailPasswordResponse
-    }
-
-    override suspend fun startEmailSession(email: String, password: String): SessionResponse? {
-        if (throwingMethods.contains("startEmailSession")) throw IllegalStateException("fake startEmailSession failure")
-        calls += Call("startEmailSession", listOf(email, password))
-        return startEmailSessionResponse
     }
 
     override suspend fun startGoogleSession(idToken: String): SessionResponse? {

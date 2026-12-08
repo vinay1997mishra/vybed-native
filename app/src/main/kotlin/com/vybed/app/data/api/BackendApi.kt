@@ -82,28 +82,6 @@ interface BackendApi {
     /** `GET /api/config` — auth required; feature flags + announcements. */
     suspend fun apiConfig(): ApiConfig?
 
-    // -- Email OTP + sessions ----------------------------------------------
-
-    /** `POST /api/session/email/start` — `{email, purpose}` -> `request_id`. */
-    suspend fun startEmailOtp(email: String, purpose: String = "signup"): EmailOtpStartResponse?
-
-    /** `POST /api/session/email/verify` — `{request_id, otp}` -> `setup_token`. */
-    suspend fun verifyEmailOtp(requestId: String, otp: String): EmailOtpVerifyResponse?
-
-    /**
-     * `POST /api/session/email/complete` — `{setup_token, password,
-     * display_name?, date_of_birth?}` -> session.
-     */
-    suspend fun completeEmailPassword(
-        setupToken: String,
-        password: String,
-        displayName: String? = null,
-        dateOfBirth: String? = null,
-    ): SessionResponse?
-
-    /** `POST /api/session/email/login` — `{email, password}` -> session. */
-    suspend fun startEmailSession(email: String, password: String): SessionResponse?
-
     /** `POST /api/session/google` — `{id_token}` -> session. */
     suspend fun startGoogleSession(idToken: String): SessionResponse?
 
@@ -1148,18 +1126,6 @@ internal interface BackendService {
     @GET("/api/config")
     suspend fun apiConfig(): Response<ApiConfig>
 
-    @POST("/api/session/email/start")
-    suspend fun startEmailOtp(@Body body: EmailOtpStartRequest): Response<EmailOtpStartResponse>
-
-    @POST("/api/session/email/verify")
-    suspend fun verifyEmailOtp(@Body body: EmailOtpVerifyRequest): Response<EmailOtpVerifyResponse>
-
-    @POST("/api/session/email/complete")
-    suspend fun completeEmailPassword(@Body body: EmailCompleteRequest): Response<SessionResponse>
-
-    @POST("/api/session/email/login")
-    suspend fun startEmailSession(@Body body: EmailLoginRequest): Response<SessionResponse>
-
     @POST("/api/session/google")
     suspend fun startGoogleSession(@Body body: GoogleSessionRequest): Response<SessionResponse>
 
@@ -1950,24 +1916,6 @@ internal class BackendApiImpl(
     override suspend fun authConfig(): AuthConfig? = safeCall { service.authConfig() }
 
     override suspend fun apiConfig(): ApiConfig? = safeCall { service.apiConfig() }
-
-    override suspend fun startEmailOtp(email: String, purpose: String): EmailOtpStartResponse? =
-        safeCall { service.startEmailOtp(EmailOtpStartRequest(email, purpose)) }
-
-    override suspend fun verifyEmailOtp(requestId: String, otp: String): EmailOtpVerifyResponse? =
-        safeCall { service.verifyEmailOtp(EmailOtpVerifyRequest(requestId, otp)) }
-
-    override suspend fun completeEmailPassword(
-        setupToken: String,
-        password: String,
-        displayName: String?,
-        dateOfBirth: String?,
-    ): SessionResponse? = safeCall {
-        service.completeEmailPassword(EmailCompleteRequest(setupToken, password, displayName, dateOfBirth))
-    }
-
-    override suspend fun startEmailSession(email: String, password: String): SessionResponse? =
-        safeCall { service.startEmailSession(EmailLoginRequest(email, password)) }
 
     override suspend fun startGoogleSession(idToken: String): SessionResponse? =
         safeCall { service.startGoogleSession(GoogleSessionRequest(idToken)) }

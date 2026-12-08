@@ -623,14 +623,6 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun apiConfig(): ApiConfig? = null
 
-    override suspend fun startEmailOtp(email: String, purpose: String): EmailOtpStartResponse? = null
-
-    override suspend fun verifyEmailOtp(requestId: String, otp: String): EmailOtpVerifyResponse? = null
-
-    override suspend fun completeEmailPassword(setupToken: String, password: String, displayName: String?, dateOfBirth: String?): SessionResponse? = null
-
-    override suspend fun startEmailSession(email: String, password: String): SessionResponse? = null
-
     override suspend fun startGoogleSession(idToken: String): SessionResponse? = null
 
     override suspend fun bindGoogleIdentity(idToken: String): BindGoogleResponse? = null

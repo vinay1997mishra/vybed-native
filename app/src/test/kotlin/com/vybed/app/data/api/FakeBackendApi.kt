@@ -1,7 +1,7 @@
 package com.vybed.app.data.api
 
 /**
- * Test fake for [BackendApi] (221 methods, generated from the
+ * Test fake for [BackendApi] (217 methods, generated from the
  * interface — regenerate from `interface BackendApi` if the
  * interface changes; every method is overridden below).
  *
@@ -64,30 +64,6 @@ class FakeBackendApi : BackendApi {
         record("apiConfig")
         @Suppress("UNCHECKED_CAST")
         return handlers["apiConfig"]?.invoke(emptyList()) as ApiConfig?
-    }
-
-    override suspend fun startEmailOtp(email: String, purpose: String): EmailOtpStartResponse? {
-        record("startEmailOtp", email, purpose)
-        @Suppress("UNCHECKED_CAST")
-        return handlers["startEmailOtp"]?.invoke(listOf(email, purpose)) as EmailOtpStartResponse?
-    }
-
-    override suspend fun verifyEmailOtp(requestId: String, otp: String): EmailOtpVerifyResponse? {
-        record("verifyEmailOtp", requestId, otp)
-        @Suppress("UNCHECKED_CAST")
-        return handlers["verifyEmailOtp"]?.invoke(listOf(requestId, otp)) as EmailOtpVerifyResponse?
-    }
-
-    override suspend fun completeEmailPassword(setupToken: String, password: String, displayName: String?, dateOfBirth: String?): SessionResponse? {
-        record("completeEmailPassword", setupToken, password, displayName, dateOfBirth)
-        @Suppress("UNCHECKED_CAST")
-        return handlers["completeEmailPassword"]?.invoke(listOf(setupToken, password, displayName, dateOfBirth)) as SessionResponse?
-    }
-
-    override suspend fun startEmailSession(email: String, password: String): SessionResponse? {
-        record("startEmailSession", email, password)
-        @Suppress("UNCHECKED_CAST")
-        return handlers["startEmailSession"]?.invoke(listOf(email, password)) as SessionResponse?
     }
 
     override suspend fun startGoogleSession(idToken: String): SessionResponse? {
