@@ -161,6 +161,21 @@ fun RoomAdminSheet(
                 fontWeight = FontWeight.Bold,
             )
         }
+        // Self card: "Leave the microphone" (Mr. Wrong, 2026-12-08) —
+        // same as the Flutter self profile card. Kick / Mute / Block
+        // stay hidden for self (the !isMe guards below).
+        if (isMe) {
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    viewModel.standUp()
+                    onClose()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Leave the microphone", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
         if (!isMe && !isOwner) {
             Spacer(modifier = Modifier.height(8.dp))
             // Ban lives ONLY in the Room Owner Panel now (Mr. Wrong,

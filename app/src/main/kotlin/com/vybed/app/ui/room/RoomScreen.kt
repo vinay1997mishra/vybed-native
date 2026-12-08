@@ -343,12 +343,17 @@ fun RoomScreen(
 
     fun onSeatTap(index: Int) {
         when {
-            index == mySeatIndex -> viewModel.standUp()
+            // Self seat tap: open my own profile card (Mr. Wrong,
+            // 2026-12-08) — same sheet as other users, with
+            // "Leave the microphone" instead of Kick/Mute/Block.
+            index == mySeatIndex -> adminUserId = viewModel.myUserId.also {
+                sheet = RoomSheet.ADMIN
+            }
             index < seatedList.size -> adminUserId = seatedList[index].also {
                 sheet = RoomSheet.ADMIN
             }
             index in uiState.lockedSeats -> notice("That seat is locked.")
-            isSeated -> notice("You are already seated — tap your seat to stand up.")
+            isSeated -> notice("You are already seated — tap your seat to open your profile card.")
             else -> {
                 // Checked seat join (dedup work): tryTakeSeat says WHY
                 // a seat refuses (banned / locked / full / occupied /
@@ -359,7 +364,7 @@ fun RoomScreen(
                     SeatJoinResult.BANNED -> notice("You are banned from this room.")
                     SeatJoinResult.LOCKED -> notice("That seat is locked.")
                     SeatJoinResult.FULL -> notice("That seat is not available.")
-                    SeatJoinResult.ALREADY_SEATED -> notice("You are already seated — tap your seat to stand up.")
+                    SeatJoinResult.ALREADY_SEATED -> notice("You are already seated — tap your seat to open your profile card.")
                     // Occupied seat: admin sheet, as `index < seatedList.size` does above.
                     SeatJoinResult.OCCUPIED -> Unit
                 }
