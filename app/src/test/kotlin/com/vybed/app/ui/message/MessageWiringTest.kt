@@ -1,8 +1,6 @@
 package com.vybed.app.ui.message
 
-import android.content.Context
 import android.content.SharedPreferences
-import android.test.mock.MockContext
 import com.vybed.app.data.api.BackendApi
 import com.vybed.app.data.api.CallMuteSettingsResponse
 import com.vybed.app.data.api.ClaimRedEnvelopeResponse
@@ -53,11 +51,9 @@ import java.lang.reflect.Proxy
  *     same token sends nothing, a new token registers again.
  *
  * No Robolectric / MockK in this module (see build.gradle.kts), so
- * the store's Context comes from [FakeContext] (extends the
- * concrete framework class [MockContext], overriding only
- * `getSharedPreferences` / `getApplicationContext`) with a
- * [Proxy]-backed in-memory [SharedPreferences]. [MessageStore]
- * needs no Android runtime beyond those two fakes, so these run
+ * the store gets an in-memory [Proxy]-backed [SharedPreferences]
+ * passed as `prefsOverride` (no Android Context on the JVM).
+ * [MessageStore] needs no Android runtime beyond that, so these run
  * as plain JVM unit tests on CI.
  */
 class MessageWiringTest {
@@ -113,12 +109,6 @@ class MessageWiringTest {
         ) as SharedPreferences
     }
 
-    private class FakeContext(prefs: SharedPreferences) : MockContext() {
-        private val prefsField = prefs
-        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefsField
-        override fun getApplicationContext(): Context = this
-    }
-
     /** A [FakeBackendApi] with [handlers] installed, keyed by method name. */
     private fun fakeWith(
         handlers: Map<String, (List<Any?>) -> Any?> = emptyMap(),
@@ -131,7 +121,7 @@ class MessageWiringTest {
         userId: String? = "me-1",
         prefsStore: MutableMap<String, Any?> = mutableMapOf(),
     ): Pair<MessageStore, MutableMap<String, Any?>> =
-        MessageStore(FakeContext(fakePrefs(prefsStore)), api, userId) to prefsStore
+        MessageStore(api = api, userId = userId, prefsOverride = fakePrefs(prefsStore)) to prefsStore
 
     private fun callsNamed(fake: FakeBackendApi, name: String): List<List<Any?>> =
         fake.callsTo(name).map { it.args }

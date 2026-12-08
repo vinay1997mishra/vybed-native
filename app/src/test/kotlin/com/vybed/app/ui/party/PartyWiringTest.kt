@@ -600,15 +600,7 @@ class FakeBackendApi : BackendApi {
         return familyListResult
     }
 
-    override suspend fun createRoom(
-        ownerUserId: String,
-        ownerName: String,
-        name: String,
-        seatCount: Int,
-        partyMode: String,
-        roomMode: String,
-        vipOnly: Int,
-    ): CreateRoomResponse? {
+    override suspend fun createRoom(ownerUserId: String, ownerName: String, name: String, seatCount: Int, partyMode: String, roomMode: String, vipOnly: Int): CreateRoomResponse? {
         createRoomCalls += CreateRoomCall(
             ownerUserId, ownerName, name, seatCount, partyMode, roomMode, vipOnly,
         )
@@ -620,11 +612,7 @@ class FakeBackendApi : BackendApi {
         return uploadImageResult
     }
 
-    override suspend fun setRoomAvatar(
-        roomId: String,
-        userId: String,
-        avatarKey: String,
-    ): SetRoomAvatarResponse? {
+    override suspend fun setRoomAvatar(roomId: String, userId: String, avatarKey: String): SetRoomAvatarResponse? {
         setRoomAvatarCalls += Triple(roomId, userId, avatarKey)
         return setRoomAvatarResult
     }
@@ -635,11 +623,11 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun apiConfig(): ApiConfig? = null
 
-    override suspend fun startEmailOtp(email: String, purpose: String = "signup"): EmailOtpStartResponse? = null
+    override suspend fun startEmailOtp(email: String, purpose: String): EmailOtpStartResponse? = null
 
     override suspend fun verifyEmailOtp(requestId: String, otp: String): EmailOtpVerifyResponse? = null
 
-    override suspend fun completeEmailPassword(setupToken: String, password: String, displayName: String? = null, dateOfBirth: String? = null,): SessionResponse? = null
+    override suspend fun completeEmailPassword(setupToken: String, password: String, displayName: String?, dateOfBirth: String?): SessionResponse? = null
 
     override suspend fun startEmailSession(email: String, password: String): SessionResponse? = null
 
@@ -653,7 +641,7 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun wallet(userId: String): WalletResponse? = null
 
-    override suspend fun userProfile(userId: String, recordVisit: Boolean = true): UserProfileResponse? = null
+    override suspend fun userProfile(userId: String, recordVisit: Boolean): UserProfileResponse? = null
 
     override suspend fun saveUserProfile(request: SaveProfileRequest): SaveProfileResponse? = null
 
@@ -693,7 +681,7 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun deleteProfileMedia(slot: String): OkResponse? = null
 
-    override suspend fun profileTrends(userId: String, limit: Int = 40): ProfileTrendsResponse? = null
+    override suspend fun profileTrends(userId: String, limit: Int): ProfileTrendsResponse? = null
 
     override suspend fun addProfileTrend(userId: String, text: String): AddProfileTrendResponse? = null
 
@@ -705,7 +693,7 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun claimIdLevelReward(userId: String, level: Int): OkResponse? = null
 
-    override suspend fun joinRoom(roomId: String, userId: String, displayName: String, password: String? = null): OkResponse? = null
+    override suspend fun joinRoom(roomId: String, userId: String, displayName: String, password: String?): OkResponse? = null
 
     override suspend fun leaveRoom(roomId: String, userId: String): OkResponse? = null
 
@@ -715,11 +703,11 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun setRoomAdmin(roomId: String, actorUserId: String, targetUserId: String, admin: Boolean): OkResponse? = null
 
-    override suspend fun removeRoomMember(roomId: String, actorUserId: String, targetUserId: String, ban: Boolean = false): OkResponse? = null
+    override suspend fun removeRoomMember(roomId: String, actorUserId: String, targetUserId: String, ban: Boolean): OkResponse? = null
 
     override suspend fun roomControls(roomId: String): RoomControlsResponse? = null
 
-    override suspend fun setRoomControl(roomId: String, userId: String, action: String, seatIndex: Int? = null, targetUserId: String? = null, enabled: Boolean? = null, locked: Boolean? = null, muted: Boolean? = null, banned: Boolean? = null, accepted: Boolean? = null, micMode: String? = null, vipOnly: Int? = null,): RoomControlResponse? = null
+    override suspend fun setRoomControl(roomId: String, userId: String, action: String, seatIndex: Int?, targetUserId: String?, enabled: Boolean?, locked: Boolean?, muted: Boolean?, banned: Boolean?, accepted: Boolean?, micMode: String?, vipOnly: Int?): RoomControlResponse? = null
 
     override suspend fun requestRoomSeat(roomId: String, userId: String, seatIndex: Int): OkResponse? = null
 
@@ -727,21 +715,21 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun roomSettings(roomId: String): RoomSettingsResponse? = null
 
-    override suspend fun saveRoomSettings(roomId: String, userId: String, name: String, seatCount: Int, locked: Boolean, announcement: String, themeId: String = "dark", groupPkEnabled: Boolean = false, welcomeImageKey: String = "", partyMode: String = "Friends-making Party", roomMode: String = "voice", seatThemeId: String = "royal-gold",): OkResponse? = null
+    override suspend fun saveRoomSettings(roomId: String, userId: String, name: String, seatCount: Int, locked: Boolean, announcement: String, themeId: String, groupPkEnabled: Boolean, welcomeImageKey: String, partyMode: String, roomMode: String, seatThemeId: String): OkResponse? = null
 
     override suspend fun roomThemes(roomId: String): RoomThemesResponse? = null
 
-    override suspend fun createRoomTheme(roomId: String, name: String, assetKey: String, policyConfirmed: Boolean = true, durationDays: Int = 7, permanent: Boolean = false,): OkResponse? = null
+    override suspend fun createRoomTheme(roomId: String, name: String, assetKey: String, policyConfirmed: Boolean, durationDays: Int, permanent: Boolean): OkResponse? = null
 
     override suspend fun roomMessagesState(roomId: String): RoomMessagesResponse? = null
 
-    override suspend fun sendRoomMessage(roomId: String, userId: String, text: String = "", imageKey: String? = null): SendRoomMessageResponse? = null
+    override suspend fun sendRoomMessage(roomId: String, userId: String, text: String, imageKey: String?): SendRoomMessageResponse? = null
 
     override suspend fun clearRoomChat(roomId: String, userId: String): OkResponse? = null
 
-    override suspend fun roomGiftEvents(roomId: String, after: Int, afterId: String = "", eventId: String = ""): RoomGiftEventsResponse? = null
+    override suspend fun roomGiftEvents(roomId: String, after: Int, afterId: String, eventId: String): RoomGiftEventsResponse? = null
 
-    override suspend fun roomGiftRanking(roomId: String, period: String? = null): RoomGiftRankingResponse? = null
+    override suspend fun roomGiftRanking(roomId: String, period: String?): RoomGiftRankingResponse? = null
 
     override suspend fun globalRanking(kind: String, period: String): GlobalRankingResponse? = null
 
@@ -781,7 +769,7 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun roomMembersOrNull(roomId: String): RoomMembersResponse? = null
 
-    override suspend fun sendGift(roomId: String? = null, senderUserId: String, receiverUserId: String, giftId: String, coinCost: Long, count: Int = 1, idempotencyKey: String = ApiClient.newIdempotencyKey(),): SendGiftResponse? = null
+    override suspend fun sendGift(roomId: String?, senderUserId: String, receiverUserId: String, giftId: String, coinCost: Long, count: Int, idempotencyKey: String): SendGiftResponse? = null
 
     override suspend fun customGifts(userId: String): CustomGiftsResponse? = null
 
@@ -793,7 +781,7 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun cosmetics(userId: String): CosmeticsResponse? = null
 
-    override suspend fun purchaseCosmetic(userId: String, itemId: String, recipientUserId: String? = null): PurchaseCosmeticResponse? = null
+    override suspend fun purchaseCosmetic(userId: String, itemId: String, recipientUserId: String?): PurchaseCosmeticResponse? = null
 
     override suspend fun equipCosmetic(userId: String, itemId: String): EquipCosmeticResponse? = null
 
@@ -833,11 +821,11 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun roleWalletDetail(userId: String, walletType: String): RoleWalletDetailResponse? = null
 
-    override suspend fun setRoleWalletCredential(userId: String, walletType: String, credential: String, oldCredential: String? = null): RoleWalletCredentialResponse? = null
+    override suspend fun setRoleWalletCredential(userId: String, walletType: String, credential: String, oldCredential: String?): RoleWalletCredentialResponse? = null
 
-    override suspend fun roleWalletCoinTransfer(userId: String, walletType: String, receiverUserId: String, receiverWalletType: String? = null, coins: Long, credential: String, idempotencyKey: String = ApiClient.newIdempotencyKey(),): RoleWalletTransferResponse? = null
+    override suspend fun roleWalletCoinTransfer(userId: String, walletType: String, receiverUserId: String, receiverWalletType: String?, coins: Long, credential: String, idempotencyKey: String): RoleWalletTransferResponse? = null
 
-    override suspend fun coinSellerTransfer(sellerUserId: String, receiverUserId: String, coins: Long, pin: String, idempotencyKey: String = ApiClient.newIdempotencyKey(),): RoleWalletTransferResponse? = null
+    override suspend fun coinSellerTransfer(sellerUserId: String, receiverUserId: String, coins: Long, pin: String, idempotencyKey: String): RoleWalletTransferResponse? = null
 
     override suspend fun weeklySignInStatus(userId: String): WeeklySignInResponse? = null
 
@@ -849,15 +837,15 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun inviteSummary(userId: String): InviteSummaryResponse? = null
 
-    override suspend fun bindInvitationCode(userId: String, invitationCode: String, deviceKey: String? = null): BindInvitationResponse? = null
+    override suspend fun bindInvitationCode(userId: String, invitationCode: String, deviceKey: String?): BindInvitationResponse? = null
 
-    override suspend fun withdrawInviteDollars(userId: String, providerUserId: String, amountUsdCents: Long, idempotencyKey: String = ApiClient.newIdempotencyKey(),): WithdrawInviteDollarsResponse? = null
+    override suspend fun withdrawInviteDollars(userId: String, providerUserId: String, amountUsdCents: Long, idempotencyKey: String): WithdrawInviteDollarsResponse? = null
 
     override suspend fun inbox(userId: String): InboxResponse? = null
 
     override suspend fun messageThread(userId: String, otherUserId: String): MessageThreadResponse? = null
 
-    override suspend fun sendDirectMessage(senderUserId: String, receiverUserId: String, text: String, imageKey: String? = null,): SendDirectMessageResponse? = null
+    override suspend fun sendDirectMessage(senderUserId: String, receiverUserId: String, text: String, imageKey: String?): SendDirectMessageResponse? = null
 
     override suspend fun deleteConversation(userId: String, otherUserId: String): DeleteConversationResponse? = null
 
@@ -891,7 +879,7 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun callMuteSettings(userId: String): CallMuteSettingsResponse? = null
 
-    override suspend fun setCallMuteSettings(userId: String, muteAll: Boolean? = null, ringtone: String? = null): CallMuteSettingsResponse? = null
+    override suspend fun setCallMuteSettings(userId: String, muteAll: Boolean?, ringtone: String?): CallMuteSettingsResponse? = null
 
     override suspend fun muteCallUser(userId: String, mutedUserId: String): CallMuteSettingsResponse? = null
 
@@ -899,7 +887,7 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun mutedCallUsers(userId: String): MutedCallUsersResponse? = null
 
-    override suspend fun registerPushDevice(userId: String, token: String, enabled: Boolean, deviceKey: String? = null): PushDeviceResponse? = null
+    override suspend fun registerPushDevice(userId: String, token: String, enabled: Boolean, deviceKey: String?): PushDeviceResponse? = null
 
     override suspend fun setMessagePushEnabled(userId: String, enabled: Boolean): PushPreferencesResponse? = null
 
@@ -909,7 +897,7 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun fruitPartyHistory(): FruitPartyHistoryResponse? = null
 
-    override suspend fun fruitPartyBet(userId: String, fruitKey: String, amount: Long, requestId: String = ApiClient.newIdempotencyKey(),): FruitPartyBetResponse? = null
+    override suspend fun fruitPartyBet(userId: String, fruitKey: String, amount: Long, requestId: String): FruitPartyBetResponse? = null
 
     override suspend fun greedyGirlRound(): GreedyGirlRoundResponse? = null
 
@@ -917,9 +905,9 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun greedyGirlHistory(): GreedyGirlHistoryResponse? = null
 
-    override suspend fun greedyGirlBet(userId: String, foodKey: String, amount: Long, requestId: String = ApiClient.newIdempotencyKey(),): GreedyGirlBetResponse? = null
+    override suspend fun greedyGirlBet(userId: String, foodKey: String, amount: Long, requestId: String): GreedyGirlBetResponse? = null
 
-    override suspend fun ludoState(roomId: String, playerCount: Int? = null, colorPair: String? = null): LudoStateResponse? = null
+    override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? = null
 
     override suspend fun ludoRoll(roomId: String): LudoStateResponse? = null
 
@@ -941,13 +929,13 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun drawLuckyGame(roomId: String, gameId: String): LuckyGameResponse? = null
 
-    override suspend fun drawRoomLuckyNumber(roomId: String, price: Long = 0L, range: String = "10-99"): LuckyNumberDrawResponse? = null
+    override suspend fun drawRoomLuckyNumber(roomId: String, price: Long, range: String): LuckyNumberDrawResponse? = null
 
     override suspend fun luckyNumberEvents(roomId: String): LuckyNumberEventsResponse? = null
 
     override suspend fun roomLuckyPouch(roomId: String): LuckyPouchResponse? = null
 
-    override suspend fun createRoomLuckyPouch(roomId: String, userId: String, totalCoins: Long, slots: Int, requestId: String = ApiClient.newIdempotencyKey(),): CreateLuckyPouchResponse? = null
+    override suspend fun createRoomLuckyPouch(roomId: String, userId: String, totalCoins: Long, slots: Int, requestId: String): CreateLuckyPouchResponse? = null
 
     override suspend fun claimRoomLuckyPouch(roomId: String, userId: String): ClaimLuckyPouchResponse? = null
 
@@ -969,7 +957,7 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun familyState(userId: String): FamilyStateResponse? = null
 
-    override suspend fun createFamily(userId: String, name: String, tag: String, approvalRequired: Boolean = true, logoKey: String? = null, idempotencyKey: String = ApiClient.newIdempotencyKey(),): CreateFamilyResponse? = null
+    override suspend fun createFamily(userId: String, name: String, tag: String, approvalRequired: Boolean, logoKey: String?, idempotencyKey: String): CreateFamilyResponse? = null
 
     override suspend fun requestFamilyJoin(userId: String, familyId: String): FamilyJoinRequestResponse? = null
 
@@ -983,13 +971,13 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun leaveFamily(userId: String): FamilyLeaveResponse? = null
 
-    override suspend fun updateFamilyNameTag(userId: String, name: String? = null, tag: String? = null): UpdateFamilyNameTagResponse? = null
+    override suspend fun updateFamilyNameTag(userId: String, name: String?, tag: String?): UpdateFamilyNameTagResponse? = null
 
     override suspend fun updateFamilyNotice(userId: String, notice: String): FamilyNoticeResponse? = null
 
-    override suspend fun familyWalletTransfers(limit: Int = 100): FamilyWalletTransfersResponse? = null
+    override suspend fun familyWalletTransfers(limit: Int): FamilyWalletTransfersResponse? = null
 
-    override suspend fun sendFamilyCoins(receiverUserId: String, coins: Long, idempotencyKey: String = ApiClient.newIdempotencyKey(),): SendFamilyCoinsResponse? = null
+    override suspend fun sendFamilyCoins(receiverUserId: String, coins: Long, idempotencyKey: String): SendFamilyCoinsResponse? = null
 
     override suspend fun familyCheckIn(userId: String): FamilyCheckInResponse? = null
 
@@ -1001,9 +989,9 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun familyTaskProgress(userId: String, kind: String, minutes: Int): FamilyTaskProgressResponse? = null
 
-    override suspend fun familyVault(familyId: String, limit: Int = 50): FamilyVaultResponse? = null
+    override suspend fun familyVault(familyId: String, limit: Int): FamilyVaultResponse? = null
 
-    override suspend fun familyTrends(familyId: String, limit: Int = 50): FamilyTrendsResponse? = null
+    override suspend fun familyTrends(familyId: String, limit: Int): FamilyTrendsResponse? = null
 
     override suspend fun createFamilyTrendPost(userId: String, text: String): CreateFamilyTrendPostResponse? = null
 
@@ -1015,37 +1003,37 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun familyWeekly(familyId: String): FamilyWeeklyResponse? = null
 
-    override suspend fun familyLuckyWheelSpin(userId: String, familyId: String, idempotencyKey: String = ApiClient.newIdempotencyKey(),): FamilyLuckyWheelSpinResponse? = null
+    override suspend fun familyLuckyWheelSpin(userId: String, familyId: String, idempotencyKey: String): FamilyLuckyWheelSpinResponse? = null
 
-    override suspend fun familyLuckyDrawRecords(familyId: String, limit: Int = 100): FamilyLuckyDrawRecordsResponse? = null
+    override suspend fun familyLuckyDrawRecords(familyId: String, limit: Int): FamilyLuckyDrawRecordsResponse? = null
 
     override suspend fun cpState(userId: String): CpResponse? = null
 
-    override suspend fun cpRequest(userId: String, targetUserId: String, idempotencyKey: String = ApiClient.newIdempotencyKey(),): CpRequestResponse? = null
+    override suspend fun cpRequest(userId: String, targetUserId: String, idempotencyKey: String): CpRequestResponse? = null
 
     override suspend fun cpRespond(userId: String, accept: Boolean): CpResponse? = null
 
-    override suspend fun cpDisconnectRequest(userId: String, idempotencyKey: String = ApiClient.newIdempotencyKey(),): CpResponse? = null
+    override suspend fun cpDisconnectRequest(userId: String, idempotencyKey: String): CpResponse? = null
 
     override suspend fun cpDisconnectRespond(userId: String, accept: Boolean): CpResponse? = null
 
-    override suspend fun cpHeartbeat(userId: String, action: String, choice: String? = null): CpResponse? = null
+    override suspend fun cpHeartbeat(userId: String, action: String, choice: String?): CpResponse? = null
 
-    override suspend fun cpDisconnect(userId: String, idempotencyKey: String = ApiClient.newIdempotencyKey(),): CpResponse? = null
+    override suspend fun cpDisconnect(userId: String, idempotencyKey: String): CpResponse? = null
 
-    override suspend fun cpSetRing(userId: String, ringId: String? = null): CpResponse? = null
+    override suspend fun cpSetRing(userId: String, ringId: String?): CpResponse? = null
 
     override suspend fun cpMemories(userId: String): CpMemoriesResponse? = null
 
     override suspend fun addCpMemory(userId: String, text: String): AddCpMemoryResponse? = null
 
-    override suspend fun cpRanking(limit: Int = 100): CpRankingResponse? = null
+    override suspend fun cpRanking(limit: Int): CpRankingResponse? = null
 
     override suspend fun feedbackHistory(userId: String): FeedbackHistoryResponse? = null
 
-    override suspend fun submitFeedback(userId: String, category: String, message: String, deviceInfo: String? = null, screenshotKey: String? = null,): SubmitFeedbackResponse? = null
+    override suspend fun submitFeedback(userId: String, category: String, message: String, deviceInfo: String?, screenshotKey: String?): SubmitFeedbackResponse? = null
 
-    override suspend fun submitCrashReport(userId: String, error: String, stack: String = "", route: String = "", deviceInfo: String = "", appVersion: String = "",): CrashReportResponse? = null
+    override suspend fun submitCrashReport(userId: String, error: String, stack: String, route: String, deviceInfo: String, appVersion: String): CrashReportResponse? = null
 
     override suspend fun legalConsentAccepted(version: String): LegalConsentResponse? = null
 

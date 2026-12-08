@@ -1,6 +1,7 @@
 package com.vybed.app.ui.message
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.vybed.app.data.api.BackendApi
 import com.vybed.app.data.api.CallMuteSettingsResponse
 import com.vybed.app.data.api.DirectCall
@@ -488,16 +489,21 @@ fun pickerUsers(existing: List<DmConversation>): List<DmConversation> {
  * [incomingCall] for that UI.
  */
 class MessageStore(
-    context: Context,
+    context: Context? = null,
     private val api: BackendApi? = null,
     private val userId: String? = null,
+    prefsOverride: SharedPreferences? = null,
 ) {
     companion object {
         private const val KEY_MESSAGE_JSON = "message_state_v1"
     }
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences(AppState.PREFS_NAME, Context.MODE_PRIVATE)
+    // Either a Context or an explicit prefs instance is required; tests
+    // pass the in-memory prefs directly (no Android Context on the JVM).
+    private val prefs = prefsOverride
+        ?: requireNotNull(context) { "MessageStore needs a Context or prefsOverride" }
+            .applicationContext
+            .getSharedPreferences(AppState.PREFS_NAME, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
     /** True only when a client AND a user id are both supplied. */
