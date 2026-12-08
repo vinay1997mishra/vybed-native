@@ -42,8 +42,13 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-/** Lucky Number price choices (chips, local only). */
-val LuckyPrices: List<Int> = listOf(0, 10000, 20000, 30000, 50000)
+/**
+ * Lucky Number price choices (chips, local only).
+ *
+ * Settled FINAL design (ModelsGames.kt `LuckyGameState` doc + Worker):
+ * Free / 10,000 / 200,000 (2lc) / 300,000 (3lc) / 500,000 (5lc).
+ */
+val LuckyPrices: List<Int> = listOf(0, 10000, 200000, 300000, 500000)
 
 /** Lucky Number range choices (local only). */
 val LuckyRanges: List<String> = listOf("1-9", "10-99", "100-999")
@@ -53,7 +58,7 @@ val LuckyRanges: List<String> = listOf("1-9", "10-99", "100-999")
  *
  * - Only the room owner/admin starts (local rooms: the local user
  *   acts as owner — see [RoomViewModel.isLuckyStarter]).
- * - Price Free / 10k / 20k / 30k / 50k + Range 1-9 / 10-99 /
+ * - Price Free / 10k / 200k (2lc) / 300k (3lc) / 500k (5lc) + Range 1-9 / 10-99 /
  *   100-999 + Participate AUTO 10 (fills the seats to 10 at once).
  * - One floating semi-transparent panel, sent once, with 10 small
  *   seats; users join themselves and get their number at join time.

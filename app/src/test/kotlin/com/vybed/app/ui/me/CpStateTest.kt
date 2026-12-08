@@ -109,16 +109,48 @@ class CpStateTest {
     }
 
     @Test
-    fun sortCpRanking_ordersByIntimacyThenLevel() {
+    fun heartbeat_stateReadsCurrentPhase() {
+        // The `state` action is a read: it returns the current phase
+        // and never changes the round.
+        val selecting = startHeartbeat()
+        assertEquals(CpHeartbeatPhase.SELECTING, heartbeatState(selecting))
+        val waiting = chooseHeartbeat(selecting, "A")
+        assertEquals(CpHeartbeatPhase.WAITING_PARTNER, heartbeatState(waiting))
+        assertEquals(CpHeartbeatPhase.IDLE, heartbeatState(CpHeartbeat()))
+        assertEquals(CpHeartbeatPhase.MISMATCHED, heartbeatState(receivePartnerChoice(waiting, "B")))
+        // Reading does not move the round: choosing is still possible.
+        assertEquals(waiting, chooseHeartbeat(waiting, "A"))
+    }
+
+    @Test
+    fun disconnectAskExpiresAfter24h() {
+        val opened = 1_769_000_000_000L
+        assertEquals(false, disconnectAskExpired(0L, opened + CP_DISCONNECT_TIMEOUT_MS))
+        assertEquals(false, disconnectAskExpired(opened, opened + CP_DISCONNECT_TIMEOUT_MS - 1L))
+        assertEquals(true, disconnectAskExpired(opened, opened + CP_DISCONNECT_TIMEOUT_MS))
+        assertEquals(true, disconnectAskExpired(opened, opened + 2 * CP_DISCONNECT_TIMEOUT_MS))
+    }
+
+    @Test
+    fun sortCpRanking_ordersByLevelThenIntimacyThenUpdatedAt() {
         val now = 1_769_000_000_000L
+        // E has the highest intimacy but only level 5: under the old
+        // intimacy-first order E would come first; server order is
+        // level first, so C (level 9) leads.
         val entries = listOf(
             CpRankingEntry("A", "B", 3, 100L, now - 10 * 86_400_000L),
             CpRankingEntry("C", "D", 9, 500L, now - 2 * 86_400_000L),
-            CpRankingEntry("E", "F", 5, 500L, now - 20 * 86_400_000L),
+            CpRankingEntry("E", "F", 5, 900L, now - 20 * 86_400_000L),
             CpRankingEntry("G", "H", 1, 50L, now),
         )
         val sorted = sortCpRanking(entries, now)
         assertEquals(listOf("C", "E", "A", "G"), sorted.map { it.userA })
         assertTrue(sorted[0].intimacy == 500L && sorted[0].level == 9)
+        // Same level + intimacy: the earlier updated_at comes first.
+        val tied = listOf(
+            CpRankingEntry("X", "Y", 4, 200L, now - 5 * 86_400_000L, updatedAtMillis = now - 1_000L),
+            CpRankingEntry("P", "Q", 4, 200L, now - 5 * 86_400_000L, updatedAtMillis = now - 9_000L),
+        )
+        assertEquals(listOf("P", "X"), sortCpRanking(tied, now).map { it.userA })
     }
 }

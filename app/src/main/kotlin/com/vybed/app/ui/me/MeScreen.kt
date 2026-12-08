@@ -146,7 +146,7 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
             return
         }
         "cp" -> {
-            CpScreen(navGuard) { openScreen = null }
+            CpScreen(appState, navGuard) { openScreen = null }
             return
         }
         "visitors" -> {

@@ -21,9 +21,9 @@ package com.vybed.app.ui.me
  * - Daily reward: the Worker `vip_daily_rewards.js` formula — min
  *   level 5; per-day coins = (level $ value × 0.70) / 30 at
  *   $1 = 8,000,000 coins; level $ value = total EXP / 150.
- *   (The VipScreen claim itself stays on the local demo amount —
- *   see [MeLocalStore.vipDailyCoins] — this formula is the server rule
- *   shown for reference and covered by tests.)
+ *   The VipScreen claim is wired to this formula (via
+ *   [MeLocalStore.vipDailyCoins]) and gated at VIP5; the amount the
+ *   server would pay is still only settled at connect time.
  */
 object VipCatalog {
 

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.svgaUrlForKey
+import com.vybed.app.data.videoUrlForKey
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -44,34 +45,55 @@ import kotlin.math.roundToInt
 
 /**
  * The gift's VISUAL — real SVGA animation when the Flutter rule says so,
- * emoji circle otherwise. (Phase 8 follow-up, SVGA.)
+ * MP4 video gift next, emoji circle otherwise. (Phase 8 follow-up, SVGA;
+ * FINAL 100% check Part B, video.)
  *
- * SVGA plays only when [shouldPlaySvga] is true (SVGA file exists AND unit
- * price >= 20,000 coins). The SVGA view is keyed by the effect id, so a
- * new gift always restarts the parse + animation. If the SVGA URL is
- * empty or the load fails, the emoji circle shows instead — a gift NEVER
- * shows a blank box.
+ * Precedence (Flutter `room_screen.dart`): big SVGA first, then video,
+ * then GLB, else the fly effect. SVGA plays only when [shouldPlaySvga]
+ * is true (SVGA file exists AND unit price >= 20,000 coins). When SVGA
+ * does not play but the gift has a Worker `video_key`, the MP4 plays
+ * ([VideoGiftView]). The video view is keyed by the effect id, so a
+ * new gift always restarts playback. If the video URL is empty or the
+ * load fails, the emoji circle shows instead — a gift NEVER shows a
+ * blank box. (No catalogue entry carries a `video_key` today — the
+ * static Worker catalogue has none — so the video branch is dormant
+ * until the server sends one at connect time.)
  */
 @Composable
 private fun GiftVisual(effect: GiftEffect, size: androidx.compose.ui.unit.Dp, emojiSize: Int) {
-    val useSvga = shouldPlaySvga(effect.gift.svgaKey, effect.gift.coinCost)
-    if (!useSvga) {
-        GiftEmojiCircle(emoji = effect.gift.emoji, size = size, emojiSize = emojiSize)
+    if (shouldPlaySvga(effect.gift.svgaKey, effect.gift.coinCost)) {
+        var loadFailed by remember(effect.id) { mutableStateOf(false) }
+        val url = remember(effect.id) { svgaUrlForKey(effect.gift.svgaKey) }
+        if (loadFailed || url.isBlank()) {
+            GiftEmojiCircle(emoji = effect.gift.emoji, size = size, emojiSize = emojiSize)
+        } else {
+            androidx.compose.runtime.key(effect.id) {
+                SvgaGiftView(
+                    url = url,
+                    modifier = Modifier.size(size),
+                    onLoadFailed = { loadFailed = true },
+                )
+            }
+        }
         return
     }
-    var loadFailed by remember(effect.id) { mutableStateOf(false) }
-    val url = remember(effect.id) { svgaUrlForKey(effect.gift.svgaKey) }
-    if (loadFailed || url.isBlank()) {
-        GiftEmojiCircle(emoji = effect.gift.emoji, size = size, emojiSize = emojiSize)
-    } else {
-        androidx.compose.runtime.key(effect.id) {
-            SvgaGiftView(
-                url = url,
-                modifier = Modifier.size(size),
-                onLoadFailed = { loadFailed = true },
-            )
+    if (shouldPlayVideo(effect.gift.videoKey)) {
+        var loadFailed by remember(effect.id) { mutableStateOf(false) }
+        val url = remember(effect.id) { videoUrlForKey(effect.gift.videoKey) }
+        if (loadFailed || url.isBlank()) {
+            GiftEmojiCircle(emoji = effect.gift.emoji, size = size, emojiSize = emojiSize)
+        } else {
+            androidx.compose.runtime.key(effect.id) {
+                VideoGiftView(
+                    url = url,
+                    modifier = Modifier.size(size),
+                    onLoadFailed = { loadFailed = true },
+                )
+            }
         }
+        return
     }
+    GiftEmojiCircle(emoji = effect.gift.emoji, size = size, emojiSize = emojiSize)
 }
 
 /** The old emoji-in-a-gold-ring visual — now the SVGA fallback. */

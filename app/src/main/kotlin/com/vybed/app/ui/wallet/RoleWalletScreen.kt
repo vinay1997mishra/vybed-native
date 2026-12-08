@@ -97,6 +97,13 @@ fun RoleWalletScreen(type: RoleWalletType, navGuard: NavGuard, onBack: () -> Uni
             type = type,
             onDismiss = { showSendDialog = false },
             onSend = { receiverId, amountText, credential, receiverWallet ->
+                if (store.isPinLocked(type)) {
+                    notice(
+                        "Too many wrong attempts — this wallet PIN is locked for 15 minutes. " +
+                            "Try again later.",
+                    )
+                    return@SendCoinsDialog
+                }
                 val error = validateSend(
                     balance = store.balance(type),
                     receiverId = receiverId,

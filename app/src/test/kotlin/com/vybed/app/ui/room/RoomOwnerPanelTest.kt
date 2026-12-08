@@ -37,6 +37,22 @@ class RoomOwnerPanelTest {
     }
 
     @Test
+    fun canClearChat_ownerOrAdminOnly() {
+        assertTrue(canClearChat(true, false))
+        assertTrue(canClearChat(false, true))
+        assertTrue(canClearChat(true, true))
+        assertFalse(canClearChat(false, false))
+    }
+
+    @Test
+    fun canManageRoom_ownerOrAdminOnly() {
+        assertTrue(canManageRoom(true, false))
+        assertTrue(canManageRoom(false, true))
+        assertTrue(canManageRoom(true, true))
+        assertFalse(canManageRoom(false, false))
+    }
+
+    @Test
     fun banUserIds_addsAndIsIdempotent() {
         val once = banUserIds(emptySet(), "user_9")
         assertEquals(setOf("user_9"), once)

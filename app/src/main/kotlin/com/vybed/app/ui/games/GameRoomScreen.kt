@@ -52,8 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.gifts.allGifts
-import com.vybed.app.ui.h5.H5Pages
-import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 
@@ -66,8 +64,9 @@ import com.vybed.app.ui.theme.VybeDColors
  * (real local coins), and the room's game. The game opens as a 75%
  * overlay — the bottom 75% of the screen, the area above it
  * transparent so the room shows through (same rule as the room
- * games overlay). Ludo has no native board yet, so a Ludo room opens
- * its H5 page instead.
+ * games overlay). A Ludo room opens the native local board (2/4 players,
+ * pass-and-play — the same board as the room Games tab); the SERVER
+ * Ludo board (rooms, bets, live state) still needs the backend.
  */
 @Composable
 fun GameRoomScreen(
@@ -91,7 +90,8 @@ fun GameRoomScreen(
     }
     var showGifts by remember { mutableStateOf(false) }
     var showGame by remember { mutableStateOf(false) }
-    var showLudoH5 by remember { mutableStateOf(false) }
+    var showLudo by remember { mutableStateOf(false) }
+    var ludoPlayers by remember { mutableStateOf<Int?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     val coins by appState.coins.collectAsState()
 
@@ -102,13 +102,25 @@ fun GameRoomScreen(
         else -> null
     }
 
-    if (showLudoH5) {
-        H5Screen(
-            title = H5Pages.titleFor("ludo"),
-            url = H5Pages.urlFor("ludo"),
-            navGuard = navGuard,
-            onBack = { showLudoH5 = false },
-        )
+    // ---- Ludo room: native local board (same as the room Games tab) ----
+    if (showLudo) {
+        val players = ludoPlayers
+        if (players == null) {
+            LudoPlayerChooser(
+                navGuard = navGuard,
+                onPick = { count -> ludoPlayers = count },
+                onBack = { showLudo = false },
+            )
+        } else {
+            LocalLudoScreen(
+                playerCount = players,
+                navGuard = navGuard,
+                onBack = {
+                    ludoPlayers = null
+                    showLudo = false
+                },
+            )
+        }
         return
     }
 
@@ -222,7 +234,7 @@ fun GameRoomScreen(
                 }
                 Button(
                     onClick = {
-                        if (gameConfig != null) showGame = true else showLudoH5 = true
+                        if (gameConfig != null) showGame = true else if (room.gameKey == "ludo") showLudo = true
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = VybeDColors.Gold, contentColor = Color.Black,

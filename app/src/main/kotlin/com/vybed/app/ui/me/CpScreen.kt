@@ -26,6 +26,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,8 +41,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.navigation.NavGuard
+import com.vybed.app.ui.store.CosmeticsStore
+import com.vybed.app.ui.store.StoreCatalog
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.launch
 
@@ -57,20 +61,30 @@ import kotlinx.coroutines.launch
  *   only when the request is accepted, never instantly. An incoming
  *   request shows Accept / Decline (the request itself arrives from the
  *   server after the backend connects; the respond flow is real).
- * - Partner: ring button toggles the CP ring on/off (local), memories
- *   list with add (title + note, local) and delete, heartbeat panel
- *   (start → pick ❤️ A / ❤️ B → wait for the partner → matched /
- *   mismatched → close), disconnect as a REQUEST (partner must accept;
- *   an incoming disconnect ask shows Accept / Decline).
+ * - Partner: ring button toggles the CP ring on/off (only when a ring
+ *   is owned — buy one in the Store; the server needs an owned `ring`
+ *   cosmetic for `cpSetRing`), memories list with add (title + note,
+ *   capped at 500 chars combined — the server `text` limit) and delete,
+ *   heartbeat panel (start → pick ❤️ A / ❤️ B → wait for the partner →
+ *   matched / mismatched → close), disconnect as a REQUEST (partner
+ *   must accept; an incoming disconnect ask shows Accept / Decline).
+ * - Costs: a CP request, a disconnect ask and a direct disconnect each
+ *   cost 20,000,000 coins in the full app — no coins move locally yet,
+ *   so the cost is shown on the request rows, the disconnect-ask dialog
+ *   and the pending-request note, and the local balance is checked
+ *   before sending (insufficient = a clear notice). A disconnect ask
+ *   expires 24 h after it was made (server: `timedOut`).
  * - CP Ranking button opens [CpRankingScreen] (CP Ranking + CP Square
  *   tabs; rows come from the server after the backend connects).
  * No backend, no coins move.
  */
 @Composable
-fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
+fun CpScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     val context = LocalContext.current
     val store = remember { MeLocalStore(context) }
     val cpStore = remember { CpStore.get(context) }
+    val cosmeticsStore = remember { CosmeticsStore(context) }
+    val coins by appState.coins.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -93,6 +107,20 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
         scope.launch { snackbarHostState.showSnackbar(text) }
     }
 
+    // The server needs an ACTIVE CP + an OWNED ring cosmetic to set a
+    // ring (`cpSetRing(ringId)`; "" clears it). Locally the ring is a
+    // boolean, so turning it on requires owning at least one ring
+    // from the Store; at connect time the first owned ring id is sent.
+    fun ownsAnyRing(): Boolean =
+        StoreCatalog.itemsForKind(StoreCatalog.KIND_RING).any { cosmeticsStore.isOwned(it.id) }
+
+    // A disconnect ask expires 24 h after it was made (server: `timedOut`).
+    LaunchedEffect(disconnectOutgoing, disconnectIncoming) {
+        if (cpStore.clearExpiredDisconnectAsk()) {
+            notice("Disconnect request expired after 24 h.")
+        }
+    }
+
     if (openScreen == "ranking") {
         CpRankingScreen(navGuard) { openScreen = null }
         return
@@ -104,16 +132,20 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
             title = { Text("Disconnect CP", color = Color.White) },
             text = {
                 Text(
-                    "Ask ${partner ?: "your CP partner"} to disconnect? They must accept before the CP ends. This is local only — nothing is sent to a server.",
+                    "Ask ${partner ?: "your CP partner"} to disconnect? They must accept before the CP ends. In the full app asking costs 20,000,000 coins, paid up front and not refunded if they refuse. This is local only — nothing is sent to a server.",
                     color = Color.White,
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     navGuard.tryNavigate {
-                        cpStore.setDisconnectOutgoing(true)
-                        confirmDisconnect = false
-                        notice("Disconnect requested (local) — waiting for your partner to accept.")
+                        if (coins < CP_REQUEST_COST_COINS) {
+                            notice("Not enough coins — asking to disconnect costs 20,000,000 coins.")
+                        } else {
+                            cpStore.setDisconnectOutgoing(true)
+                            confirmDisconnect = false
+                            notice("Disconnect requested (local) — waiting for your partner to accept.")
+                        }
                     }
                 }) { Text("Ask to disconnect", color = VybeDColors.Danger) }
             },
@@ -217,6 +249,12 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
                         color = VybeDColors.Muted,
                         fontSize = 13.sp,
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Cancelling is free — the 20,000,000-coin request fee is not refunded in the full app.",
+                        color = VybeDColors.Muted,
+                        fontSize = 12.sp,
+                    )
                     MeSpacer()
                     MePurpleButton("Cancel request") {
                         navGuard.tryNavigate {
@@ -233,7 +271,7 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        "Pick someone to send a CP request to. Local only — the request stays pending until they accept.",
+                        "Pick someone to send a CP request to. A request costs 20,000,000 coins in the full app — no coins move locally yet. CP needs mutual follows there; the server checks that when the request is sent. Local only — the request stays pending until they accept.",
                         color = VybeDColors.Muted,
                         fontSize = 13.sp,
                     )
@@ -243,11 +281,15 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
                     for (name in LOCAL_CP_CONTACTS) {
                         MeRow(
                             title = name,
-                            subtitle = "Send CP request",
+                            subtitle = "Send CP request • 20,000,000 coins",
                             onClick = {
                                 navGuard.tryNavigate {
-                                    cpStore.setOutgoingRequest(name)
-                                    notice("CP request sent to $name (local).")
+                                    if (coins < CP_REQUEST_COST_COINS) {
+                                        notice("Not enough coins — a CP request costs 20,000,000 coins.")
+                                    } else {
+                                        cpStore.setOutgoingRequest(name)
+                                        notice("CP request sent to $name (local).")
+                                    }
                                 }
                             },
                         )
@@ -352,9 +394,13 @@ fun CpScreen(navGuard: NavGuard, onBack: () -> Unit) {
                     onClick = {
                         navGuard.tryNavigate {
                             val next = !ringOn
-                            store.setCpRing(next)
-                            ringOn = next
-                            notice(if (next) "CP ring on." else "CP ring off.")
+                            if (next && !ownsAnyRing()) {
+                                notice("You don't own a ring yet — buy one in the Store first.")
+                            } else {
+                                store.setCpRing(next)
+                                ringOn = next
+                                notice(if (next) "CP ring on." else "CP ring off.")
+                            }
                         }
                     },
                 )
