@@ -176,3 +176,21 @@ Flutter wale teeno fixes native me bhi lagaye gaye (same PR, `notif-panel` branc
 
 - PR #40 (`notif-panel` → main): open, mergeable. Heads: `613208bf` run 48006069521 FAILURE (GamesScreen ModalBottomSheet `@OptIn` missing) → fix `addd96c`; run 48006869242 FAILURE (ui-test `composeTestRule.activity` unresolved) → fix `0f7fcaa` (Espresso `pressBack`); run 48007980370 (head `d5a00c87`) **SUCCESS** ✅ — build ✅, unit tests ✅, upload ✅.
 - Main run 48005583702 (#39 merge `0eff2c1`): FAILURE — sirf step 7 "Publish debug APK to rolling GitHub Release" HTTP 403 (token permission); Build ✅, unit tests ✅, Upload debug APK ✅ — APK artifact ready hai. Publish 403 PR #39 ke workflow ka issue hai (dusre agent ka kaam), is PR ka nahi — parent ko flag kiya gaya.
+
+## 10. Lucky gift display — video jaisa (Mr. Wrong, 2026-12-08 ~12:46 IST)
+
+Reference video (31 sec, phone portrait) sirf EXAMPLE tha — us app ka naam/code kuch nahi liya; saare functions VybeD Native ke khud ke hain. Analysis: `~/workspace/vybed-lucky-video-analysis.md`.
+
+| Cheez | Kya banaya | Evidence |
+|---|---|---|
+| Top Lucky banner | Room ke top par purple-gold patti: crown + gold border, winner DP + naam + level (left), "Win X by sending [gift]..." (center), bada gold "×N" + "Times" + "Pro" badge (right). Big win (≥100x) par dikhti hai, 6s auto-dismiss, latest win replace karta hai. Native room me pehle se koi top-banner queue nahi thi — single-slot banner banaya, duplicate system nahi. | `LuckyGiftDisplay.kt:65` (`LuckyTopBanner`), `RoomScreen.kt:410`, `LuckyGift.kt` (`shouldShowLuckyBanner`, ≥100x) |
+| Gift send patti (neeli strip) | Screen ke beech me bright blue full-width strip, Lucky gift send hote hi: sender DP + naam + "All mics" (left), gift emoji + bada gold "×N" combo (center), red-gold box "+coins" + "receive" button (right). Unclaimed win agle strip me roll hota hai — kabhi lost nahi hota. | `LuckyGiftDisplay.kt:178` (`LuckySendStrip`), `RoomScreen.kt:679` |
+| Win calculation (LOCAL ONLY) | VybeD ka koi server Lucky rebate engine nahi hai (Flutter me bhi nahi — `family_rules.dart:103` me lucky/rebate sirf 0.1 factor). Isliye local: multiplier roll 0.2x–1000x (85% → 0.2–3x, 10% → 3–25x, 4% → 25–100x, 0.9% → 100–500x, 0.1% → 1000x jackpot, hard cap 1000x), win = floor(spend × multiplier), sirf category "lucky" gifts par (LUCKY tab, 65 glass gifts). Prize pool real-time: har Lucky send ka 10% pool me judta hai (0 se start). Chat line video format me: "to All mics [gift] N in total, Win X coins". GiftPanel LUCKY tab par gold strip: "Real-time prize pool {pool}" + "You can get up to 1000 times the coin rebate". | `LuckyGift.kt` (`computeLuckyWin`, `rollLuckyMultiplier`, `poolContributionFor`, `luckyChatLine`), `RoomViewModel.kt:639`, `GiftPanel.kt` (LUCKY strip) |
+| Receive (REAL claim) | "receive" tap par win coins local wallet balance me add hote hain (`AppState.adjustCoins` + ledger entry), double-claim guard (`canClaimLuckyWin` / `claimed()`) — ek win sirf ek baar claim hota hai. | `RoomViewModel.kt:370` (`claimLuckyWin`) |
+| Combo button | Bada pink/red gol circle (72dp), bottom right room me, "Combo" likha — tap = last sent gift ko fast send path se dobara bhejta hai (combo count badhta hai, effect ka wait nahi karta). | `LuckyGiftDisplay.kt` (`LuckyComboButton`), `RoomScreen.kt:699`, `RoomViewModel.kt:398` (`comboSendLastGift`) |
+| Pehle se done — regress nahi | Gift size 2.0x (240dp/360dp) chhua nahi, combo fast (synchronous send) chhua nahi, theme default dragon OFFICIAL (`normalizeThemeId`) chhua nahi — teeno verify kiye. | `GiftEffectOverlay.kt:53,55`, `RoomViewModel.kt:539`, `:255` |
+
+### Tests (is PR me)
+
+- `LuckyGiftTest.kt` — 11 pure-JVM tests (seeded `Random`): non-Lucky kabhi nahi jeetta; win = floor(spend × multiplier), multiplier ∈ [0.2, 1000]; same seed → same win; 20,000 draws me cap hold + ~85% chhote wins; pool 10% + accumulate; empty send → no win; chat line exact video format; claim guard ek baar; banner sirf ≥100x; multiplier display (×250 / ×0.5); video scenario (3,000-coin gift ×14).
+- **Test counts ab: 347 unit `@Test`** (branch 330 + 6 `GiftComboFastTest` + 11 `LuckyGiftTest`); UI tests 19 (unchanged). Full verification CI par (local JDK nahi); phone render/claim/combo verify nahi hua.
