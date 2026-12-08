@@ -232,6 +232,8 @@ data class RoomUiState(
     val giftLifetimeTotal: Long = 0L,
     /** After a chat clear the welcome-owner row must not come back (Flutter). */
     val welcomeSuppressed: Boolean = false,
+    /** VIP level per seated user (server members `active_vip_level`) — speaking ring ka rang (VIP16+ gold). */
+    val vipLevelByUserId: Map<String, Int> = emptyMap(),
 )
 
 /** LOCAL PLACEHOLDER guest seats — backend later. Id -> display name. */
@@ -347,6 +349,9 @@ internal fun RoomUiState.withOwnerIdChanged(
         seatInvites = remapList(seatInvites),
         luckyJoinedIds = remap(luckyJoinedIds),
         luckyNumbers = luckyNumbers.mapKeys { (id, _) ->
+            if (id in oldUserIds) newUserId else id
+        },
+        vipLevelByUserId = vipLevelByUserId.mapKeys { (id, _) ->
             if (id in oldUserIds) newUserId else id
         },
     )
@@ -3128,6 +3133,10 @@ internal fun RoomUiState.withMembersApplied(
         adminUserIds = response.members.filter { it.isAdmin }.map { it.userId }.toSet(),
         mutedUserIds = response.members.filter { it.micMuted }.map { it.userId }.toSet(),
         chatBannedUserIds = response.members.filter { it.chatBanned }.map { it.userId }.toSet(),
+        // VIP per seated user — speaking ring ka rang (VIP16+ gold).
+        vipLevelByUserId = response.members
+            .filter { it.seatIndex != null || it.isOwner }
+            .associate { it.userId to it.activeVipLevel },
         memberNames = response.members.mapNotNull { member ->
             member.displayName?.takeIf { it.isNotBlank() }?.let { member.userId to it }
         }.toMap(),

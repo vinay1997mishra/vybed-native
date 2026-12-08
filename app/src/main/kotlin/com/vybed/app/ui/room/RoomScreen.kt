@@ -109,6 +109,7 @@ import com.vybed.app.ui.store.StoreCatalog
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /** Which bottom sheet (if any) is open over the room. */
@@ -190,6 +191,13 @@ fun RoomScreen(
     val monthTop by viewModel.monthTopGifter.collectAsState()
     val lastSentGift by viewModel.lastSentGift.collectAsState()
     val myVipLevel by appState.vipLevel.collectAsState()
+    // Speaking ring (LiveKit): bolne walon ki identities — backend
+    // token identity = user id (String(req.userId)), isliye ye set
+    // seedha seated user ids se milta hai. VoiceController null ho
+    // (preview/tests) to khaali set — ring kabhi nahi dikhta.
+    val speakingFlow = voiceController?.speakingIdentities
+        ?: remember { MutableStateFlow(emptySet<String>()) }
+    val speakingUserIds by speakingFlow.collectAsState()
     // Batch 2 part 4: seat reactions + generic top-banner queue.
     val seatReactions by viewModel.seatReactions.collectAsState()
     val currentTopBanner by viewModel.currentTopBanner.collectAsState()
@@ -724,6 +732,11 @@ fun RoomScreen(
                     mutedUserIds = uiState.mutedUserIds,
                     lockedSeats = uiState.lockedSeats,
                     seatReactions = seatReactions,
+                    speakingUserIds = speakingUserIds,
+                    vipLevelFor = { userId ->
+                        uiState.vipLevelByUserId[userId]
+                            ?: if (userId == viewModel.myUserId) myVipLevel else 0
+                    },
                     roleFor = { userId -> viewModel.roleFor(userId) },
                     seatName = ::seatName,
                     onSeatTap = ::onSeatTap,
@@ -1280,6 +1293,8 @@ private fun SeatGrid(
     mutedUserIds: Set<String>,
     lockedSeats: Set<Int>,
     seatReactions: Map<String, SeatReaction>,
+    speakingUserIds: Set<String> = emptySet(),
+    vipLevelFor: (String) -> Int = { 0 },
     roleFor: (String) -> SeatRole,
     seatName: (String) -> String,
     onSeatTap: (Int) -> Unit,
@@ -1301,6 +1316,8 @@ private fun SeatGrid(
                     (occupantId != null && occupantId in mutedUserIds),
                 isLocked = index !in seatedList.indices && index in lockedSeats,
                 reaction = occupantId?.let { seatReactions[it] },
+                isSpeaking = occupantId != null && occupantId in speakingUserIds,
+                vipLevel = occupantId?.let { vipLevelFor(it) } ?: 0,
                 role = occupantId?.let { roleFor(it) } ?: SeatRole.MEMBER,
                 onTap = { onSeatTap(index) },
             )
@@ -1531,6 +1548,8 @@ private fun SeatTile(
     isMuted: Boolean,
     isLocked: Boolean,
     reaction: SeatReaction?,
+    isSpeaking: Boolean = false,
+    vipLevel: Int = 0,
     role: SeatRole,
     onTap: () -> Unit,
 ) {
@@ -1561,6 +1580,22 @@ private fun SeatTile(
         } else {
             Spacer(modifier = Modifier.height(16.dp))
         }
+        // Speaking ring (LiveKit): bolne wale ki seat ke around
+        // pulsing waves — Flutter _LiveMicWaves parity. Outer Box
+        // avatar ke size ka hi hai, isliye layout nahi badalta;
+        // ring 12dp bahar nikalta hai (Canvas overflow, clip nahi
+        // hota). Ring sirf occupied + speaking seat par dikhta hai.
+        Box(
+            modifier = Modifier.size(size),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isSpeaking) {
+                SpeakingRing(
+                    avatarSize = size,
+                    vipLevel = vipLevel,
+                    modifier = Modifier.size(size + 24.dp),
+                )
+            }
         Box(
             modifier = Modifier
                 .size(size)
@@ -1662,6 +1697,7 @@ private fun SeatTile(
                     modifier = Modifier.size(22.dp),
                 )
             }
+        }
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
