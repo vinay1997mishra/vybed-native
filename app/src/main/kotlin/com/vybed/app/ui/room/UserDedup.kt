@@ -22,7 +22,6 @@ package com.vybed.app.ui.room
  */
 
 /**
-/**
  * Normalizes a user id for COMPARISON (not display): digits only,
  * leading zeros stripped — Tinni's `normalizePublicIdInput` rule
  * (public_user_id.dart): "07654001", "0765 4001" and "7654001" are

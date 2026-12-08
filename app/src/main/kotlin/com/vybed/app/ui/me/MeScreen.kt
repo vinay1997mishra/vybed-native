@@ -187,7 +187,8 @@ fun MeScreen(appState: AppState, navGuard: NavGuard, onSelectTab: (Int) -> Unit 
                 title = H5Pages.titleFor("store"),
                 url = H5Pages.urlFor("store"),
                 navGuard = navGuard,
-            ) { openScreen = null }
+                onBack = { openScreen = null },
+            )
             return
         }
     }
