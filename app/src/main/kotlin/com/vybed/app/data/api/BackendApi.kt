@@ -4,13 +4,17 @@ import kotlinx.serialization.json.Json
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import java.io.IOException
@@ -983,6 +987,149 @@ interface BackendApi {
 
     /** `GET /api/family/lucky-draw-records?family_id=&limit=` — today's lucky-draw records. */
     suspend fun familyLuckyDrawRecords(familyId: String, limit: Int = 100): FamilyLuckyDrawRecordsResponse?
+
+    // -- CP / misc / support (Phase 9, group §2.9) --------------------------
+
+    /** `GET /api/cp?user_id=` — CP state; `cp` is null when in no CP. */
+    suspend fun cpState(userId: String): CpResponse?
+
+    /**
+     * `POST /api/cp/request` — send a CP request (needs mutual
+     * follows). Money call: 20,000,000 coins, paid up front, NO refund
+     * if the partner rejects. A fresh `idempotencyKey` is generated per
+     * attempt by default (the Worker reads no key on this route today
+     * — forward-compat only, see [CpRequestRequest]).
+     */
+    suspend fun cpRequest(
+        userId: String,
+        targetUserId: String,
+        idempotencyKey: String = ApiClient.newIdempotencyKey(),
+    ): CpRequestResponse?
+
+    /** `POST /api/cp/respond` — accept / decline a pending CP invite. */
+    suspend fun cpRespond(userId: String, accept: Boolean): CpResponse?
+
+    /**
+     * `POST /api/cp/disconnect/request` — ask the partner to
+     * disconnect (they have 24 h to respond). Money call: 20,000,000
+     * coins, paid up front by the asker, no refund if the partner
+     * refuses. A fresh `idempotencyKey` is generated per attempt by
+     * default (the Worker reads no key on this route today —
+     * forward-compat only, see [CpDisconnectAskRequest]).
+     */
+    suspend fun cpDisconnectRequest(
+        userId: String,
+        idempotencyKey: String = ApiClient.newIdempotencyKey(),
+    ): CpResponse?
+
+    /**
+     * `POST /api/cp/disconnect/respond` — accept (the CP ends, `cp`
+     * is null) or refuse (disconnect_state `refused`) a disconnect ask.
+     */
+    suspend fun cpDisconnectRespond(userId: String, accept: Boolean): CpResponse?
+
+    /**
+     * `POST /api/cp/heartbeat` — heartbeat game: `action` `start` /
+     * `choose` / `close` / `state`; `choice` `A` / `B` for `choose`
+     * only. Both choices in -> `matched` or `failed`.
+     */
+    suspend fun cpHeartbeat(userId: String, action: String, choice: String? = null): CpResponse?
+
+    /**
+     * `POST /api/cp/disconnect` — direct breakup (no partner
+     * confirmation). Money call: 20,000,000 coins. A fresh
+     * `idempotencyKey` is generated per attempt by default (the Worker
+     * reads no key on this route today — forward-compat only, see
+     * [CpDisconnectRequest]). NOTE: no app screen calls this directly
+     * — the app uses the disconnect request/respond flow.
+     */
+    suspend fun cpDisconnect(
+        userId: String,
+        idempotencyKey: String = ApiClient.newIdempotencyKey(),
+    ): CpResponse?
+
+    /**
+     * `POST /api/cp/ring` — set the CP ring (`ringId` null clears it).
+     * Needs an ACTIVE CP and an owned `ring` cosmetic.
+     */
+    suspend fun cpSetRing(userId: String, ringId: String? = null): CpResponse?
+
+    /** `GET /api/cp/memories?user_id=` — CP memories (newest first, max 100). */
+    suspend fun cpMemories(userId: String): CpMemoriesResponse?
+
+    /** `POST /api/cp/memories` — add a CP memory (max 500 chars; CP must be active). */
+    suspend fun addCpMemory(userId: String, text: String): AddCpMemoryResponse?
+
+    /** `GET /api/cp/ranking?limit=100` — CP ranking (active CPs, level then intimacy). */
+    suspend fun cpRanking(limit: Int = 100): CpRankingResponse?
+
+    /** `GET /api/feedback?user_id=` — own feedback history (newest first, max 100). */
+    suspend fun feedbackHistory(userId: String): FeedbackHistoryResponse?
+
+    /**
+     * `POST /api/feedback` — submit feedback (message min 3 chars).
+     * `deviceInfo` / `screenshotKey` are sent only when non-empty.
+     */
+    suspend fun submitFeedback(
+        userId: String,
+        category: String,
+        message: String,
+        deviceInfo: String? = null,
+        screenshotKey: String? = null,
+    ): SubmitFeedbackResponse?
+
+    /**
+     * `POST /api/crash-report` — one automatic crash report (max 5 per
+     * user per hour). Never throws: a failed send must never crash the
+     * app a second time (Dart `submitCrashReport` wraps in try/catch;
+     * the client contract here never throws either).
+     */
+    suspend fun submitCrashReport(
+        userId: String,
+        error: String,
+        stack: String = "",
+        route: String = "",
+        deviceInfo: String = "",
+        appVersion: String = "",
+    ): CrashReportResponse?
+
+    /** `GET /api/legal/consent?version=` — has the session user accepted this terms version? */
+    suspend fun legalConsentAccepted(version: String): LegalConsentResponse?
+
+    /** `POST /api/legal/consent` — accept a terms version (idempotent). */
+    suspend fun acceptLegalConsent(version: String): LegalConsentResponse?
+
+    /**
+     * `GET /api/h5-sign?key=` — mint a signed H5 page URL (random
+     * one-time path, 120 s expiry, tied to the session user). The app
+     * calls this right before loading an H5 page in the WebView.
+     */
+    suspend fun signH5Page(key: String): H5SignResponse?
+
+    /**
+     * `POST /api/rooms/{id}/avatar` — set the room DP (owner only;
+     * key must be `rooms/{id}/avatar-*.jpg|png|webp`). The old DP file
+     * is deleted from R2 and the change broadcasts live.
+     */
+    suspend fun setRoomAvatar(roomId: String, userId: String, avatarKey: String): SetRoomAvatarResponse?
+
+    /**
+     * `PUT /api/files` — upload one image/video to the public bucket.
+     * Returns the stored key, or null on failure. The Worker checks
+     * the bytes match the declared content type; max 5 MB images,
+     * 20 MB `video/mp4` (Dart parity — oversize / empty is null
+     * without sending).
+     */
+    suspend fun uploadImage(key: String, bytes: ByteArray, contentType: String): String?
+
+    /**
+     * `PUT /api/user-files` — upload one user-info file (ID document,
+     * ID DP, SMS file) to the PRIVATE bucket. Returns the stored key,
+     * or null on failure. Only the caller's own
+     * `users/<userId>/<id-number|dp|sms|misc>/<file>` keys are
+     * accepted. Same size limits as [uploadImage].
+     */
+    suspend fun uploadUserFile(key: String, bytes: ByteArray, contentType: String): String?
 }
 
 /**
@@ -1698,6 +1845,68 @@ internal interface BackendService {
         @Query("family_id") familyId: String,
         @Query("limit") limit: Int,
     ): Response<FamilyLuckyDrawRecordsResponse>
+
+    // -- CP / misc / support (Phase 9, group §2.9) --------------------------
+
+    @GET("/api/cp")
+    suspend fun cpState(@Query("user_id") userId: String): Response<CpResponse>
+
+    @POST("/api/cp/request")
+    suspend fun cpRequest(@Body body: CpRequestRequest): Response<CpRequestResponse>
+
+    @POST("/api/cp/respond")
+    suspend fun cpRespond(@Body body: CpRespondRequest): Response<CpResponse>
+
+    @POST("/api/cp/disconnect/request")
+    suspend fun cpDisconnectRequest(@Body body: CpDisconnectAskRequest): Response<CpResponse>
+
+    @POST("/api/cp/disconnect/respond")
+    suspend fun cpDisconnectRespond(@Body body: CpDisconnectRespondRequest): Response<CpResponse>
+
+    @POST("/api/cp/heartbeat")
+    suspend fun cpHeartbeat(@Body body: CpHeartbeatRequest): Response<CpResponse>
+
+    @POST("/api/cp/disconnect")
+    suspend fun cpDisconnect(@Body body: CpDisconnectRequest): Response<CpResponse>
+
+    @POST("/api/cp/ring")
+    suspend fun cpSetRing(@Body body: CpSetRingRequest): Response<CpResponse>
+
+    @GET("/api/cp/memories")
+    suspend fun cpMemories(@Query("user_id") userId: String): Response<CpMemoriesResponse>
+
+    @POST("/api/cp/memories")
+    suspend fun addCpMemory(@Body body: AddCpMemoryRequest): Response<AddCpMemoryResponse>
+
+    @GET("/api/cp/ranking")
+    suspend fun cpRanking(@Query("limit") limit: Int): Response<CpRankingResponse>
+
+    @GET("/api/feedback")
+    suspend fun feedbackHistory(@Query("user_id") userId: String): Response<FeedbackHistoryResponse>
+
+    @POST("/api/feedback")
+    suspend fun submitFeedback(@Body body: SubmitFeedbackRequest): Response<SubmitFeedbackResponse>
+
+    @POST("/api/crash-report")
+    suspend fun submitCrashReport(@Body body: CrashReportRequest): Response<CrashReportResponse>
+
+    @GET("/api/legal/consent")
+    suspend fun legalConsentAccepted(@Query("version") version: String): Response<LegalConsentResponse>
+
+    @POST("/api/legal/consent")
+    suspend fun acceptLegalConsent(@Body body: AcceptLegalConsentRequest): Response<LegalConsentResponse>
+
+    @GET("/api/h5-sign")
+    suspend fun signH5Page(@Query("key") key: String): Response<H5SignResponse>
+
+    @POST("/api/rooms/{id}/avatar")
+    suspend fun setRoomAvatar(@Path("id") roomId: String, @Body body: SetRoomAvatarRequest): Response<SetRoomAvatarResponse>
+
+    @PUT("/api/files")
+    suspend fun uploadImage(@Header("x-file-key") key: String, @Body body: RequestBody): Response<FileUploadResponse>
+
+    @PUT("/api/user-files")
+    suspend fun uploadUserFile(@Header("x-file-key") key: String, @Body body: RequestBody): Response<FileUploadResponse>
 }
 
 /**
@@ -2489,6 +2698,120 @@ internal class BackendApiImpl(
 
     override suspend fun familyLuckyDrawRecords(familyId: String, limit: Int): FamilyLuckyDrawRecordsResponse? =
         safeCall { service.familyLuckyDrawRecords(familyId, limit) }
+
+    override suspend fun cpState(userId: String): CpResponse? =
+        safeCall { service.cpState(userId) }
+
+    override suspend fun cpRequest(
+        userId: String,
+        targetUserId: String,
+        idempotencyKey: String,
+    ): CpRequestResponse? = safeCall {
+        service.cpRequest(CpRequestRequest(userId, targetUserId, idempotencyKey))
+    }
+
+    override suspend fun cpRespond(userId: String, accept: Boolean): CpResponse? =
+        safeCall { service.cpRespond(CpRespondRequest(userId, accept)) }
+
+    override suspend fun cpDisconnectRequest(userId: String, idempotencyKey: String): CpResponse? =
+        safeCall { service.cpDisconnectRequest(CpDisconnectAskRequest(userId, idempotencyKey)) }
+
+    override suspend fun cpDisconnectRespond(userId: String, accept: Boolean): CpResponse? =
+        safeCall { service.cpDisconnectRespond(CpDisconnectRespondRequest(userId, accept)) }
+
+    override suspend fun cpHeartbeat(userId: String, action: String, choice: String?): CpResponse? =
+        safeCall { service.cpHeartbeat(CpHeartbeatRequest(userId, action, choice)) }
+
+    override suspend fun cpDisconnect(userId: String, idempotencyKey: String): CpResponse? =
+        safeCall { service.cpDisconnect(CpDisconnectRequest(userId, idempotencyKey)) }
+
+    override suspend fun cpSetRing(userId: String, ringId: String?): CpResponse? =
+        safeCall { service.cpSetRing(CpSetRingRequest(userId, ringId ?: "")) }
+
+    override suspend fun cpMemories(userId: String): CpMemoriesResponse? =
+        safeCall { service.cpMemories(userId) }
+
+    override suspend fun addCpMemory(userId: String, text: String): AddCpMemoryResponse? =
+        safeCall { service.addCpMemory(AddCpMemoryRequest(userId, text)) }
+
+    override suspend fun cpRanking(limit: Int): CpRankingResponse? =
+        safeCall { service.cpRanking(limit) }
+
+    override suspend fun feedbackHistory(userId: String): FeedbackHistoryResponse? =
+        safeCall { service.feedbackHistory(userId) }
+
+    override suspend fun submitFeedback(
+        userId: String,
+        category: String,
+        message: String,
+        deviceInfo: String?,
+        screenshotKey: String?,
+    ): SubmitFeedbackResponse? = safeCall {
+        service.submitFeedback(
+            SubmitFeedbackRequest(
+                userId,
+                category,
+                message,
+                deviceInfo?.takeIf { it.isNotEmpty() },
+                screenshotKey?.takeIf { it.isNotEmpty() },
+            ),
+        )
+    }
+
+    override suspend fun submitCrashReport(
+        userId: String,
+        error: String,
+        stack: String,
+        route: String,
+        deviceInfo: String,
+        appVersion: String,
+    ): CrashReportResponse? = safeCall {
+        service.submitCrashReport(CrashReportRequest(userId, error, stack, route, deviceInfo, appVersion))
+    }
+
+    override suspend fun legalConsentAccepted(version: String): LegalConsentResponse? =
+        safeCall { service.legalConsentAccepted(version) }
+
+    override suspend fun acceptLegalConsent(version: String): LegalConsentResponse? =
+        safeCall { service.acceptLegalConsent(AcceptLegalConsentRequest(version)) }
+
+    override suspend fun signH5Page(key: String): H5SignResponse? =
+        safeCall { service.signH5Page(key) }
+
+    override suspend fun setRoomAvatar(roomId: String, userId: String, avatarKey: String): SetRoomAvatarResponse? =
+        safeCall { service.setRoomAvatar(roomId, SetRoomAvatarRequest(userId, avatarKey)) }
+
+    /**
+     * Dart `_json` parity for the uploads: the client refuses an empty
+     * body or an oversize body BEFORE sending (5 MB images, 20 MB
+     * `video/mp4` — the exact Dart `uploadImage` / `uploadUserFile`
+     * check). Anything the Worker rejects (wrong magic bytes, a key
+     * that is not the caller's) decodes into [FileUploadResponse] with
+     * `ok: false` and no key, so the result is null either way.
+     */
+    private fun maxUploadBytes(contentType: String): Int =
+        if (contentType == "video/mp4") 20 * 1024 * 1024 else 5 * 1024 * 1024
+
+    private suspend fun uploadFile(
+        key: String,
+        bytes: ByteArray,
+        contentType: String,
+        call: suspend (RequestBody) -> Response<FileUploadResponse>,
+    ): String? {
+        if (bytes.isEmpty() || bytes.size > maxUploadBytes(contentType)) return null
+        val body = try {
+            bytes.toRequestBody(contentType.toMediaType())
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        return safeCall { call(body) }?.takeIf { it.ok }?.key?.takeIf { it.isNotEmpty() }
+    }
+
+    override suspend fun uploadImage(key: String, bytes: ByteArray, contentType: String): String? =
+        uploadFile(key, bytes, contentType) { body -> service.uploadImage(key, body) }
+
+    override suspend fun uploadUserFile(key: String, bytes: ByteArray, contentType: String): String? =
+        uploadFile(key, bytes, contentType) { body -> service.uploadUserFile(key, body) }
 }
 
 /**
