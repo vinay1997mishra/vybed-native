@@ -465,10 +465,13 @@ data class GreedyGirlBetRequest(
     /**
      * Dart always sends `true`: the success reply is then the COMPACT
      * shape (`wallet_balance` + `accepted_bet`) instead of the full
-     * state — older APKs keep the full shape by omitting it.
+     * state — older APKs keep the full shape by omitting it. This
+     * field is REQUIRED (no default) on purpose: [VybeDJson] omits
+     * default-valued fields, and omitting it here would silently
+     * change the response shape. Callers always pass `true`.
      */
     @SerialName("compact_response")
-    val compactResponse: Boolean = true,
+    val compactResponse: Boolean,
 )
 
 /** The accepted bet inside a compact Greedy Girl bet response. */
@@ -821,13 +824,20 @@ data class LuckyNumberEventsResponse(
     val error: String? = null,
 )
 
-/** `POST /api/rooms/:id/lucky-number` request. Verified (Dart + Worker). */
+/**
+ * `POST /api/rooms/:id/lucky-number` request. Verified (Dart + Worker).
+ * Both fields are REQUIRED (no defaults) on purpose: [VybeDJson]
+ * omits default-valued fields, so defaults here would send `{}` —
+ * the Worker would fill the same values (`price ?? 0`, `range ??
+ * "10-99"`), but the body would no longer match Dart's exact body.
+ * Callers pass the Dart defaults (0 / "10-99") when unset.
+ */
 @Serializable
 data class DrawLuckyNumberRequest(
     @SerialName("price")
-    val price: Long = 0L,
+    val price: Long,
     @SerialName("range")
-    val range: String = "10-99",
+    val range: String,
 )
 
 /**

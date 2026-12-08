@@ -383,9 +383,11 @@ class ModelsGamesTest {
             VybeDJson.encodeToString(FruitPartyBetRequest("u1", "lemon", 5000, "fp-u1-1700000000000000")),
         )
         // Greedy Girl bet: Dart always sends compact_response=true.
+        // compact_response is a required field (no default) so it is
+        // always encoded — VybeDJson omits default-valued fields.
         assertEquals(
             """{"user_id":"u1","food_key":"tomato","amount":1000,"request_id":"gg-u1-1700000000000000","compact_response":true}""",
-            VybeDJson.encodeToString(GreedyGirlBetRequest("u1", "tomato", 1000, "gg-u1-1700000000000000")),
+            VybeDJson.encodeToString(GreedyGirlBetRequest("u1", "tomato", 1000, "gg-u1-1700000000000000", true)),
         )
         // Ludo move: exact Dart body.
         assertEquals(
@@ -401,10 +403,11 @@ class ModelsGamesTest {
             """{"seat_index":3}""",
             VybeDJson.encodeToString(JoinLuckyGameRequest(3)),
         )
-        // Lucky Number single draw: Dart defaults price 0, range '10-99'.
+        // Lucky Number single draw: Dart defaults price 0, range '10-99'
+        // (required fields here, so they are always encoded).
         assertEquals(
             """{"price":0,"range":"10-99"}""",
-            VybeDJson.encodeToString(DrawLuckyNumberRequest()),
+            VybeDJson.encodeToString(DrawLuckyNumberRequest(0, "10-99")),
         )
         assertEquals(
             """{"price":200000,"range":"1-9"}""",

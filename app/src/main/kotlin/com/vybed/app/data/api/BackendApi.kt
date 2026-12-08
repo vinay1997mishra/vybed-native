@@ -2083,7 +2083,7 @@ internal class BackendApiImpl(
         amount: Long,
         requestId: String,
     ): GreedyGirlBetResponse? = safeCall {
-        service.greedyGirlBet(GreedyGirlBetRequest(userId, foodKey, amount, requestId))
+        service.greedyGirlBet(GreedyGirlBetRequest(userId, foodKey, amount, requestId, true))
     }
 
     override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? =
