@@ -156,6 +156,15 @@ dependencies {
     // --- Voice (Agora RTC native SDK — token POST /agora/token se milta hai) ---
     implementation("io.agora.rtc:full-sdk:4.4.0")
 
+    // --- Voice (LiveKit — Agora ki jagah, self-hosted server) ---
+    // LiveKit Android SDK 2.31.0 — latest stable, Maven Central se
+    // verify kiya (2026-12-08). Token POST {backend}/api/livekit/token
+    // se milta hai (LiveKitVoiceClient). Agora code ko chhua NAHI gaya
+    // — LiveKit side-by-side hai; switch ek flag se hota hai
+    // (LiveKitVoiceConfig.useLiveKit). Sirf audio chahiye — camera
+    // kabhi enable nahi hoti.
+    implementation("io.livekit:livekit-android:2.31.0")
+
     // --- FCM (VybeDMessagingService — pehle se Kotlin, copy as-is) ---
     // Same version as the Flutter app (24.1.2).
     implementation("com.google.firebase:firebase-messaging:24.1.2")
