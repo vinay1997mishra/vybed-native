@@ -123,7 +123,6 @@ dependencies {
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-kotlinx-serialization:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
     // --- SVGA gifts (Phase 8 follow-up): real SVGA playback, Flutter parity ---
     // Verified 2026-12-07 from the official repo (svga/SVGAPlayer-Android,

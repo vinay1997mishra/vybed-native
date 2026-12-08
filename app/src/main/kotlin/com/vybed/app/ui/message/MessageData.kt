@@ -345,14 +345,14 @@ fun mergeEnvelopeRows(
 }
 
 /**
- * User-facing text for a failed server call, or null when there was
- * no error to report. Worker error codes (ModelsMessages.kt) map to
- * plain words; an unknown code is shown as-is, and a null (offline /
- * transport — the client returned no response at all) becomes
- * "Couldn't reach the server". Never raw JSON.
+ * User-facing text for a failed call, or null when there was
+ * no error to report. Error codes map to
+ * plain words; an unknown code becomes a generic reason, and a null
+ * (offline / transport — the client returned no response at all)
+ * becomes a generic connection-failed reason. Never raw JSON.
  */
 fun mapServerError(error: String?): String = when (error) {
-    null -> "Couldn't reach the server"
+    null -> "Connection failed, dobara try karo"
     "content_blocked" -> "Message blocked"
     "friends_required" -> "You need to follow each other to send messages"
     "blocked_user" -> "You can't message this user"
@@ -367,7 +367,7 @@ fun mapServerError(error: String?): String = when (error) {
     "user_busy" -> "User is busy on another call"
     "insufficient_coins" -> "Not enough coins for the call"
     "call_not_found", "call_not_ringing" -> "Call is no longer available"
-    else -> error
+    else -> "Kuch galat hua, dobara try karo"
 }
 
 

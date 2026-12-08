@@ -151,7 +151,7 @@ fun RoleWalletScreen(
                             backendApi, userId, type.key, newCredential, oldCredential,
                         )
                         if (saved == null) {
-                            notice("Couldn't reach the server — credential unchanged.")
+                            notice("Connection failed — credential unchanged.")
                             return@launch
                         }
                         // Server accepted it: keep the local hash in
@@ -194,7 +194,7 @@ fun RoleWalletScreen(
                 )
                 when {
                     error == "Not enough coins in this wallet." ->
-                        notice("This wallet has no coins yet — balances come from the server.")
+                        notice("This wallet has no coins yet.")
                     error != null -> notice(error)
                     backendApi != null && !userId.isNullOrBlank() -> {
                         scope.launch {
@@ -211,7 +211,7 @@ fun RoleWalletScreen(
                                 receiverWalletType, amount, credential,
                             )
                             if (sent == null) {
-                                notice("Couldn't reach the server — no coins were sent.")
+                                notice("Connection failed — no coins were sent.")
                             } else {
                                 refreshDetail()
                                 notice("Sent ${"%,d".format(amount)} coins.")

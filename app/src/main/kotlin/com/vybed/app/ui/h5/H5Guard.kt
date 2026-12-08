@@ -32,8 +32,8 @@ object H5Guard {
 
     /**
      * True when [url] is an API address, not an H5 page — never load
-     * it in the WebView. Blocked: the Worker/API host
-     * (`darkvibex-api`, any `*.workers.dev` host, any `api.*` host)
+     * it in the WebView. Blocked: the backend API host
+     * (any `*.workers.dev` host, any `api.*` host)
      * and any `/api` path. Real H5 pages (R2 page URLs) and the
      * local `example.com` placeholders are NOT blocked.
      */

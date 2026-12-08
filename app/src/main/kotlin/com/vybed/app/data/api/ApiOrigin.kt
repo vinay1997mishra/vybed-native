@@ -10,9 +10,8 @@ import com.vybed.app.data.decodeBase64
  * app — not even as one encoded string. It is stored as several small
  * fragments that are joined and decoded only at runtime, so no single
  * piece of the code holds the full address. This is the same approach
- * as the Flutter app (`lib/core/hidden_url.dart`:
- * `kHiddenApiOriginFragments` + `decodeHidden()`), with the SAME
- * fragments copied verbatim — the Kotlin app talks to the same Worker.
+ * as the Flutter app, with the SAME
+ * fragments copied verbatim — the Kotlin app talks to the same backend.
  *
  * Restored from `parked-backend/data/api/ApiOrigin.kt` with ONE
  * change: the parked `decodeHidden` used `java.util.Base64`, which
@@ -28,7 +27,6 @@ object ApiOrigin {
 
     /**
      * Fragments of the backend API address.
-     * Copied verbatim from the Flutter app's `kHiddenApiOriginFragments`.
      */
     val apiOriginFragments: List<String> = listOf(
         "aHR0cHM6Ly9kYXJr",

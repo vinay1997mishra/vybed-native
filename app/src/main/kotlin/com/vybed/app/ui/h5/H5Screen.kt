@@ -320,12 +320,12 @@ fun H5Screen(
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             when (errorKind) {
-                                "api" -> "The link points to a server address, not a page — " +
+                                "api" -> "This link is not a page — " +
                                     "it cannot be opened here."
-                                "json" -> "The server sent an error instead of page content. " +
+                                "json" -> "This page returned an error. " +
                                     "Please try again later."
-                                else -> "This H5 page is a local placeholder for now — " +
-                                    "the real page comes with the backend."
+                                else -> "This page is not available yet — " +
+                                    "please try again later."
                             },
                             color = VybeDColors.Muted,
                             fontSize = 13.sp,
