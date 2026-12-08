@@ -201,7 +201,7 @@ class GiftComboFastTest {
         // Batch 2 integration: one call with copies=77 adds 77 to
         // the combo and charges price x copies x recipients once;
         // copies=1 keeps the old behaviour exactly.
-        val rose = GiftItem(id = "rose", name = "Rose", coinCost = 100, category = "normal")
+        val rose = GiftItem(id = "rose", name = "Rose", emoji = "🌹", coinCost = 100, vipLevel = 0, category = "normal")
         val one = baseState().withGiftSendApplied(rose, listOf("Ara"))
         assertEquals(1, one.giftCombo)
         assertEquals(100L, one.giftLifetimeTotal)
