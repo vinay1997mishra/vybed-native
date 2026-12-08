@@ -76,8 +76,6 @@ fun RoomOwnerPanel(
      * keeps compiling until the coordinator wires it.
      */
     onOwnerIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
-    /** Opens the Treasury Dashboard (coordinator wires it to RoomSheet.TREASURY). */
-    onOpenTreasury: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -186,36 +184,6 @@ fun RoomOwnerPanel(
             color = VybeDColors.Muted,
             fontSize = 12.sp,
         )
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // ---- Treasury wallet (owner-only) ----
-        // Central wallet: send coins to any user ID, withdraw them
-        // back, fund it from my own wallet, full history. Opens the
-        // Treasury Dashboard (ID search -> open user -> Manage).
-        Text(
-            text = "Treasury wallet",
-            color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Send coins to any user ID, or withdraw them back. " +
-                "Search a user by ID and manage everything about them.",
-            color = VybeDColors.Muted,
-            fontSize = 12.sp,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Button(
-            onClick = onOpenTreasury,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = VybeDColors.Gold,
-                contentColor = Color.Black,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Open Treasury", fontWeight = FontWeight.ExtraBold)
-        }
         Spacer(modifier = Modifier.height(20.dp))
 
         // ---- Ban a user ----

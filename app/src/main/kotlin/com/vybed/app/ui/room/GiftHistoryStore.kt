@@ -10,8 +10,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Local gift history (Mr. Wrong, 2026-12-08 — Manage screen,
- * Gifts section).
+ * Local gift history — the real ledger: every gift the app sends or
+ * receives is recorded here (gift name, coins, from whom, to whom,
+ * when), newest first. (The Manage screen that used to display one
+ * user's gifts is NOT in the app — Treasury/Dashboard/Manage live in
+ * the Owner Panel (web) only, Mr. Wrong 2026-12-08 ~15:51 IST — but
+ * the ledger itself stays: `RoomViewModel.sendGiftToRecipients`
+ * records into it, and the Owner Panel reads it later.)
  *
  * No real gift history exists locally yet — the only gift list in
  * the app is a placeholder ranking ([LocalGiftRanking] in
@@ -30,8 +35,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * Pure functions ([recordGiftEntry], [giftsForUser],
  * [giftsSentByUser], [giftsReceivedByUser] and the serialize/parse
  * helpers) are JVM-testable; the [GiftHistoryStore] class only
- * wraps them around prefs (same "vybed_local" file as
- * [TreasuryStore]).
+ * wraps them around prefs (same "vybed_local" file as the other
+ * local stores).
  */
 
 /** One sent / received gift. [coins] is the gift's coin value. */
@@ -47,6 +52,23 @@ data class GiftHistoryEntry(
 const val MAX_GIFT_HISTORY: Int = 100
 
 /**
+ * Pure rule: normalize a raw user ID, or null when it is not a usable
+ * internal ID. Digits only (spaces are ignored, so "0765 4001" is
+ * the same user as "7654001"); 1-digit IDs are fine; empty, letters
+ * and all-zeros ("0", "000") are rejected. The result is the
+ * [normalizeUserId] key — leading zeros stripped, so "05" and "5"
+ * are the same user. (Moved here from the deleted Treasury store —
+ * gift history still needs the same internal-ID check.)
+ */
+fun validateInternalUserId(raw: String): String? {
+    val cleaned = raw.trim().replace(" ", "")
+    if (cleaned.isEmpty()) return null
+    if (!cleaned.all { it.isDigit() }) return null
+    val normalized = normalizeUserId(cleaned)
+    return normalized.ifEmpty { null }
+}
+
+/**
  * Pure rule: the list after recording one gift (newest first,
  * capped at [MAX_GIFT_HISTORY]). Invalid entries (blank gift
  * name, blank ids, coins <= 0) leave the list unchanged.
@@ -56,8 +78,8 @@ fun recordGiftEntry(
     entry: GiftHistoryEntry,
 ): List<GiftHistoryEntry> {
     if (entry.giftName.isBlank()) return entries
-    if (validateTreasuryUserId(entry.fromUserId) == null) return entries
-    if (validateTreasuryUserId(entry.toUserId) == null) return entries
+    if (validateInternalUserId(entry.fromUserId) == null) return entries
+    if (validateInternalUserId(entry.toUserId) == null) return entries
     if (entry.coins <= 0L) return entries
     return (listOf(entry) + entries).take(MAX_GIFT_HISTORY)
 }
@@ -70,7 +92,7 @@ fun giftsForUser(
     entries: List<GiftHistoryEntry>,
     userIdRaw: String,
 ): List<GiftHistoryEntry> {
-    val userId = validateTreasuryUserId(userIdRaw) ?: return emptyList()
+    val userId = validateInternalUserId(userIdRaw) ?: return emptyList()
     return entries.filter { it.fromUserId == userId || it.toUserId == userId }
 }
 
@@ -79,7 +101,7 @@ fun giftsSentByUser(
     entries: List<GiftHistoryEntry>,
     userIdRaw: String,
 ): List<GiftHistoryEntry> {
-    val userId = validateTreasuryUserId(userIdRaw) ?: return emptyList()
+    val userId = validateInternalUserId(userIdRaw) ?: return emptyList()
     return entries.filter { it.fromUserId == userId }
 }
 
@@ -88,7 +110,7 @@ fun giftsReceivedByUser(
     entries: List<GiftHistoryEntry>,
     userIdRaw: String,
 ): List<GiftHistoryEntry> {
-    val userId = validateTreasuryUserId(userIdRaw) ?: return emptyList()
+    val userId = validateInternalUserId(userIdRaw) ?: return emptyList()
     return entries.filter { it.toUserId == userId }
 }
 
@@ -116,10 +138,10 @@ fun parseGiftHistory(raw: String?): List<GiftHistoryEntry> {
         splitTopLevelObjects(raw.trim()).mapNotNull { obj ->
             val giftName = jsonStringField(obj, "gift_name")?.trim().orEmpty()
             if (giftName.isEmpty()) return@mapNotNull null
-            val fromUserId = validateTreasuryUserId(
+            val fromUserId = validateInternalUserId(
                 jsonStringField(obj, "from_user_id")?.trim().orEmpty(),
             ) ?: return@mapNotNull null
-            val toUserId = validateTreasuryUserId(
+            val toUserId = validateInternalUserId(
                 jsonStringField(obj, "to_user_id")?.trim().orEmpty(),
             ) ?: return@mapNotNull null
             val coins = jsonLongField(obj, "coins")
@@ -138,9 +160,9 @@ fun parseGiftHistory(raw: String?): List<GiftHistoryEntry> {
 }
 
 /**
- * Prefs-backed gift history. Same pattern as [TreasuryStore]: one
- * singleton per process, plain prefs keys in the shared
- * "vybed_local" file.
+ * Prefs-backed gift history. Same pattern as the other local
+ * stores: one singleton per process, plain prefs keys in the
+ * shared "vybed_local" file.
  */
 class GiftHistoryStore(context: Context) {
     companion object {

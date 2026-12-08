@@ -77,7 +77,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.gifts.GiftCategory
 import com.vybed.app.ui.me.VipCatalog
-import com.vybed.app.ui.message.MessageStore
 import com.vybed.app.ui.message.isSeen
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
@@ -93,7 +92,7 @@ import kotlinx.coroutines.launch
 private enum class RoomSheet {
     NONE, GIFT, EMOJI, BGM, TOOLS, SETTINGS, ADMIN, ROCKET,
     LUCKY_NUMBER, LUCKY_POUCH, SEAT, BLOCK_EFFECTS, REPORT, MESSAGES,
-    PUBLIC_SCREEN, OWNER_PANEL, TREASURY,
+    PUBLIC_SCREEN, OWNER_PANEL,
 }
 
 /**
@@ -162,18 +161,9 @@ fun RoomScreen(
     // Equipped cosmetics (vehicle for the entry effect).
     val context = LocalContext.current
     val cosmeticsStore = remember(context) { CosmeticsStore(context) }
-    // Owner Panel Treasury + blocklist (singletons, one source of truth).
-    val treasuryStore = remember(context) { TreasuryStore.get(context) }
+    // Blocklist (singleton, one source of truth).
     val blocklistStore = remember(context) { BlocklistStore.get(context) }
     val blockedUsers by blocklistStore.entries.collectAsState()
-    val myCoins by appState.coins.collectAsState()
-    // DM history for the Manage screen (same per-screen store pattern
-    // as MessageScreen — one instance, same prefs file). Local
-    // placeholder conversations are keyed by NAME (seed ids are
-    // "dm_<name>"), so the lookup below is by display name; at
-    // backend connect it becomes a userId lookup.
-    val messageStore = remember(context) { MessageStore(context) }
-    val messageState by messageStore.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
@@ -686,106 +676,6 @@ fun RoomScreen(
                             },
                             onOwnerIdChanged = { oldId, newId ->
                                 onOwnerIdChanged?.invoke(oldId, newId)
-                            },
-                            onOpenTreasury = { sheet = RoomSheet.TREASURY },
-                            onNotice = ::notice,
-                            onClose = ::closeSheet,
-                        )
-                        // ---- Treasury Dashboard (Owner Panel entry) ----
-                        // Dashboard -> ID search -> open user -> Manage.
-                        // All Manage actions are wired to the real local
-                        // functions here (ban/unban, block/unblock,
-                        // mute, admin, ID change with Party sync) —
-                        // nothing is left on a disabled stub.
-                        RoomSheet.TREASURY -> TreasuryDashboard(
-                            store = treasuryStore,
-                            knownUsers = uiState.seatedUserIds.map {
-                                TreasuryUser(it, seatName(it))
-                            },
-                            userName = ::seatName,
-                            myUserId = viewModel.myUserId,
-                            currentRoom = ManagedRoomVisit(
-                                roomId = room.roomNumber,
-                                roomName = uiState.roomName,
-                            ),
-                            isBanned = { it in uiState.bannedUserIds },
-                            isBlocked = { id ->
-                                blockedUsers.any { it.userId == id }
-                            },
-                            isMuted = { it in uiState.mutedUserIds },
-                            isAdmin = { it in uiState.adminUserIds },
-                            isSeated = { it in uiState.seatedUserIds },
-                            onBanToggle = { id ->
-                                if (id in uiState.bannedUserIds) {
-                                    viewModel.unbanUser(id)
-                                } else {
-                                    viewModel.banUser(id)
-                                }
-                            },
-                            onBlockToggle = { id ->
-                                if (blocklistStore.isBlocked(id)) {
-                                    blocklistStore.unblock(id)
-                                } else {
-                                    blocklistStore.block(id, seatName(id))
-                                }
-                                true
-                            },
-                            onMuteToggle = { viewModel.toggleMuteUser(it) },
-                            onAdminToggle = { viewModel.toggleAdmin(it) },
-                            onChangeId = { newId ->
-                                val oldId = uiState.room.roomNumber
-                                if (viewModel.changeOwnerId(newId)) {
-                                    onOwnerIdChanged?.invoke(oldId, newId)
-                                    true
-                                } else {
-                                    false
-                                }
-                            },
-                            myWalletBalance = myCoins,
-                            dmMessagesFor = { _, displayName ->
-                                val convId = messageState.conversations
-                                    .firstOrNull {
-                                        it.name.equals(displayName, ignoreCase = true)
-                                    }?.id
-                                if (convId != null) messageStore.messagesFor(convId) else emptyList()
-                            },
-                            dmSeenTextFor = { _, displayName ->
-                                val convId = messageState.conversations
-                                    .firstOrNull {
-                                        it.name.equals(displayName, ignoreCase = true)
-                                    }?.id
-                                    ?: return@TreasuryDashboard null
-                                val lastOutgoing = messageStore.messagesFor(convId)
-                                    .lastOrNull { it.fromMe }
-                                    ?: return@TreasuryDashboard null
-                                when {
-                                    lastOutgoing.isSeen() -> "Seen ${lastOutgoing.time}"
-                                    lastOutgoing.delivered -> "Delivered ${lastOutgoing.time}"
-                                    else -> "Sent ${lastOutgoing.time}"
-                                }
-                            },
-                            onFundTreasury = { amountText ->
-                                val amount = parseTreasuryAmount(amountText)
-                                    ?: return@TreasuryDashboard "Enter an amount above 0."
-                                if (amount <= 0L) {
-                                    return@TreasuryDashboard "Enter an amount above 0."
-                                }
-                                // Cut my wallet FIRST; refund it if the
-                                // Treasury fund fails, so coins are
-                                // never lost between the two stores.
-                                if (!appState.adjustCoins(-amount)) {
-                                    return@TreasuryDashboard "Not enough coins in your wallet."
-                                }
-                                val error = treasuryStore.fund(
-                                    viewModel.myUserId,
-                                    amountText,
-                                )
-                                if (error != null) {
-                                    appState.adjustCoins(amount)
-                                    error
-                                } else {
-                                    null
-                                }
                             },
                             onNotice = ::notice,
                             onClose = ::closeSheet,

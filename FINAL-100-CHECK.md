@@ -401,7 +401,7 @@ Flutter bug (screenshot): Weekly Rewards page par raw JSON `{"ok":false,"error":
 
 "Bol diyo har funtions ko vybed se mila lega ki sab hain ya nhi" — 7 read-only child agents, ek ek area. Full table: `FUNCTION-MATCH-AUDIT.md`.
 
-**Totals (recount verified — file ke tables se gina, children ke subtotal lines se +11): 889 rows — PRESENT 226 (25.4%) · PARTIAL 370 (41.6%) · MISSING 293 (33.0%).**
+**Totals (recount verified — file ke tables se gina, children ke subtotal lines se +11): 889 rows — PRESENT 225 (25.3%) · PARTIAL 370 (41.6%) · MISSING 293 (33.0%) · NOT IN APP 1.** (225, §20 ke baad — Treasury row NOT IN APP hui.)
 
 | Area | Rows | PRESENT | PARTIAL | MISSING |
 |---|---|---|---|---|
@@ -422,3 +422,22 @@ Flutter bug (screenshot): Weekly Rewards page par raw JSON `{"ok":false,"error":
 **BUILD ABHI SHURU NAHI HUA.** Sequencing: pehle audit (ye file + `FUNCTION-MATCH-AUDIT.md`), build tab jab consolidated PR merge ho jaye (PR #43 audit time par abhi OPEN tha, head `b28bb1df`, CI run 48030301532 in progress; follow-up agent `a409e8cd` us par kaam kar raha hai). Phir ek PR ek kaam: Batch 1 wiring → Batch 2 pure-local naye screens/functions → Batch 3 numbers fixes → Batch 4 connect-time only. Ek baar me ek pull; merge turant jab CI green; APK-PEHLE.
 
 **REGRESSION RULE (Mr. Wrong, 2026-12-08 ~15:10 IST: "Ek cheez ko thik kar ke dusra kuch kharab mat kiya kar") — FINAL, `~/AGENTS.md` line 32 me save hai (disk par verify kiya):** ek cheez fix karte hue dusri cheez kharab mat karo; har fix ke baad check karo ki pehle se kaam kar rahi cheezein abhi bhi kaam kar rahi hain; **regression nahi hona chahiye**; sirf wahi functions/lines edit karo jo chahiye — extra files/functions mat chhedo; har PR ke baad full test suite GitHub CI par; fail ho to fix karke FULL suite starting se dobara. **`FUNCTION-MATCH-AUDIT.md` §19 me har fix-group ke saath likha hai ki us fix se kya kya chhooega aur regression kaise check hoga** (touch surface + regression-check table, Batch 1–4 + cross-cutting shared files). Har PR se pehle `git diff --stat` se prove karo ki sirf intended files change hui hain.
+
+## 20. Treasury correction — Treasury/Dashboard/Manage NOT IN APP, Owner Panel (web) only (Mr. Wrong, 2026-12-08 ~15:51 IST)
+
+"Treasury wallet owner panel me hoga app me nhi samjha" — FINAL. Treasury wallet (send/withdraw/history), Dashboard (ID search → open user) aur Manage screen (7 sections) **Owner Panel (web/H5) ki cheezein hain, app ki nahi**. App me jo hona chahiye wo hai: room, gifts, games, Family, BGM, Wallet (user ka apna wallet), profile, settings — Treasury nahi. **In-room Room Owner Panel (ban/delete/close) alag cheez hai — wo app me REHTA hai, usse chheda nahi.**
+
+**Sequencing note (honest):** parent ka step 1 tha ki consolidated PR (#44) me `TreasuryDashboard.kt` ka DM-wiring change EXCLUDE karo — lekin #44 us order ke aane se pehle hi merge ho chuka tha (merge `ad05f45`, CI green, APK ready). Isliye wiring exclusion moot ho gaya; uski jagah ye PR poori Treasury UI ko app se hata raha hai, wiring samet — ek hi PR, ek hi kaam.
+
+**Kya hata (sirf intended files — regression rule §19):**
+- Delete: `TreasuryDashboard.kt`, `TreasuryManageScreen.kt`, `TreasurySheet.kt`, `TreasuryStore.kt`, `TreasuryApiModels.kt` (ready-only models — koi rehne wali cheez use nahi karti thi; grep se verify kiya, sirf `TreasuryStore.kt` use karta tha).
+- Delete tests: `TreasuryStoreTest.kt` (34 tests), `ManageUserTest.kt` ke Manage/Treasury hisse (sections 2 + last-login 4 + treasury-history 1 = 7 tests).
+- Wiring hata: `RoomScreen.kt` — `RoomSheet.TREASURY` enum value, TREASURY branch (Dashboard + saare Manage callbacks + `onFundTreasury`), `treasuryStore` singleton, `MessageStore`/`messageState` (sirf Manage DM wiring ke liye tha), `myCoins` (sirf Dashboard ke liye tha), `onOpenTreasury` call; `RoomOwnerPanel.kt` — `onOpenTreasury` param + "Treasury wallet" section + "Open Treasury" button. Ban/delete/close bilkul untouched.
+- **Kya RAHA:** `GiftHistoryStore.kt` (local gift ledger — `RoomViewModel.sendGiftToRecipients` usme record karta hai; display Owner Panel me aayega). Uska ID validator `TreasuryStore.kt` se yahin move hua, naam badal kar `validateInternalUserId` (behavior same — digits, 1-digit accept, letters/zeros reject). Uske 7 gift tests `ManageUserTest.kt` se `GiftHistoryStoreTest.kt` me move hue, verbatim.
+- **Kuch aur nahi hata:** Family Vault screen, SeatManageSheet, FamilyManageScreens, user Wallet — ye alag cheezein hain, untouched.
+
+**Audit update:** `FUNCTION-MATCH-AUDIT.md` §7 Treasury row → **NOT IN APP** (status PRESENT se badla); §7 totals PRESENT 48 → 47, + NOT IN APP 1; "Native extras" lists se "Treasury dashboard" hata; counts line 225 + 370 + 293 + 1 = 889. Is file (§19) ke totals PRESENT 226 → 225 (25.3%).
+
+**"Bas sab kuch work karna chahiye" rule (Mr. Wrong, 2026-12-08 ~15:52 IST — `~/MEMORY.md` me save):** is PR me sirf compile kaafi nahi — full unit suite CI par green hona chahiye (starting se), aur jo behavior raha hai (gift ledger record/filter/round-trip) uska proof `GiftHistoryStoreTest.kt` ke 7 tests hain. "PRESENT" sirf tab jab test/verification ke saath actually kaam karta ho.
+
+**Test counts ab: ~526+ unit `@Test`** (567+ − 34 TreasuryStore − 7 Manage/Treasury tests; 7 gift tests move hue, gaye nahi). UI tests 19 (unchanged). Full verification CI par; phone verification abhi bhi pending.
