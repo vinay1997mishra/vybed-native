@@ -228,6 +228,173 @@ interface BackendApi {
 
     /** `POST /api/id-level/rewards/claim` — claim a level reward. */
     suspend fun claimIdLevelReward(userId: String, level: Int): OkResponse?
+
+    // -- Rooms core (Phase 9, group §2.3) -----------------------------------
+
+    /** `POST /api/rooms/:id/join` — join a room (`password` only when set). */
+    suspend fun joinRoom(roomId: String, userId: String, displayName: String, password: String? = null): OkResponse?
+
+    /** `POST /api/rooms/:id/leave` — leave a room. */
+    suspend fun leaveRoom(roomId: String, userId: String): OkResponse?
+
+    /**
+     * `POST /api/rooms/:id/delete` — delete a room. NOTE: the Worker
+     * still returns 403 `room_delete_owner_panel_only` (see
+     * [DeleteRoomRequest]); the native Room Owner Panel deletes locally
+     * until the backend rule follows the 2026-12-08 order.
+     */
+    suspend fun deleteRoom(roomId: String, userId: String): OkResponse?
+
+    /** `POST /api/rooms/:id/seat` — take/leave a seat (`seatIndex` null = leave). */
+    suspend fun setSeat(roomId: String, userId: String, seatIndex: Int?, micMuted: Boolean): OkResponse?
+
+    /** `POST /api/rooms/:id/members` — set/remove a room admin. */
+    suspend fun setRoomAdmin(roomId: String, actorUserId: String, targetUserId: String, admin: Boolean): OkResponse?
+
+    /** `POST /api/rooms/:id/members` — remove / ban a member. */
+    suspend fun removeRoomMember(roomId: String, actorUserId: String, targetUserId: String, ban: Boolean = false): OkResponse?
+
+    /** `GET /api/rooms/:id/controls` — seat controls state. */
+    suspend fun roomControls(roomId: String): RoomControlsResponse?
+
+    /** `POST /api/rooms/:id/controls` — seat actions (server decides locks, 409 `seat_locked`). */
+    suspend fun setRoomControl(
+        roomId: String,
+        userId: String,
+        action: String,
+        seatIndex: Int? = null,
+        targetUserId: String? = null,
+        enabled: Boolean? = null,
+        locked: Boolean? = null,
+        muted: Boolean? = null,
+        banned: Boolean? = null,
+        accepted: Boolean? = null,
+        micMode: String? = null,
+        vipOnly: Int? = null,
+    ): RoomControlResponse?
+
+    /** `POST /api/rooms/:id/seat-request` — request a seat. */
+    suspend fun requestRoomSeat(roomId: String, userId: String, seatIndex: Int): OkResponse?
+
+    /** `POST /api/rooms/:id/seat-request/resolve` — approve/reject a seat request. */
+    suspend fun resolveRoomSeatRequest(roomId: String, userId: String, targetUserId: String, approved: Boolean): OkResponse?
+
+    /** `GET /api/rooms/:id/settings` — room settings. */
+    suspend fun roomSettings(roomId: String): RoomSettingsResponse?
+
+    /** `POST /api/rooms/:id/settings` — save room settings. */
+    suspend fun saveRoomSettings(
+        roomId: String,
+        userId: String,
+        name: String,
+        seatCount: Int,
+        locked: Boolean,
+        announcement: String,
+        themeId: String = "dark",
+        groupPkEnabled: Boolean = false,
+        welcomeImageKey: String = "",
+        partyMode: String = "Friends-making Party",
+        roomMode: String = "voice",
+        seatThemeId: String = "royal-gold",
+    ): OkResponse?
+
+    /** `GET /api/rooms/:id/themes` — room themes (global + custom). */
+    suspend fun roomThemes(roomId: String): RoomThemesResponse?
+
+    /** `POST /api/rooms/:id/themes` — create a custom room theme. */
+    suspend fun createRoomTheme(
+        roomId: String,
+        name: String,
+        assetKey: String,
+        policyConfirmed: Boolean = true,
+        durationDays: Int = 7,
+        permanent: Boolean = false,
+    ): OkResponse?
+
+    /** `GET /api/rooms/:id/messages` — room chat + clear timestamps. */
+    suspend fun roomMessagesState(roomId: String): RoomMessagesResponse?
+
+    /** `POST /api/rooms/:id/messages` — send a room message (error `content_blocked` on filter hit). */
+    suspend fun sendRoomMessage(roomId: String, userId: String, text: String = "", imageKey: String? = null): SendRoomMessageResponse?
+
+    /** `POST /api/rooms/:id/messages/clear` — clear room chat (owner = everyone, admin = owner still sees). */
+    suspend fun clearRoomChat(roomId: String, userId: String): OkResponse?
+
+    /** `GET /api/rooms/:id/gift-events` — gift-event poll feed (6 s poll). */
+    suspend fun roomGiftEvents(roomId: String, after: Int, afterId: String = "", eventId: String = ""): RoomGiftEventsResponse?
+
+    /** `GET /api/rooms/:id/gift-ranking` — room gift ranking. */
+    suspend fun roomGiftRanking(roomId: String, period: String? = null): RoomGiftRankingResponse?
+
+    /** `GET /api/rankings?kind=&period=` — global rankings. */
+    suspend fun globalRanking(kind: String, period: String): GlobalRankingResponse?
+
+    /** `GET /api/rooms/:id/rocket-reward?level=` — rocket launch reward status. */
+    suspend fun roomRocketRewardStatus(roomId: String, rocketLevel: Int): RocketRewardResponse?
+
+    /** `POST /api/rooms/:id/rocket-reward/claim` — claim a rocket reward. */
+    suspend fun claimRoomRocketReward(roomId: String, rocketLevel: Int): RocketRewardResponse?
+
+    /** `GET /api/rooms/:id/blacklist` — room blacklist. */
+    suspend fun roomBlacklist(roomId: String): RoomBlacklistResponse?
+
+    /** `POST /api/rooms/:id/blacklist` — unblock (delete the ban). */
+    suspend fun unblockRoomMember(roomId: String, targetUserId: String): OkResponse?
+
+    /** `GET /api/rooms/:id/join-mode` — join mode (`direct` / `approval` / `prohibit`). */
+    suspend fun roomJoinMode(roomId: String): RoomJoinModeResponse?
+
+    /** `POST /api/rooms/:id/join-mode` — set the join mode. */
+    suspend fun setRoomJoinMode(roomId: String, joinMode: String): OkResponse?
+
+    /** `GET /api/rooms/:id/join-requests` — join approval queue. */
+    suspend fun roomJoinRequests(roomId: String): RoomJoinRequestsResponse?
+
+    /** `POST /api/rooms/:id/join-requests/:uid/resolve` — approve/reject a join request. */
+    suspend fun resolveJoinRequest(roomId: String, targetUserId: String, action: String): OkResponse?
+
+    /** `POST /api/rooms/:id/claim-reward` — owner onboarding reward (`room_name` +10,800 / `announcement` +16,200, once each). */
+    suspend fun claimRoomReward(roomId: String, type: String): ClaimRoomRewardResponse?
+
+    /** `POST /api/rooms/:id/report` — report a room. */
+    suspend fun reportRoom(roomId: String, userId: String, reason: String, details: String): OkResponse?
+
+    /** `GET /api/rooms/following?user_id=` — followed rooms. */
+    suspend fun followedRooms(userId: String): RoomListResponse?
+
+    /** `GET /api/rooms/:id/follow?user_id=` — room follow status. */
+    suspend fun roomFollowStatus(roomId: String, userId: String): RoomFollowStatusResponse?
+
+    /** `POST /api/rooms/:id/follow` — follow/unfollow a room. */
+    suspend fun setRoomFollow(roomId: String, userId: String, follow: Boolean): OkResponse?
+
+    /** `GET /api/rooms/:id/kick-status?user_id=` — whether the server recorded a kick marker. */
+    suspend fun roomKickStatus(roomId: String, userId: String): RoomKickStatusResponse?
+
+    /** `GET /api/banners` — active banners. */
+    suspend fun activeBanners(): BannersResponse?
+
+    /** `GET /api/banners/global` — cross-room banner feed (null = check failed, keep current queue). */
+    suspend fun globalBanners(): GlobalBannersResponse?
+
+    /** `GET /api/rooms/:id/bgm` — room now-playing BGM metadata (null when stopped). */
+    suspend fun getRoomBgm(roomId: String): RoomBgmResponse?
+
+    /** `POST /api/rooms/:id/bgm` — broadcast a song (metadata only; songs stay local). */
+    suspend fun broadcastRoomBgm(roomId: String, songTitle: String, singer: String): OkResponse?
+
+    /** `POST /api/rooms/:id/bgm/stop` — stop the BGM broadcast (broadcaster/owner/admin only, else 403). */
+    suspend fun stopRoomBgm(roomId: String): OkResponse?
+
+    /**
+     * `GET /api/rooms/:id/members` — members list, or null when the
+     * request failed. Same endpoint as [roomMembers]; the Worker
+     * answers 403 `room_membership_required` when the caller's own
+     * membership row is gone (kicked), so null here is the kick signal
+     * — unlike an empty list. Used only by the room screen's self-kick
+     * detection; other callers keep [roomMembers].
+     */
+    suspend fun roomMembersOrNull(roomId: String): RoomMembersResponse?
 }
 
 /**
@@ -370,6 +537,149 @@ internal interface BackendService {
 
     @POST("/api/id-level/rewards/claim")
     suspend fun claimIdLevelReward(@Body body: ClaimIdLevelRewardRequest): Response<OkResponse>
+
+    // -- Rooms core (Phase 9, group §2.3) -----------------------------------
+
+    @POST("/api/rooms/{id}/join")
+    suspend fun joinRoom(@Path("id") roomId: String, @Body body: JoinRoomRequest): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/leave")
+    suspend fun leaveRoom(@Path("id") roomId: String, @Body body: LeaveRoomRequest): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/delete")
+    suspend fun deleteRoom(@Path("id") roomId: String, @Body body: DeleteRoomRequest): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/seat")
+    suspend fun setSeat(@Path("id") roomId: String, @Body body: SetSeatRequest): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/members")
+    suspend fun setRoomAdmin(@Path("id") roomId: String, @Body body: RoomMemberAdminRequest): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/members")
+    suspend fun removeRoomMember(@Path("id") roomId: String, @Body body: RemoveRoomMemberRequest): Response<OkResponse>
+
+    @GET("/api/rooms/{id}/controls")
+    suspend fun roomControls(@Path("id") roomId: String): Response<RoomControlsResponse>
+
+    @POST("/api/rooms/{id}/controls")
+    suspend fun setRoomControl(@Path("id") roomId: String, @Body body: SetRoomControlRequest): Response<RoomControlResponse>
+
+    @POST("/api/rooms/{id}/seat-request")
+    suspend fun requestRoomSeat(@Path("id") roomId: String, @Body body: RequestRoomSeatRequest): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/seat-request/resolve")
+    suspend fun resolveRoomSeatRequest(@Path("id") roomId: String, @Body body: ResolveRoomSeatRequestRequest): Response<OkResponse>
+
+    @GET("/api/rooms/{id}/settings")
+    suspend fun roomSettings(@Path("id") roomId: String): Response<RoomSettingsResponse>
+
+    @POST("/api/rooms/{id}/settings")
+    suspend fun saveRoomSettings(@Path("id") roomId: String, @Body body: SaveRoomSettingsRequest): Response<OkResponse>
+
+    @GET("/api/rooms/{id}/themes")
+    suspend fun roomThemes(@Path("id") roomId: String): Response<RoomThemesResponse>
+
+    @POST("/api/rooms/{id}/themes")
+    suspend fun createRoomTheme(@Path("id") roomId: String, @Body body: CreateRoomThemeRequest): Response<OkResponse>
+
+    @GET("/api/rooms/{id}/messages")
+    suspend fun roomMessagesState(@Path("id") roomId: String): Response<RoomMessagesResponse>
+
+    @POST("/api/rooms/{id}/messages")
+    suspend fun sendRoomMessage(@Path("id") roomId: String, @Body body: SendRoomMessageRequest): Response<SendRoomMessageResponse>
+
+    @POST("/api/rooms/{id}/messages/clear")
+    suspend fun clearRoomChat(@Path("id") roomId: String, @Body body: ClearRoomChatRequest): Response<OkResponse>
+
+    @GET("/api/rooms/{id}/gift-events")
+    suspend fun roomGiftEvents(
+        @Path("id") roomId: String,
+        @Query("after") after: Int,
+        @Query("after_id") afterId: String,
+        @Query("event_id") eventId: String?,
+    ): Response<RoomGiftEventsResponse>
+
+    @GET("/api/rooms/{id}/gift-ranking")
+    suspend fun roomGiftRanking(
+        @Path("id") roomId: String,
+        @Query("period") period: String?,
+    ): Response<RoomGiftRankingResponse>
+
+    @GET("/api/rankings")
+    suspend fun globalRanking(
+        @Query("kind") kind: String,
+        @Query("period") period: String,
+    ): Response<GlobalRankingResponse>
+
+    @GET("/api/rooms/{id}/rocket-reward")
+    suspend fun roomRocketRewardStatus(
+        @Path("id") roomId: String,
+        @Query("level") rocketLevel: Int,
+    ): Response<RocketRewardResponse>
+
+    @POST("/api/rooms/{id}/rocket-reward/claim")
+    suspend fun claimRoomRocketReward(@Path("id") roomId: String, @Body body: ClaimRocketRewardRequest): Response<RocketRewardResponse>
+
+    @GET("/api/rooms/{id}/blacklist")
+    suspend fun roomBlacklist(@Path("id") roomId: String): Response<RoomBlacklistResponse>
+
+    @POST("/api/rooms/{id}/blacklist")
+    suspend fun unblockRoomMember(@Path("id") roomId: String, @Body body: UnblockRoomMemberRequest): Response<OkResponse>
+
+    @GET("/api/rooms/{id}/join-mode")
+    suspend fun roomJoinMode(@Path("id") roomId: String): Response<RoomJoinModeResponse>
+
+    @POST("/api/rooms/{id}/join-mode")
+    suspend fun setRoomJoinMode(@Path("id") roomId: String, @Body body: SetRoomJoinModeRequest): Response<OkResponse>
+
+    @GET("/api/rooms/{id}/join-requests")
+    suspend fun roomJoinRequests(@Path("id") roomId: String): Response<RoomJoinRequestsResponse>
+
+    @POST("/api/rooms/{id}/join-requests/{uid}/resolve")
+    suspend fun resolveJoinRequest(
+        @Path("id") roomId: String,
+        @Path("uid") targetUserId: String,
+        @Body body: ResolveJoinRequestRequest,
+    ): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/claim-reward")
+    suspend fun claimRoomReward(@Path("id") roomId: String, @Body body: ClaimRoomRewardRequest): Response<ClaimRoomRewardResponse>
+
+    @POST("/api/rooms/{id}/report")
+    suspend fun reportRoom(@Path("id") roomId: String, @Body body: ReportRoomRequest): Response<OkResponse>
+
+    @GET("/api/rooms/following")
+    suspend fun followedRooms(@Query("user_id") userId: String): Response<RoomListResponse>
+
+    @GET("/api/rooms/{id}/follow")
+    suspend fun roomFollowStatus(
+        @Path("id") roomId: String,
+        @Query("user_id") userId: String,
+    ): Response<RoomFollowStatusResponse>
+
+    @POST("/api/rooms/{id}/follow")
+    suspend fun setRoomFollow(@Path("id") roomId: String, @Body body: SetRoomFollowRequest): Response<OkResponse>
+
+    @GET("/api/rooms/{id}/kick-status")
+    suspend fun roomKickStatus(
+        @Path("id") roomId: String,
+        @Query("user_id") userId: String,
+    ): Response<RoomKickStatusResponse>
+
+    @GET("/api/banners")
+    suspend fun activeBanners(): Response<BannersResponse>
+
+    @GET("/api/banners/global")
+    suspend fun globalBanners(): Response<GlobalBannersResponse>
+
+    @GET("/api/rooms/{id}/bgm")
+    suspend fun getRoomBgm(@Path("id") roomId: String): Response<RoomBgmResponse>
+
+    @POST("/api/rooms/{id}/bgm")
+    suspend fun broadcastRoomBgm(@Path("id") roomId: String, @Body body: BroadcastRoomBgmRequest): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/bgm/stop")
+    suspend fun stopRoomBgm(@Path("id") roomId: String): Response<OkResponse>
 }
 
 /**
@@ -543,6 +853,175 @@ internal class BackendApiImpl(
 
     override suspend fun claimIdLevelReward(userId: String, level: Int): OkResponse? =
         safeCall { service.claimIdLevelReward(ClaimIdLevelRewardRequest(userId, level)) }
+
+    // -- Rooms core (Phase 9, group §2.3) -----------------------------------
+
+    override suspend fun joinRoom(roomId: String, userId: String, displayName: String, password: String?): OkResponse? =
+        safeCall { service.joinRoom(roomId, JoinRoomRequest(userId, displayName, password)) }
+
+    override suspend fun leaveRoom(roomId: String, userId: String): OkResponse? =
+        safeCall { service.leaveRoom(roomId, LeaveRoomRequest(userId)) }
+
+    override suspend fun deleteRoom(roomId: String, userId: String): OkResponse? =
+        safeCall { service.deleteRoom(roomId, DeleteRoomRequest(userId)) }
+
+    override suspend fun setSeat(roomId: String, userId: String, seatIndex: Int?, micMuted: Boolean): OkResponse? =
+        safeCall { service.setSeat(roomId, SetSeatRequest(userId, seatIndex, micMuted)) }
+
+    override suspend fun setRoomAdmin(roomId: String, actorUserId: String, targetUserId: String, admin: Boolean): OkResponse? =
+        safeCall {
+            service.setRoomAdmin(
+                roomId,
+                RoomMemberAdminRequest(actorUserId, targetUserId, if (admin) "set_admin" else "remove_admin"),
+            )
+        }
+
+    override suspend fun removeRoomMember(roomId: String, actorUserId: String, targetUserId: String, ban: Boolean): OkResponse? =
+        safeCall { service.removeRoomMember(roomId, RemoveRoomMemberRequest(actorUserId, targetUserId, ban)) }
+
+    override suspend fun roomControls(roomId: String): RoomControlsResponse? =
+        safeCall { service.roomControls(roomId) }
+
+    override suspend fun setRoomControl(
+        roomId: String,
+        userId: String,
+        action: String,
+        seatIndex: Int?,
+        targetUserId: String?,
+        enabled: Boolean?,
+        locked: Boolean?,
+        muted: Boolean?,
+        banned: Boolean?,
+        accepted: Boolean?,
+        micMode: String?,
+        vipOnly: Int?,
+    ): RoomControlResponse? = safeCall {
+        service.setRoomControl(
+            roomId,
+            SetRoomControlRequest(userId, action, seatIndex, targetUserId, enabled, locked, muted, banned, accepted, micMode, vipOnly),
+        )
+    }
+
+    override suspend fun requestRoomSeat(roomId: String, userId: String, seatIndex: Int): OkResponse? =
+        safeCall { service.requestRoomSeat(roomId, RequestRoomSeatRequest(userId, seatIndex)) }
+
+    override suspend fun resolveRoomSeatRequest(roomId: String, userId: String, targetUserId: String, approved: Boolean): OkResponse? =
+        safeCall { service.resolveRoomSeatRequest(roomId, ResolveRoomSeatRequestRequest(userId, targetUserId, approved)) }
+
+    override suspend fun roomSettings(roomId: String): RoomSettingsResponse? =
+        safeCall { service.roomSettings(roomId) }
+
+    override suspend fun saveRoomSettings(
+        roomId: String,
+        userId: String,
+        name: String,
+        seatCount: Int,
+        locked: Boolean,
+        announcement: String,
+        themeId: String,
+        groupPkEnabled: Boolean,
+        welcomeImageKey: String,
+        partyMode: String,
+        roomMode: String,
+        seatThemeId: String,
+    ): OkResponse? = safeCall {
+        service.saveRoomSettings(
+            roomId,
+            SaveRoomSettingsRequest(userId, name, seatCount, locked, announcement, themeId, groupPkEnabled, welcomeImageKey, partyMode, roomMode, seatThemeId),
+        )
+    }
+
+    override suspend fun roomThemes(roomId: String): RoomThemesResponse? =
+        safeCall { service.roomThemes(roomId) }
+
+    override suspend fun createRoomTheme(
+        roomId: String,
+        name: String,
+        assetKey: String,
+        policyConfirmed: Boolean,
+        durationDays: Int,
+        permanent: Boolean,
+    ): OkResponse? = safeCall {
+        service.createRoomTheme(roomId, CreateRoomThemeRequest(name, assetKey, policyConfirmed, durationDays, permanent))
+    }
+
+    override suspend fun roomMessagesState(roomId: String): RoomMessagesResponse? =
+        safeCall { service.roomMessagesState(roomId) }
+
+    override suspend fun sendRoomMessage(roomId: String, userId: String, text: String, imageKey: String?): SendRoomMessageResponse? =
+        safeCall { service.sendRoomMessage(roomId, SendRoomMessageRequest(userId, text, imageKey)) }
+
+    override suspend fun clearRoomChat(roomId: String, userId: String): OkResponse? =
+        safeCall { service.clearRoomChat(roomId, ClearRoomChatRequest(userId)) }
+
+    override suspend fun roomGiftEvents(roomId: String, after: Int, afterId: String, eventId: String): RoomGiftEventsResponse? =
+        safeCall { service.roomGiftEvents(roomId, after, afterId, eventId.ifEmpty { null }) }
+
+    override suspend fun roomGiftRanking(roomId: String, period: String?): RoomGiftRankingResponse? =
+        safeCall { service.roomGiftRanking(roomId, period) }
+
+    override suspend fun globalRanking(kind: String, period: String): GlobalRankingResponse? =
+        safeCall { service.globalRanking(kind, period) }
+
+    override suspend fun roomRocketRewardStatus(roomId: String, rocketLevel: Int): RocketRewardResponse? =
+        safeCall { service.roomRocketRewardStatus(roomId, rocketLevel) }
+
+    override suspend fun claimRoomRocketReward(roomId: String, rocketLevel: Int): RocketRewardResponse? =
+        safeCall { service.claimRoomRocketReward(roomId, ClaimRocketRewardRequest(rocketLevel)) }
+
+    override suspend fun roomBlacklist(roomId: String): RoomBlacklistResponse? =
+        safeCall { service.roomBlacklist(roomId) }
+
+    override suspend fun unblockRoomMember(roomId: String, targetUserId: String): OkResponse? =
+        safeCall { service.unblockRoomMember(roomId, UnblockRoomMemberRequest(targetUserId)) }
+
+    override suspend fun roomJoinMode(roomId: String): RoomJoinModeResponse? =
+        safeCall { service.roomJoinMode(roomId) }
+
+    override suspend fun setRoomJoinMode(roomId: String, joinMode: String): OkResponse? =
+        safeCall { service.setRoomJoinMode(roomId, SetRoomJoinModeRequest(joinMode)) }
+
+    override suspend fun roomJoinRequests(roomId: String): RoomJoinRequestsResponse? =
+        safeCall { service.roomJoinRequests(roomId) }
+
+    override suspend fun resolveJoinRequest(roomId: String, targetUserId: String, action: String): OkResponse? =
+        safeCall { service.resolveJoinRequest(roomId, targetUserId, ResolveJoinRequestRequest(action)) }
+
+    override suspend fun claimRoomReward(roomId: String, type: String): ClaimRoomRewardResponse? =
+        safeCall { service.claimRoomReward(roomId, ClaimRoomRewardRequest(type)) }
+
+    override suspend fun reportRoom(roomId: String, userId: String, reason: String, details: String): OkResponse? =
+        safeCall { service.reportRoom(roomId, ReportRoomRequest(userId, reason, details)) }
+
+    override suspend fun followedRooms(userId: String): RoomListResponse? =
+        safeCall { service.followedRooms(userId) }
+
+    override suspend fun roomFollowStatus(roomId: String, userId: String): RoomFollowStatusResponse? =
+        safeCall { service.roomFollowStatus(roomId, userId) }
+
+    override suspend fun setRoomFollow(roomId: String, userId: String, follow: Boolean): OkResponse? =
+        safeCall { service.setRoomFollow(roomId, SetRoomFollowRequest(userId, follow)) }
+
+    override suspend fun roomKickStatus(roomId: String, userId: String): RoomKickStatusResponse? =
+        safeCall { service.roomKickStatus(roomId, userId) }
+
+    override suspend fun activeBanners(): BannersResponse? =
+        safeCall { service.activeBanners() }
+
+    override suspend fun globalBanners(): GlobalBannersResponse? =
+        safeCall { service.globalBanners() }
+
+    override suspend fun getRoomBgm(roomId: String): RoomBgmResponse? =
+        safeCall { service.getRoomBgm(roomId) }
+
+    override suspend fun broadcastRoomBgm(roomId: String, songTitle: String, singer: String): OkResponse? =
+        safeCall { service.broadcastRoomBgm(roomId, BroadcastRoomBgmRequest(songTitle, singer)) }
+
+    override suspend fun stopRoomBgm(roomId: String): OkResponse? =
+        safeCall { service.stopRoomBgm(roomId) }
+
+    override suspend fun roomMembersOrNull(roomId: String): RoomMembersResponse? =
+        safeCall { service.roomMembers(roomId) }
 }
 
 /**
