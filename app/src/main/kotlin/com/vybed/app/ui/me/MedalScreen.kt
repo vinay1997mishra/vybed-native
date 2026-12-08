@@ -126,6 +126,68 @@ fun MedalScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Medal tiers — pure data + functions ONLY (Batch 3). Port of Flutter
+// `vip/vip_visual_assets.dart` `kMedalTypeLevels` /
+// `kAchievementMedalSlugs` / `medalTypeKeyForLevel` (Worker
+// `medal_types_catalog.js`). The screen above stays local-only
+// (VIP 1–18 + Rocket 1–18); these tables are the full medal series
+// the gallery uses: Wealth / Fan Club / Achievement / Family /
+// Charm / Noble / Room / Event. PK medals and Verified badges were
+// REMOVED by Mr. Wrong — they are NOT here.
+// ---------------------------------------------------------------------------
+
+/** Level counts per medal series. */
+val MEDAL_TYPE_LEVELS: Map<String, Int> = mapOf(
+    "wealth" to 18,
+    "fanclub" to 18,
+    "achievement" to 10,
+    "family" to 10,
+    "charm" to 18,
+    "noble" to 10,
+    "room" to 3,
+    "event" to 1,
+)
+
+/** The 6 achievement medals: (slug, display name), Lv.1–10 each. */
+val ACHIEVEMENT_MEDALS: List<Pair<String, String>> = listOf(
+    "active" to "Active Star",
+    "wealth" to "Wealth",
+    "live" to "Live Stream",
+    "livestar" to "Live Star",
+    "topgifter" to "Top Gifter",
+    "fanpower" to "Fan Power",
+)
+
+/** Slugs of the 6 achievement medals. */
+val ACHIEVEMENT_MEDAL_SLUGS: List<String> =
+    ACHIEVEMENT_MEDALS.map { it.first }
+
+/** Max level of a medal series (null for an unknown series). */
+fun medalMaxLevelForType(type: String): Int? =
+    MEDAL_TYPE_LEVELS[type.trim().lowercase()]
+
+/**
+ * R2 key of one medal image. [type] is wealth/fanclub/achievement/
+ * family/charm/noble/room/event; [level] is clamped to the series
+ * range. For achievement, [achievement] is the achievement slug
+ * (unknown slug falls back to "active"). For room, [level] is the
+ * rank 1–3 (Top 1/2/3). Null for an unknown series.
+ */
+fun medalTypeKeyForLevel(type: String, level: Int, achievement: String? = null): String? {
+    val series = type.trim().lowercase()
+    val max = MEDAL_TYPE_LEVELS[series] ?: return null
+    val safeLevel = level.coerceIn(1, max)
+    if (series == "room") return "medals/room-top$safeLevel.png"
+    if (series == "event") return "medals/event-base.png"
+    if (series == "achievement") {
+        val slug = (achievement ?: "active").trim().lowercase()
+        val safeSlug = if (ACHIEVEMENT_MEDAL_SLUGS.contains(slug)) slug else "active"
+        return "medals/achievement-$safeSlug-lv${safeLevel.toString().padStart(2, '0')}.png"
+    }
+    return "medals/$series-lv${safeLevel.toString().padStart(2, '0')}.png"
+}
+
 private data class MedalDetail(
     val title: String,
     val tier: String,

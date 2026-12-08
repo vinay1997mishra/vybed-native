@@ -420,8 +420,9 @@ fun FamilyDetailScreen(
                         }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    // Lucky wheel
-                    val spinsLeft = if (isMember) store.spinsLeftToday() else 3
+                    // Lucky wheel — non-members see the same 1-spin-a-day
+                    // rule as the store (WHEEL_SPINS_PER_DAY = 1).
+                    val spinsLeft = if (isMember) store.spinsLeftToday() else 1
                     Box(
                         modifier = Modifier
                             .weight(1f)

@@ -473,3 +473,23 @@ Flutter bug (screenshot): Weekly Rewards page par raw JSON `{"ok":false,"error":
 **Tests:** `Batch2IntegrationTest` (5 naye tests) + workers ke tests (b2-search 10 test files, b2-calls 34 tests, b2-roomgifts 75 tests, b2-roommisc 11 test files). Full verification CI par; fail ho to fix karke FULL suite starting se dobara.
 
 **Regression rule lagoo:** sirf intended files change hui (`git diff --stat` se verify — 22 files, Batch 2 integration + docs); Treasury wapas nahi aaya; "Saaky" 0; `NEXT-TINNI-NATIVE.md` + `__pycache__/` untracked hi rahenge, kabhi commit nahi.
+
+## 23. Batch 3 — Numbers fixes (function-match audit build, 2026-12-08 ~18:45 IST, branch `batch3-numbers`, PR #49)
+
+**Kya hua:** Pichle coordinator ne Batch 3 rok diya tha (system notice); parent ne `b3-numbers` branch ka content verify karke (diff stat + spins line khud check ki) aage badhne ka order diya. `b3-numbers` (base `21dcb42`) ko `batch3-numbers` (base `f50e108`) me merge kiya — clean merge, koi conflict nahi — phir spins fallback fix (`FamilyDetailScreen.kt:419`: non-member `else 3` → `else 1`, store ka `WHEEL_SPINS_PER_DAY = 1` rule), commit, push, PR #49.
+
+**Numbers (sab Flutter `family_rules.dart` / `vip_policy.dart` / `vip_visual_assets.dart` ya Worker `family_rules.js` se verify kiye, eyeball nahi):**
+- Family EXP table — 50-entry `FAMILY_LEVEL_EXP`, **50/50 exact match** vs Flutter (Lv1→2 = 1,783,000,000). Purana `level*1000` formula hata.
+- `familyLevelForExp`, `familyMemberLimit` (×1.5 rule, Lv1 60 … Lv50 495), `familyGiftExp` (1 coin = 1 EXP, same-family ×2, Lucky/rebate 10%), `familyGameExp` (100 coins = 1 EXP), `FAMILY_TASK_REWARDS` (signIn 405k/8.1k, stay20 1215k/8.1k, mic10 2025k/8.1k), `FAMILY_RANK_LADDER` (Worker se exact match), `familyRankForMonthlyExp`, `formatFamilyCoins` (%.2fM / %.2fK), `formatCountdown`, `compact`.
+- Wheel — 1 spin/day (pehle 3), 8 server segments + level factor (Worker se exact match), rank-scaled draws `familyWheelDrawsForRank` (5 + rank index); invented `wheelPrizesForLevel` hata.
+- Check-in — +405,000 EXP + 8,100 coins, once a day (pehle +100 coins/+50 EXP).
+- VIP — 6 missing privileges add hue (VIP Logo, Headframe, Display at the front, View Visitors, EXP Boost 1.1x, Chat Bubble) → 51/51; VIP policy functions (`friendLimit` etc.).
+- Medals — `MEDAL_TYPE_LEVELS` + `ACHIEVEMENT_MEDALS`/`ACHIEVEMENT_MEDAL_SLUGS` (Flutter se exact match); PK medals / Verified badges nahi hain (Mr. Wrong ne hataye the).
+
+**Audit update (row-level, per-row mapping ke saath):** `FUNCTION-MATCH-AUDIT.md` me **15 rows flipped MISSING/PARTIAL → PRESENT** (11 MISSING, 4 PARTIAL — har ek value verify karke). Totals ab: **886 rows — PRESENT 299 (33.7%) · PARTIAL 355 (40.1%) · MISSING 231 (26.1%) · NOT IN APP 1**. Deltas: §5 +13 (45→58), §6 +2 (25→27). Baaki PARTIAL gaps (update kiye, flip nahi): `has_spun` absent, wheel segment values UI me listed nahi, no win animation, rank name from server absent.
+
+**Tests:** `FamilyRulesTest` (232 lines), `FamilyWiringTest` updates, `MedalTiersTest`, `VipDataTest` — numbers ke liye behavior-proving tests. Full verification CI par; fail ho to fix karke FULL suite starting se dobara.
+
+**Regression rule lagoo:** sirf intended files change hui (`git diff --stat` se verify — 8 files: FamilyData, FamilyDetailScreen, MedalScreen, VipData + 4 test files); Treasury wapas nahi aaya; "Saaky" 0; `NEXT-TINNI-NATIVE.md` + `__pycache__/` untracked hi rahenge, kabhi commit nahi.
+
+**Note:** PR #48 (`fix-firebase-crash`, dusre agent ka) bhi open tha jab PR #49 bana — uska ek hi file hai (`MainActivity.kt`), mere 8 files se koi overlap nahi, isliye koi conflict risk nahi. Merge order parent ke paas hai.

@@ -7,9 +7,9 @@
 **Native:** `~/workspace/vybed-native-kotlin/app/src/main/kotlin/com/vybed/app/`
 **Status key:** PRESENT = native equivalent exists and behaves the same · PARTIAL = exists but a material part is missing (most often: UI exists local-only, matching `BackendApi` endpoint never called) · MISSING = no equivalent found by grep.
 
-## Grand totals — 886 rows (regex recount, Batch 2, 2026-12-08 ~18:30 IST)
+## Grand totals — 886 rows (regex recount, Batch 3, 2026-12-08 ~18:45 IST)
 
-**Batch 2 recount (2026-12-08 ~18:30 IST):** 60 rows flipped MISSING/PARTIAL → PRESENT (git diff shows exactly 60 added `PRESENT` lines). Counts here are a regex recount of `| STATUS |` cells in this file, excluding 2 header lines: **886 data rows — PRESENT 284 (32.0%) · PARTIAL 359 (40.5%) · MISSING 242 (27.3%) · NOT IN APP 1** (the Treasury row; §7). The audit-time recorded total was 889 (226/370/293); the regex recount of HEAD already found 886 data rows (224/369/292 + 1 NOT IN APP) — a pre-existing 3-row method gap, mostly in §4 (its own subtotal table says 209 rows, the grand table said 215, regex finds 212) and §5/§6/§7 baselines (recorded PRESENT counts there are 1–3 higher than the regex recount of HEAD). The 60 flips are exact; the gap is in the original counting, not in the flips. Per-section deltas vs audit time: §1 +8 PRESENT (13→21), §2 +1 (14→15), §3 +16 (20→36), §4 +5 (73→78 regex baseline), §5 +10 (35→45 regex baseline), §6 +7 (18→25 regex baseline), §7 +13 (51→64 regex baseline).
+**Batch 3 recount (2026-12-08 ~18:45 IST):** 15 rows flipped MISSING/PARTIAL → PRESENT (11 MISSING, 4 PARTIAL — each verified against Flutter `family_rules.dart` / `vip_policy.dart` / `vip_visual_assets.dart` or Worker `family_rules.js`, values compared, not eyeballed). Counts here are a regex recount of `| STATUS |` cells in this file, excluding 2 header lines: **886 data rows — PRESENT 299 (33.7%) · PARTIAL 355 (40.1%) · MISSING 231 (26.1%) · NOT IN APP 1** (the Treasury row; §7). Per-section deltas vs Batch 2: §5 +13 PRESENT (45→58), §6 +2 PRESENT (25→27). **Batch 2 recount (2026-12-08 ~18:30 IST):** 60 rows flipped MISSING/PARTIAL → PRESENT (git diff shows exactly 60 added `PRESENT` lines). Counts here are a regex recount of `| STATUS |` cells in this file, excluding 2 header lines: **886 data rows — PRESENT 284 (32.0%) · PARTIAL 359 (40.5%) · MISSING 242 (27.3%) · NOT IN APP 1** (the Treasury row; §7). The audit-time recorded total was 889 (226/370/293); the regex recount of HEAD already found 886 data rows (224/369/292 + 1 NOT IN APP) — a pre-existing 3-row method gap, mostly in §4 (its own subtotal table says 209 rows, the grand table said 215, regex finds 212) and §5/§6/§7 baselines (recorded PRESENT counts there are 1–3 higher than the regex recount of HEAD). The 60 flips are exact; the gap is in the original counting, not in the flips. Per-section deltas vs audit time: §1 +8 PRESENT (13→21), §2 +1 (14→15), §3 +16 (20→36), §4 +5 (73→78 regex baseline), §5 +10 (35→45 regex baseline), §6 +7 (18→25 regex baseline), §7 +13 (51→64 regex baseline).
 
 | Area | Rows | PRESENT | PARTIAL | MISSING |
 |---|---|---|---|---|
@@ -17,10 +17,10 @@
 | §2 Room core — seats / chat / voice / lifecycle / entry | 100 | 15 | 49 | 36 |
 | §3 Message / DM / Calls / Notifications | 84 | 36 | 24 | 24 |
 | §4 Gifts catalogue / Games / VIP / Store / Rankings / Rocket / shared widgets | 212 | 78 | 70 | 64 |
-| §5 Family / CP / Social | 171 | 45 | 81 | 45 |
-| §6 Login / Me / Profile / Settings / Wallet / Economy | 103 | 25 | 46 | 32 |
+| §5 Family / CP / Social | 171 | 58 | 78 | 35 |
+| §6 Login / Me / Profile / Settings / Wallet / Economy | 103 | 27 | 45 | 31 |
 | §7 Room gifts / BGM / KTV / Room tools / owner / admin / in-room games | 138 | 64 | 57 | 16 |
-| **TOTAL** | **886** | **284 (32.0%)** | **359 (40.5%)** | **242 (27.3%)** |
+| **TOTAL** | **886** | **299 (33.7%)** | **355 (40.1%)** | **231 (26.1%)** |
 
 **Totals correction (coordinator recount):** the 7 child agents' own subtotal lines summed to 878 (218/373/287), but a recount of the status cells actually present in this file's tables gives **889 (226/370/293)** — §4's table holds 215 rows (not 209), §5's holds 171 (not 168), §7's holds 138 (not 136), §6's holds 103 rows with one row's status as MISSING where its subtotal line said PARTIAL (21/47/35, not 21/48/34). The recount above is authoritative; the children's per-section subtotal lines are left as written and the difference is recorded here, not hidden.
 
@@ -630,7 +630,7 @@ Supporting subtotal: **PRESENT 0 / PARTIAL 1 / MISSING 1** (2 rows)
 |---|---|---|---|---|---|---|
 | 129 | `maxLevel = 18` | vip_policy.dart:41 | `VipData.MAX_LEVEL = 18` | ui/me/VipData.kt:11 | PRESENT | Exact. |
 | 130 | `levels` EXP ladder (450 … 1,500,000; $×150) | vip_policy.dart:57 | `VipCatalog.totalExpForLevel()` | ui/me/VipCatalog.kt:186 | PRESENT | Same cumulative EXP values. |
-| 131 | `privileges` list (51 items) | vip_policy.dart:78 | `VipData.privileges` (45 items) | ui/me/VipData.kt:44 | PARTIAL | 45/51 — missing: VIP Logo, Headframe, Display at the front, View Visitors, EXP Boost 1.1x, Chat Bubble (all minLevel 1–2). |
+| 131 | `privileges` list (51 items) | vip_policy.dart:78 | `VipData.privileges` (51 items) | ui/me/VipData.kt:44 | PRESENT | 51/51 — all present incl. the 6 L1–2 items (Batch 3, verified vs Flutter). |
 | 132 | `ruleFor()` / `unlockedAt()` | vip_policy.dart:143,148 | `privilegesFor()` / `appliesTo()` | ui/me/VipData.kt:privilegesFor | PRESENT | Same filtering incl. maxLevel. |
 | 133 | `freeSayHiUses = 4`, `freeSayHiMaxWords = 30` | vip_policy.dart:42 | `MeLocalStore.SAY_HI_FREE_PER_DAY`, word-count check; `SayHiScreen` | ui/me/MeLocalStore.kt:54,291; SayHiScreen.kt:41,57 | PRESENT | 4/day, 30 words enforced locally; `BackendApi.sendVipSayHi` (BackendApi.kt:477) also present. |
 | 134 | `friendLimit()` / `friendBonus()` | vip_policy.dart:151,153 | `VipStatus.friendLimit` field only | data/api/ModelsGifts.kt:670 | PARTIAL | Server field exists; no local function. |
@@ -654,7 +654,7 @@ Supporting subtotal: **PRESENT 0 / PARTIAL 1 / MISSING 1** (2 rows)
 | 147 | `vipTagAnimals` + `vipTagKeys` | vip_visual_assets.dart:436,458 | `VipCatalog.tags()` | ui/me/VipCatalog.kt:97 | PRESENT | 18 tags present (name/animal only, no R2 keys). |
 | 148 | `vipMedalAnimals` + `vipMedalKeys` (shield 1–4) | vip_visual_assets.dart:485,493 | `VipCatalog.vipMedals()` (shield ≤4) | ui/me/VipCatalog.kt:106 | PRESENT | 18 medals, shield rule kept. |
 | 149 | `rocketMedalKeyForLevel()` / `rocketMedalUrlForLevel()` | vip_visual_assets.dart:534,540 | `VipCatalog.rocketMedals()` + `VipData.rocketTier()` (tier names only) | ui/me/VipCatalog.kt:112; VipData.kt:rocketTier | PARTIAL | Tier names present; no R2 medal keys/URLs. |
-| 150 | `kMedalTypeLevels` / `kAchievementMedalSlugs` (6 achievement medals × Lv.1–10) | vip_visual_assets.dart:555,567 | — none in VipCatalog | — | MISSING | No achievement-medal type/level table (native `MedalScreen` is a separate local list). |
+| 150 | `kMedalTypeLevels` / `kAchievementMedalSlugs` (6 achievement medals × Lv.1–10) | vip_visual_assets.dart:555,567 | `MEDAL_TYPE_LEVELS` + `ACHIEVEMENT_MEDALS` / `ACHIEVEMENT_MEDAL_SLUGS` | ui/me/MedalScreen.kt:125+ | PRESENT | Exact port (Batch 3, values verified vs Flutter). |
 | 151 | `GiftRibbonTier` / `GiftRibbonStyle` / `giftRibbonStyles` / `GiftRibbonPanelColors` | vip_visual_assets.dart:813,815,830,937 | `GiftRibbon` model + banner | data/api/ModelsGifts.kt:102; ui/room/GiftRibbon.kt | PRESENT | Batch 2: ribbon banner built + published from `RoomViewModel.applyGiftSend`. |
 | 152 | `vipProfileCardAnimAnimals` / `StillAnimals` / `FrameAnimAnimals` | vip_visual_assets.dart:1030,1051,1155 | `VipCatalog.profileCards()` (animated flag only) | ui/me/VipCatalog.kt:174 | PARTIAL | 18 profile cards listed; no anim/still/frame-anim animal maps or video keys. |
 | 153 | `vipBadgeAnimals` / `vipBadgeAnimationMs` | vip_visual_assets.dart:1247,1278 | — none | — | MISSING | No badge animal/animation table. |
@@ -792,14 +792,14 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | `FamilyDetailScreen` | `family_detail_screen.dart:26` | `FamilyDetailScreen` | `FamilyDetailScreen.kt:71` | PARTIAL | Exists, local-only placeholder family, no server load |
 | `_load` (familyDetail+familyTasks+drawRecords) | `:112` | — (API only) | `BackendApi.kt:940,946,989` | PARTIAL | Client ready; no UI call site, screen never loads from server |
 | `_family` / `_isMember` getters | `:136` / `:141` | `Family` param + `isMember` check | `FamilyDetailScreen.kt:71` | PRESENT | Local equivalent |
-| `_wheel` getters (spins/draws/topPrize/has_spun) | `:143-152` | `FamilyWheelState` + `spinsLeftToday()` | `ModelsFamily.kt:231`, `FamilyData.kt:679` | PARTIAL | Local 3 spins/day; no server `draws_left` by monthly rank, no `has_spun` |
-| `_wheelSegments` (8 server segments) | `:158` | `wheelPrizesForLevel()` | `FamilyData.kt:159` | PARTIAL | Invented 5 prizes (100–20,000) vs 8 server-driven segments |
+| `_wheel` getters (spins/draws/topPrize/has_spun) | `:143-152` | `FamilyWheelState` + `spinsLeftToday()` | `ModelsFamily.kt:231`, `FamilyData.kt:679` | PARTIAL | Spins now 1/day (store rule) + rank-scaled draws via `familyWheelDrawsForRank` (Batch 3); server `has_spun` still absent |
+| `_wheelSegments` (8 server segments) | `:158` | `familyLuckyWheelSegmentsForLevel()` + `FAMILY_LUCKY_WHEEL_BASE_SEGMENTS` | `FamilyData.kt:440+` | PRESENT | 8 server segments + level factor, values verified vs Worker family_rules.js (Batch 3); invented `wheelPrizesForLevel` removed. |
 | `_asInt` | `:164` | inline parsing | — | PARTIAL | No shared helper, parsing done inline |
 | `_formatNumber` (B/M/K) | `:166` | — | — | MISSING | Native shows raw numbers; no B/M/K formatter anywhere |
 | `_lastSeenLabel` (Today/1 day ago/Never) | `:174` | — | — | MISSING | `FamilyMember` has no `lastSeenAt` field (`FamilyData.kt:46`) |
 | `_showMessage` | `:182` | `notice()` lambdas | `FamilyDetailScreen.kt:76` | PRESENT | Local snackbar equivalent |
 | `_join` | `:187` | `FamilyStore.joinFamily()` | `FamilyData.kt:579` | PARTIAL | Instant local join; no `requestFamilyJoin` call, no joined-vs-applied distinction |
-| `_checkIn` | `:204` | `FamilyStore.checkIn()` | `FamilyData.kt:638` | PARTIAL | Local +100 coins/+50 EXP vs server +405,000 EXP +8,100 coins |
+| `_checkIn` | `:204` | `FamilyStore.checkIn()` | `FamilyData.kt:1525` | PRESENT | Server values now: +405,000 EXP + 8,100 coins, once a day (Batch 3, verified). |
 | `_spin` | `:215` | `FamilyStore.spinWheel()` | `FamilyData.kt:657` | PARTIAL | Local random prize; no 5-turn landing animation, no `already_spun`/`no_draws_left` errors, no records refresh |
 | `_scrollToWheel` | `:290` | — | — | MISSING | Wheel is inline in native, no scroll-to-wheel action |
 | `_openMonthlyRanking` | `:301` | `FamilyRoute.Monthly` | `FamilyScreen.kt:79` | PRESENT | Local route exists |
@@ -809,12 +809,12 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | `_buildCover` | `:501` | header/cover block | `FamilyDetailScreen.kt:108-155` | PARTIAL | No cover shine sweep, no server cover image |
 | `_buildHead` (rank/member/tag pills + notice) | `:685` | header pills | `FamilyDetailScreen.kt:206-270` | PARTIAL | Rank is placeholder `Rank #n`; family notice text not displayed |
 | `_pill` | `:743` | inline chips | `FamilyDetailScreen.kt:149-162` | PRESENT | Local equivalent |
-| `_buildLevelCard` | `:764` | Level + EXP section | `FamilyDetailScreen.kt:206-270` | PARTIAL | EXP bar uses wrong `level*1000` table; rank name from server absent |
+| `_buildLevelCard` | `:764` | Level + EXP section | `FamilyDetailScreen.kt:206-270` | PARTIAL | EXP bar now uses the 50-entry table (Batch 3); rank name from server still absent |
 | `_buildStats` (Rank/Members/EXP row) | `:878` | — | — | MISSING | No stats row in native detail screen |
 | `_buildActions` (Check-in/Wheel/Members/Room) | `:924` | check-in + wheel + shortcuts + room card inline | `FamilyDetailScreen.kt:333,599,270` | PARTIAL | Same actions, different layout, all local-only |
 | `_buildTasksCard` | `:991` | Tasks section | `FamilyDetailScreen.kt:518-599` | PARTIAL | 4 invented local tasks vs 6 server rows (signIn/stay20/mic10/gift/game) |
 | `_taskRow` | `:1090` | task row | `FamilyDetailScreen.kt:518-599` | PRESENT | Local row UI with progress/claim |
-| `_buildWheelCard` | `:1146` | wheel section | `FamilyDetailScreen.kt:333-433` | PARTIAL | Local 3 spins, invented prizes, no segment values listed under wheel, no win animation |
+| `_buildWheelCard` | `:1146` | wheel section | `FamilyDetailScreen.kt:333-433` | PARTIAL | Spins 1/day + 8 server segments (Batch 3); segment values not listed under wheel, no win animation |
 | `_buildRecordsCard` (Lucky Draw Records) | `:1344` | `FamilyRecordsScreen` + `LuckyDrawRecordsCard` | `ui/family/FamilyScreen.kt` / `ui/family/LuckyDrawRecordsCard.kt:47` | PRESENT | Batch 2: records screen wired from detail; server rows when connected, empty state until then. |
 | `_buildMembersCard` (+ search filter) | `:1402` | Top members section | `FamilyDetailScreen.kt:433-518` | PARTIAL | Top members present; no member search filter |
 | `_buildRoomCard` | `:1510` | `FamilyRoomCard` | `FamilyDetailScreen.kt:845` | PARTIAL | Local link room; no live member count, no real enter |
@@ -891,9 +891,9 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | Flutter name | Flutter file:line | Native equivalent | Native file:line | Status | Gap note |
 |---|---|---|---|---|---|
 | `TopFamiliesScreen` | `top_families_screen.dart:27` | `TopFamiliesScreen` | `TopFamiliesScreen.kt:80` | PARTIAL | Exists, local placeholder ranks only |
-| `formatCountdown` | `:49` | — | — | MISSING | No countdown |
+| `formatCountdown` | `:49` | `formatCountdown()` | `FamilyData.kt:410` | PRESENT | Ported (Batch 3). |
 | `familyLevelOf` | `:60` | placeholder `level` directly | `TopFamiliesScreen.kt:65` | PARTIAL | Level shown as stored; no EXP→level mapping |
-| `compact` | `:69` | — | — | MISSING | No compact formatter |
+| `compact` | `:69` | `compact()` | `FamilyData.kt:421` | PRESENT | Ported (Batch 3). |
 | `_load` (familyList local/global + hasFamily) | `:117` | `placeholderFamilyRanks()` | `TopFamiliesScreen.kt:65` | PARTIAL | Local; no country scope, no server load |
 | `_visibleRows` (search filter) | `:133` | — | — | MISSING | No search in native top families |
 | `_create` | `:143` | — | — | MISSING | No create button in native TopFamiliesScreen |
@@ -920,19 +920,19 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 
 | Flutter name | Flutter file:line | Native equivalent | Native file:line | Status | Gap note |
 |---|---|---|---|---|---|
-| `familyLevelExp` table + `familyLevelForExp` (Lv1→2 = 1,783,000,000; Lv17 = 157,125,000,000) | `family_rules.dart:14` / `:31` | `expForNextLevel()` = `level*1000` | `FamilyData.kt:136` | MISSING | Wrong formula; 50-entry geometric table entirely absent |
-| `familyMemberLimit` (Lv1 60 … Lv50 495) | `:48` | — | — | MISSING | No member-limit function in native |
+| `familyLevelExp` table + `familyLevelForExp` (Lv1→2 = 1,783,000,000; Lv17 = 157,125,000,000) | `family_rules.dart:14` / `:31` | `FAMILY_LEVEL_EXP` (50 entries) + `familyLevelForExp()` | `FamilyData.kt:217+` | PRESENT | 50-entry table verified 50/50 vs Flutter family_rules.dart (Batch 3). |
+| `familyMemberLimit` (Lv1 60 … Lv50 495) | `:48` | `familyMemberLimit()` | `FamilyData.kt` | PRESENT | Exact port incl. ×1.5 rule (Lv1 60 … Lv50 495, verified vs Flutter). |
 | `familyDeputyLimit` | `:55` | `roleCapsForLevel()` | `FamilyData.kt:139` | PARTIAL | Caps table present (Manager/Admin), deputy concept replaced by Manager/Admin caps |
 | `familyUpgradeVaultReward` | `:63` | `familyUpgradeVaultReward()` | `FamilyData.kt:174` | PRESENT | Exact port, values match |
 | `familyMonthlyVaultReward` | `:81` | `familyMonthlyVaultReward()` | `FamilyData.kt:192` | PRESENT | Exact port |
-| `familyGiftExp` (1 coin = 1 EXP, same-family ×2, Lucky 10%) | `:100` | — | — | MISSING | No gift-EXP function in native |
-| `familyGameExp` (100 coins = 1 EXP) | `:108` | — | — | MISSING | No game-EXP function in native |
-| `familyTaskRewards` (signIn 405k EXP/8.1k coins; stay20; mic10) | `:92` | `defaultFamilyTasks()` | `FamilyData.kt:307` | MISSING | Invented tasks (check-in/wheel/post/room, 50–100 coins); server rewards absent |
+| `familyGiftExp` (1 coin = 1 EXP, same-family ×2, Lucky 10%) | `:100` | `familyGiftExp()` | `FamilyData.kt` | PRESENT | Exact port (1 coin = 1 EXP, same-family ×2, Lucky/rebate 10%). |
+| `familyGameExp` (100 coins = 1 EXP) | `:108` | `familyGameExp()` | `FamilyData.kt` | PRESENT | Exact port (100 coins = 1 EXP). |
+| `familyTaskRewards` (signIn 405k EXP/8.1k coins; stay20; mic10) | `:92` | `FAMILY_TASK_REWARDS` + `defaultFamilyTasks()` uses it | `FamilyData.kt:339,653` | PRESENT | Server rewards now (signIn 405k/8.1k, stay20 1215k/8.1k, mic10 2025k/8.1k, verified vs Flutter). |
 | `familyWeeklyEligibilityCoins` (7,200,000) | `:116` | `FAMILY_WEEKLY_ELIGIBILITY_COINS` | `FamilyData.kt:236` | PRESENT | Exact |
 | `familyWeeklyTiers` (148.5M/315M/765M) | `:119` | `FAMILY_WEEKLY_TIERS` | `FamilyData.kt:236` | PRESENT | Exact, incl. 37,875,000 leader coins |
 | `familyWeeklyTopCoins` (top 15) | `:127` | `familyWeeklyTopCoins()` | `FamilyData.kt:245` | PRESENT | Exact, incl. interpolation |
-| `familyRankLadder` + `familyRankForMonthlyExp` (Iron III…Diamond I) | `:140` / `:163` | — | — | MISSING | No rank ladder; native shows only `Rank #n` |
-| `formatFamilyCoins` (58876.59M / 710.00K) | `:186` | — | — | MISSING | No family coin formatter in native |
+| `familyRankLadder` + `familyRankForMonthlyExp` (Iron III…Diamond I) | `:140` / `:163` | `FAMILY_RANK_LADDER` + `familyRankForMonthlyExp()` | `FamilyData.kt:352` | PRESENT | Exact port, ladder verified vs Worker family_rules.js. |
+| `formatFamilyCoins` (58876.59M / 710.00K) | `:186` | `formatFamilyCoins()` | `FamilyData.kt` | PRESENT | Exact port (%.2fM / %.2fK). |
 | `familyRulesSections` (12 Q&A) | `:200` | `familyRulesSections` (11 entries) | `ui/family/FamilyRulesScreen.kt` | PRESENT | Batch 2: rules text ported verbatim; Flutter has 11 entries, not 12. |
 
 ## 10. Family vault (Flutter: `familyVault` API + vault line in tasks card → `ui/family/FamilyVaultScreen.kt`)
@@ -953,7 +953,7 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 | Weekly popup on launch | — (Flutter weekly popup) | `WeeklyRewardsPopup` | `FamilyWeeklyPopup.kt:64` | PARTIAL | Popup composable exists; launch wiring not verified in any caller |
 | Week window Mon 00:00–Sun 23:59 UTC+3 | `family_rules.dart:116` | `familyWeekWindowMillis()` | `FamilyData.kt:264` | PRESENT | Exact |
 | Progress to next tier (my weekly gifts) | `family_rules.dart:119` | progress section | `FamilyWeeklyScreen.kt:156` | PARTIAL | Local progress from local transactions only |
-| Draws left by monthly rank (Iron III 5 draws, +1/rank) | `ModelsFamily.kt:45` (doc) | fixed 3 spins/day | `FamilyData.kt:679` | PARTIAL | Fixed local limit; no rank-scaled draws |
+| Draws left by monthly rank (Iron III 5 draws, +1/rank) | `ModelsFamily.kt:45` (doc) | `familyWheelDrawsForRank()` | `FamilyData.kt:496` | PRESENT | 5 + rank index, verified vs Worker (Iron III 5 draws, +1/rank). |
 
 ## 12. Family check-in / tasks / trends (detail screen)
 
@@ -1038,12 +1038,12 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 |---|---|---|---|---|---|
 | Roles Owner > Manager > Admin > Member | `infra/family_rules.dart` + `ModelsFamily.kt:29` | `FamilyRole` (OWNER 4 / MANAGER 3 / ADMIN 2 / MEMBER 1) | `FamilyData.kt:38` | PRESENT | All 4 roles; native UI supports Manager promotion, Flutter UI only leader/admin |
 | Caps per level (L1 0/1 … L50 10/30) | `family_rules.dart:55` + memory | `roleCapsForLevel()` table (1→0/1, 2→1/3, 5→2/5, 10→3/10, 15→3/12, 20→4/14, 30→5/18, 40→5/21, 50→10/30) | `FamilyData.kt:139` | PRESENT | Exact table, enforced in `changeRole` (`FamilyData.kt:778`) |
-| Levels 1–50 EXP table | `family_rules.dart:14-50` | `expForNextLevel()` | `FamilyData.kt:136` | MISSING | See §9 row 1: `level*1000` vs 50-entry table — level-up cost is wrong by ~6 orders of magnitude |
+| Levels 1–50 EXP table | `family_rules.dart:14-50` | `FAMILY_LEVEL_EXP` | `FamilyData.kt:217` | PRESENT | Fixed by Batch 3 — see §9 row 1. |
 | Member limit per level | `family_rules.dart:48` | — | — | MISSING | See §9 row 2 |
 
 **§5 totals: 168 rows — PRESENT 32 · PARTIAL 83 · MISSING 53**
 
-**Top gaps to fix first:** 1. Wire the UI to `BackendApi` — every family/CP/social screen is local-only; the client is complete, but no screen calls it (~30 PARTIAL rows → PRESENT). 2. EXP table is wrong — `expForNextLevel = level*1000` vs Flutter's 50-entry table (Lv1→2 needs 1,783,000,000 EXP); also missing `familyLevelExp`, `familyRankLadder`, `familyMemberLimit`, `familyGiftExp`, `familyGameExp`, `familyTaskRewards`, `formatFamilyCoins`. 3. Whole screens missing: profile `TrendsScreen`, `WealthLevelScreen`, `TaskScreen`, family rules screen, family rename + edit-notice, Lucky Draw Records card, monthly countdown + Charm/Wealth kinds, Top Families scope/search/dialog/help, create-family logo/cost/free-rule, feedback screenshot + submit + device info. 4. CP level system missing in UI (no level/intimacy/love-days display, no 150M→250M→+100M target math). 5. Wheel/check-in/tasks numbers wrong (check-in +100/+50 vs +405,000 EXP +8,100 coins; wheel 3 spins/day, 5 invented prizes vs 8 server segments, rank-scaled draws; 4 invented tasks vs 6 server rows). 6. H5 family pages are placeholders (`example.com`). 7. Native extras beyond Flutter (local-only): full `FamilyVaultScreen`, Manager promote/demote, CP memory delete, weekly claim persistence.
+**Top gaps to fix first (Batch 3 done 2026-12-08 — items 2 and 5 fixed):** 1. Wire the UI to `BackendApi` — every family/CP/social screen is local-only; the client is complete, but no screen calls it (~30 PARTIAL rows → PRESENT). 2. ~~EXP table is wrong~~ **FIXED (Batch 3, PR #49):** 50-entry `FAMILY_LEVEL_EXP` table (verified 50/50 vs Flutter), `familyLevelForExp`, `familyRankLadder`, `familyMemberLimit`, `familyGiftExp`, `familyGameExp`, `familyTaskRewards`, `formatFamilyCoins`, `formatCountdown`, `compact` — all ported + verified. 3. Whole screens missing: profile `TrendsScreen`, `WealthLevelScreen`, `TaskScreen`, family rules screen, family rename + edit-notice, Lucky Draw Records card, monthly countdown + Charm/Wealth kinds, Top Families scope/search/dialog/help, create-family logo/cost/free-rule, feedback screenshot + submit + device info. 4. CP level system missing in UI (no level/intimacy/love-days display, no 150M→250M→+100M target math). 5. ~~Wheel/check-in/tasks numbers wrong~~ **FIXED (Batch 3, PR #49):** check-in +405,000 EXP +8,100 coins; wheel 1 spin/day, 8 server segments + level factor, rank-scaled draws; 6 tasks with server rewards. 6. H5 family pages are placeholders (`example.com`). 7. Native extras beyond Flutter (local-only): full `FamilyVaultScreen`, Manager promote/demote, CP memory delete, weekly claim persistence.
 
 ---
 
@@ -1362,7 +1362,7 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 
 **Batch 2 — pure-local builds (no server needed):** Global Search screen (rooms + users, 350ms debounce, min 2 chars); `PublicProfileScreen` (follow, chat, report/block, cover, medal strip, stats, intimacy tab, room chip — unblocks Blocklist row-tap + CP partner profile); 1-to-1 `DirectCallScreen` + incoming-call dialog/poll + call-settings screen + in-app ringtone player/preview; gift count selector (1/7/77/177/777/7777) + combo timer + gift ribbon banner + month top-gifter chip/banner; BGM song search/import/remove/persist + song-count cap + queue add + give-up + seat-down pause + persistent music bar + equalizer icon; join-request review UI; room blacklist page (unblock + chat-ban toggle); Score List sheet; full Rocket level page + per-rank rewards + help/records + rocket-fly H5; Lucky pouch fetch; H5 games overlay (75%); mention autocomplete + local message cache + auto-scroll + chat message options + image send + seat reactions + room-info dialog + generic top-banner queue (gift/rocket/game/VIP kinds) + welcome-owner row + owner red-home / admin blue-person tags on seats + chat; HomeShell launch behaviours (weekly sign-in, VIP daily reward, welcome pack, invite-code prompt, 30s CP poll); banner system (owner banners, `room:`/https routing, 5s auto-slide); create-room photo picker + room-type chips + VIP seat cap; recents recording; draggable circular minimized bubble; Tasks / Trends / Wealth screens; family rules screen + rename + edit-notice + Lucky Draw Records card + monthly countdown + Charm/Wealth kinds + Top Families scope/search/dialog/help + create-family logo/cost/free-rule; CP level/intimacy/love-days UI + 150M→250M→+100M target math + CP rules; feedback screenshot + submit; Sharing screen; friends list; cover photo + bio + media tiles + 3-change limits in ProfileEdit; 5 granular notification toggles; Props (cosmetics) bag with equip; Medal gallery remaining ~13 tab groups; VIP 6 missing privileges (VIP Logo, Headframe, Display at the front, View Visitors, EXP Boost 1.1x, Chat Bubble) + name-colour/gradient + EXP bar + level tabs + identity grid; Store 3D preview + gift-a-cosmetic; global ranking tabs (Send-gifts/Charm/Game) + room ranking 3s poll/avatars/month-top banner.
 
-**Batch 3 — numbers that are wrong today:** Family EXP table — replace `level*1000` with Flutter's 50-entry geometric table (Lv1→2 = 1,783,000,000); family check-in (+405,000 EXP +8,100 coins), wheel (8 server segments, rank-scaled draws), tasks (6 server rows); `familyLevelExp`, `familyRankLadder`, `familyMemberLimit`, `familyGiftExp`, `familyGameExp`, `familyTaskRewards`, `formatFamilyCoins`, `formatCountdown`, `compact` formatters. Keep as-is (Mr. Wrong's orders, not bugs): big-gift threshold 200,000 (not Flutter's 500,000); Lucky banner gating (77 combo / ≥400k total); weekly sign-in values Day order 1M/700k/1M/1.2M/1M/1.4M/2M.
+**Batch 3 — DONE (PR #49, branch `batch3-numbers`, base `f50e108` — merge hote hi FINAL-100-CHECK.md §23 dekho):** Family EXP table — 50-entry `FAMILY_LEVEL_EXP` (verified 50/50 vs Flutter); family check-in (+405,000 EXP +8,100 coins), wheel (1 spin/day, 8 server segments + level factor, rank-scaled draws), 6 tasks with server rewards; `familyLevelExp`, `familyRankLadder`, `familyMemberLimit`, `familyGiftExp`, `familyGameExp`, `familyTaskRewards`, `formatFamilyCoins`, `formatCountdown`, `compact` formatters — all ported + verified. 15 rows flipped → PRESENT (11 MISSING, 4 PARTIAL). Remaining gaps in this area: `has_spun` absent, wheel segment values not listed under wheel, no win animation, rank name from server absent. Keep as-is (Mr. Wrong's orders, not bugs): big-gift threshold 200,000 (not Flutter's 500,000); Lucky banner gating (77 combo / ≥400k total); weekly sign-in values Day order 1M/700k/1M/1.2M/1M/1.4M/2M.
 
 **Batch 4 — connect-time only (do NOT build now):** real H5 URLs (native maps `family-home`/`family-top`/games/events to `example.com` placeholders); notification-tap routing (missing in Flutter too); FCM token registration (needs the sync orchestrator + server flag).
 
@@ -1401,7 +1401,7 @@ Status key: **PRESENT** = UI + behaviour match (local-only where noted) · **PAR
 
 **Integration fixes (coordinator, `batch2-local`):** gift count — `sendGiftToRecipients(..., count)` ek baar charge karta hai (pehle 77-cap loop tha); `PublicProfileHost` (server fetch when connected, local row data otherwise); `PartyViewModel.searchGlobal` (rooms + users, server/local); `FamilyStore.renameFamily` (server when connected, local otherwise); `FamilyRecordsScreen` (server rows when connected); `monthlyRowsFor` + `globalRankingRows` pure helpers; `CallSettingsStore` hoisted (remember() conditional branch me nahi). **Naye tests:** `Batch2IntegrationTest` (5 tests: searchGlobal local/server, toRoomSummary round-trip, monthly rows, ranking rows).
 
-**Nahi hua (Batch 3/4 ke liye):** family EXP table (Batch 3), 2s call-status poll + voice-token mint + sendGift idempotency + join/leave/deleteRoom/follow/kick-status/report call sites + reset-password + welcome-pack + CP request send + Top Families UI + FamilyScreen join/leave (Batch 4, connect-time only). Phone verification abhi bhi pending.
+**Nahi hua (Batch 4 ke liye):** 2s call-status poll + voice-token mint + sendGift idempotency + join/leave/deleteRoom/follow/kick-status/report call sites + reset-password + welcome-pack + CP request send + Top Families UI + FamilyScreen join/leave (Batch 4, connect-time only). Phone verification abhi bhi pending.
 
 ## Caveats
 
