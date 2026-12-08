@@ -129,7 +129,7 @@ fun DiamondScreen(
                 scope.launch {
                     val converted = convertDiamondsOnServer(backendApi, userId, amount)
                     if (converted == null) {
-                        error = "Couldn't reach the server — diamonds unchanged."
+                        error = "Connection failed — diamonds unchanged."
                     } else {
                         // Server is the source of truth now: re-sync
                         // both balances from `wallet()` and record the

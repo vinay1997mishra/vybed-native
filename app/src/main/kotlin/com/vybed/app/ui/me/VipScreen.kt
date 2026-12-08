@@ -233,7 +233,7 @@ fun VipScreen(
                                         val claimed = claimVipDailyRewardOnServer(backendApi, userId)
                                         when {
                                             claimed == null -> {
-                                                notice("Couldn't reach the server — nothing claimed.")
+                                                notice("Connection failed — nothing claimed.")
                                             }
                                             claimed.duplicate -> {
                                                 // Server already counted
