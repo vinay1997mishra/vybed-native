@@ -3,6 +3,7 @@ package com.vybed.app.ui.h5
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -123,8 +124,44 @@ fun H5EventBannersCarousel(
     val context = LocalContext.current
     val url = H5Pages.urlFor("room-events-banners")
 
-    // Load-once flag for the deferred load below.
+    // Load-once flag + the size the page was loaded at, for the
+    // deferred load below. `collapseReloaded` guards the one-time
+    // self-heal reload in onPageFinished.
     var loaded by remember { mutableStateOf(false) }
+    var loadW by remember { mutableStateOf(0) }
+    var loadH by remember { mutableStateOf(0) }
+    var collapseReloaded by remember { mutableStateOf(false) }
+
+    /**
+     * Loads the events banner page — ONLY when the WebView already
+     * has its real laid-out size.
+     *
+     * Same defect as the Party carousel ([H5BannerCarousel]): the PR
+     * #64 deferral (`update` + `wv.post { loadUrl }`) still loads
+     * while the WebView is ~0 tall — retest-2 (2026-12-10) proved
+     * from pixels that the Party page's `.viewport` was exactly 0 CSS
+     * px tall and Chromium never re-expanded it. `View.post` runs
+     * after the current frame, but that is not a layout guarantee.
+     * The only guarantee is a layout callback that sees a non-zero
+     * size — see the OnLayoutChangeListener in the factory below,
+     * which is the single load trigger.
+     */
+    fun tryLoad(wv: WebView) {
+        if (loaded) return
+        if (wv.width <= 0 || wv.height <= 0) return
+        loaded = true
+        loadW = wv.width
+        loadH = wv.height
+        Log.d("H5EventBanners", "load at ${wv.width}x${wv.height}")
+        // GUARD: never load an API URL ([H5Guard]) — the banner page
+        // is a static public-bucket file, so this never fires; it
+        // only guards a future URL typo.
+        if (H5Guard.isApiUrl(url)) {
+            onLoadError()
+        } else {
+            wv.loadUrl(url)
+        }
+    }
 
     fun route(msg: EventBannerMessage) {
         // NavGuard: one tap = one page (same as the native carousel taps).
@@ -178,8 +215,12 @@ fun H5EventBannersCarousel(
                     // so the carousel lays out at the box width, like
                     // the Flutter WebView does — without this the page
                     // renders at the 980px default viewport, scaled down.
+                    // loadWithOverviewMode is deliberately NOT set (see
+                    // [H5BannerCarousel]): with width=device-width there
+                    // is nothing for overview mode to fit, and it can lock
+                    // in a bad initial scale when the page loads before
+                    // the view has its real size.
                     settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = true
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -189,6 +230,51 @@ fun H5EventBannersCarousel(
                         "DvxEventBanners",
                     )
                     webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            val wv = view ?: return
+                            // DIAGNOSTIC + SELF-HEAL (same as
+                            // [H5BannerCarousel]): log the real layout
+                            // viewport; if the page laid out collapsed
+                            // (innerHeight far below the view height in
+                            // CSS px), reload exactly once now that the
+                            // view size is stable.
+                            wv.evaluateJavascript(
+                                "(function(){var v=document.querySelector('.viewport');" +
+                                    "return window.innerWidth+'x'+window.innerHeight+" +
+                                    "' vp='+(v?v.offsetHeight:-1);})()",
+                            ) { result ->
+                                Log.d(
+                                    "H5EventBanners",
+                                    "page finished: $result " +
+                                        "view=${wv.width}x${wv.height}",
+                                )
+                                val innerH = result
+                                    ?.substringAfter('x')
+                                    ?.substringBefore(' ')
+                                    ?.toDoubleOrNull()
+                                val density = wv.context.resources
+                                    .displayMetrics.density
+                                val viewHCss = if (density > 0) {
+                                    wv.height / density
+                                } else {
+                                    0.0
+                                }
+                                if (innerH != null && viewHCss > 0 &&
+                                    innerH < viewHCss * 0.5 &&
+                                    !collapseReloaded
+                                ) {
+                                    collapseReloaded = true
+                                    Log.d(
+                                        "H5EventBanners",
+                                        "collapsed layout ($result vs view " +
+                                            "${wv.width}x${wv.height}), " +
+                                            "reloading once",
+                                    )
+                                    wv.reload()
+                                }
+                            }
+                        }
+
                         override fun onReceivedError(
                             view: WebView?,
                             request: WebResourceRequest?,
@@ -209,36 +295,51 @@ fun H5EventBannersCarousel(
                             }
                         }
                     }
-                    // NOTE: no loadUrl() here. The factory runs during
-                    // composition, before the WebView is laid out — at
-                    // that point it is 0x0, and a page loaded then gets
-                    // a 0-height viewport. The banner page lays out with
-                    // percentage heights (html/body/wrap 100%, viewport
-                    // flex:1), so a 0-height load collapses the carousel
-                    // to ~0 and only the fixed-height dots row ever
-                    // paints (emulator full check 2026-12-10: dots at
-                    // the top, 0 white pixels, flat purple). The load
-                    // happens in update() below, after layout, when the
-                    // WebView has its real 76x60dp size.
-                }
-            },
-            update = { wv ->
-                if (!loaded) {
-                    loaded = true
-                    // Post: runs after this frame's layout, so the
-                    // WebView has its real size when the page loads.
-                    wv.post {
-                        // GUARD: never load an API URL ([H5Guard]) — the
-                        // banner page is a static public-bucket file, so
-                        // this never fires; it only guards a future URL
-                        // typo.
-                        if (H5Guard.isApiUrl(url)) {
-                            onLoadError()
-                        } else {
-                            wv.loadUrl(url)
+                    // NOTE: no loadUrl() here, and no bare `wv.post`
+                    // either. The factory runs during composition, before
+                    // the WebView is laid out — at that point it is 0x0,
+                    // and a page loaded then gets a 0-height viewport. The
+                    // banner page lays out with percentage heights
+                    // (html/body/wrap 100%, viewport flex:1), so a 0-height
+                    // load collapses the carousel to ~0 and only the
+                    // fixed-height dots row ever paints (emulator full
+                    // check 2026-12-10 + retest-2 on the Party carousel:
+                    // dots at the top, 0 white pixels, flat purple). PR
+                    // #64's `wv.post` deferral did NOT fix it — the load
+                    // is gated on a real layout instead (see [tryLoad]).
+                    //
+                    // The OnLayoutChangeListener below is the load
+                    // trigger: it fires only when the view actually has
+                    // bounds. If the view is ever laid out at a transient
+                    // size first and then grows to its real size, the
+                    // listener reloads once at the real size — so a page
+                    // loaded at the wrong size can never stay collapsed.
+                    addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                        val wv = v as WebView
+                        if (!loaded) {
+                            tryLoad(wv)
+                        } else if (wv.width > 0 && wv.height > 0 &&
+                            (wv.width != loadW || wv.height != loadH)
+                        ) {
+                            loadW = wv.width
+                            loadH = wv.height
+                            Log.d(
+                                "H5EventBanners",
+                                "resized after load to " +
+                                    "${wv.width}x${wv.height}, reloading",
+                            )
+                            wv.reload()
                         }
                     }
                 }
+            },
+            update = { wv ->
+                // Backup trigger only: re-post the same size-checked
+                // attempt (a no-op once the layout listener loaded).
+                // `post` alone is NOT the guarantee — retest-2 proved
+                // it fires before the view has its real size — so it
+                // never loads at 0 size (see tryLoad).
+                wv.post { tryLoad(wv) }
             },
             modifier = Modifier.fillMaxSize(),
         )

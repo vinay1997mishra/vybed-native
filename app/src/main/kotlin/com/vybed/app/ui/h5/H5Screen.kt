@@ -2,6 +2,7 @@ package com.vybed.app.ui.h5
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -207,6 +208,40 @@ fun H5Screen(
     // Load-once flag for the deferred load below.
     var loaded by remember { mutableStateOf(false) }
 
+    /**
+     * Loads the H5 page — ONLY when the WebView already has its real
+     * laid-out size.
+     *
+     * Same defect as the banner carousels ([H5BannerCarousel]): the
+     * PR #64 deferral (`update` + `wv.post { loadUrl }`) can still
+     * load while the WebView is ~0 tall — retest-2 (2026-12-10)
+     * proved from pixels that a page loaded that way lays out with
+     * its `height:100%` chain resolved against a ~0-height viewport
+     * and never re-expands. `View.post` runs after the current frame,
+     * but that is not a layout guarantee. The only guarantee is a
+     * layout callback that sees a non-zero size — see the
+     * OnLayoutChangeListener in the factory below, which is the load
+     * trigger (the `update` block only re-posts the same
+     * size-checked attempt).
+     */
+    fun tryLoad(wv: WebView) {
+        if (loaded) return
+        if (wv.width <= 0 || wv.height <= 0) return
+        loaded = true
+        Log.d("H5Screen", "load at ${wv.width}x${wv.height} url=$url")
+        // GUARD: never load an API URL — show the error UI instead
+        // of a raw JSON body.
+        if (H5Guard.isApiUrl(url)) {
+            isLoading = false
+            errorKind = "api"
+            loadFailed = true
+        } else if (authHeaders.isEmpty()) {
+            wv.loadUrl(url)
+        } else {
+            wv.loadUrl(url, authHeaders)
+        }
+    }
+
     fun goBack() {
         navGuard.tryNavigate { onBack() }
     }
@@ -265,8 +300,13 @@ fun H5Screen(
                             // Honour the page's viewport meta, like the
                             // Flutter WebView does — without this the page
                             // renders at the 980px default viewport.
+                            // loadWithOverviewMode is deliberately NOT set
+                            // (see [H5BannerCarousel]): with
+                            // width=device-width there is nothing for
+                            // overview mode to fit, and it can lock in a
+                            // bad initial scale when the page loads before
+                            // the view has its real size.
                             settings.useWideViewPort = true
-                            settings.loadWithOverviewMode = true
                             webViewClient = object : WebViewClient() {
                                 override fun onPageStarted(
                                     view: WebView?,
@@ -280,6 +320,21 @@ fun H5Screen(
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     isLoading = false
+                                    // DIAGNOSTIC (retest-2): log the real
+                                    // layout viewport so the emulator
+                                    // retest can prove from logcat whether
+                                    // the page laid out at the view's real
+                                    // size (innerHeight should match the
+                                    // view height in CSS px).
+                                    view?.evaluateJavascript(
+                                        "(function(){return window.innerWidth+'x'+window.innerHeight;})()",
+                                    ) { result ->
+                                        Log.d(
+                                            "H5Screen",
+                                            "page finished: $result " +
+                                                "view=${view?.width}x${view?.height}",
+                                        )
+                                    }
                                     // GUARD: a raw JSON error body (HTTP 200
                                     // with `{"ok":false,...}`) must never
                                     // render as a page — check the body text
@@ -341,15 +396,29 @@ fun H5Screen(
                                     }
                                 }
                             }
-                            // NOTE: no loadUrl() here. The factory runs
-                            // during composition, before the WebView is
-                            // laid out — at that point it is 0x0, and a
-                            // page loaded then gets a 0-size viewport and
-                            // can lay out collapsed (same defect as the
-                            // banner carousel, emulator full check
-                            // 2026-12-10). The load happens in update()
-                            // below, after layout. The reference is kept
-                            // here (back handling + Retry need it).
+                            // NOTE: no loadUrl() here, and no bare
+                            // `wv.post` either. The factory runs during
+                            // composition, before the WebView is laid out —
+                            // at that point it is 0x0, and a page loaded
+                            // then gets a 0-size viewport and can lay out
+                            // collapsed (same defect as the banner
+                            // carousel, emulator full check 2026-12-10 +
+                            // retest-2). PR #64's `wv.post` deferral did
+                            // NOT fix it — the load is gated on a real
+                            // layout instead (see [tryLoad]).
+                            //
+                            // The OnLayoutChangeListener below is the load
+                            // trigger: it fires only when the view actually
+                            // has bounds. (No reload-on-resize net here,
+                            // unlike the carousels: this screen is
+                            // full-screen, so a keyboard open/close
+                            // legitimately resizes it and must not reload
+                            // the page.)
+                            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                                tryLoad(v as WebView)
+                            }
+                            // The reference is kept here (back handling +
+                            // Retry need it).
                             webView = this
                             // Room events page close bridge (2026-12-10):
                             // only when the caller asked for it — the
@@ -368,24 +437,13 @@ fun H5Screen(
                         }
                     },
                     update = { wv ->
-                        if (!loaded) {
-                            loaded = true
-                            // Post: runs after this frame's layout, so the
-                            // WebView has its real size when the page loads.
-                            wv.post {
-                                // GUARD: never load an API URL — show the
-                                // error UI instead of a raw JSON body.
-                                if (H5Guard.isApiUrl(url)) {
-                                    isLoading = false
-                                    errorKind = "api"
-                                    loadFailed = true
-                                } else if (authHeaders.isEmpty()) {
-                                    wv.loadUrl(url)
-                                } else {
-                                    wv.loadUrl(url, authHeaders)
-                                }
-                            }
-                        }
+                        // Backup trigger only: re-post the same
+                        // size-checked attempt (a no-op once the layout
+                        // listener loaded). `post` alone is NOT the
+                        // guarantee — retest-2 proved it fires before
+                        // the view has its real size — so it never loads
+                        // at 0 size (see tryLoad).
+                        wv.post { tryLoad(wv) }
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
