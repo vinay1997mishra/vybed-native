@@ -255,7 +255,7 @@ fun H5EventBannersCarousel(
                                 val density = wv.context.resources
                                     .displayMetrics.density
                                 val viewHCss = if (density > 0) {
-                                    wv.height / density
+                                    wv.height / density.toDouble()
                                 } else {
                                     0.0
                                 }
