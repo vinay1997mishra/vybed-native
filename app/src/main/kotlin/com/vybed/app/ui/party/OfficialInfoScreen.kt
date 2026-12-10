@@ -104,7 +104,14 @@ fun OfficialInfoScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
-                    painter = painterResource(id = R.mipmap.ic_launcher),
+                    // NOTE: do NOT use R.mipmap.ic_launcher here —
+                    // on API 26+ it resolves to the <adaptive-icon>
+                    // XML in mipmap-anydpi-v26, and painterResource
+                    // only supports VectorDrawables and raster assets,
+                    // so the screen crashed on open
+                    // (IllegalArgumentException, retest-5 2026-12-10).
+                    // The foreground layer is a plain PNG, so it loads.
+                    painter = painterResource(id = R.mipmap.ic_launcher_foreground),
                     contentDescription = "VybeD logo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

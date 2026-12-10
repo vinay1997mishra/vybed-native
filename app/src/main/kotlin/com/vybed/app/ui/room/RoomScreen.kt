@@ -100,6 +100,9 @@ import com.vybed.app.data.state.AppState
 import com.vybed.app.data.voice.VoiceController
 import com.vybed.app.data.voice.liveKitRoomNameForRoom
 import com.vybed.app.ui.gifts.GiftCategory
+import com.vybed.app.ui.h5.H5EventBannersCarousel
+import com.vybed.app.ui.h5.H5Pages
+import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.me.SharingScreen
 import com.vybed.app.ui.me.VipCatalog
 import com.vybed.app.ui.message.isSeen
@@ -233,6 +236,14 @@ fun RoomScreen(
     var showRoomInfo by remember { mutableStateOf(false) }
     var showSharing by remember { mutableStateOf(false) }
     var pendingBannerRoom by remember { mutableStateOf<String?>(null) }
+    // Room events H5 banner (2026-12-10): the floating events box in
+    // the right-side column. No native events banner exists in this
+    // app, so when the H5 load fails the box simply stays hidden —
+    // there is nothing to fall back to.
+    var eventBannersH5Failed by remember { mutableStateOf(false) }
+    // Full-screen events page URL (null = closed). Set from the
+    // banner carousel tap; cleared by back / the page's X button.
+    var openEventPageUrl by remember { mutableStateOf<String?>(null) }
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri ->
@@ -948,23 +959,54 @@ fun RoomScreen(
             // 5th seat, Royal Darbar + Game Zone Live). It now sits at
             // the side just above the bottom bar, over the chat area,
             // stacked above the Combo button (same side, same zone).
-            if (!showRanking && !showGames) {
-                Box(
+            if (!showRanking && !showGames && openEventPageUrl == null) {
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 12.dp, bottom = 200.dp)
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(VybeDColors.Gold)
-                        .clickable { showGames = true },
-                    contentAlignment = Alignment.Center,
+                        .padding(end = 12.dp, bottom = 200.dp),
+                    horizontalAlignment = Alignment.End,
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Casino,
-                        contentDescription = "Games",
-                        tint = Color.Black,
-                        modifier = Modifier.size(28.dp),
-                    )
+                    // Room events banner (2026-12-10): shared H5
+                    // carousel ABOVE the Games button. Below the
+                    // button sits the Combo button (bottom 132dp), so
+                    // there is no room for the 60dp box under Games —
+                    // it goes on top instead, in the same right-side
+                    // column. H5 fail = hidden (no native banner).
+                    if (!eventBannersH5Failed) {
+                        H5EventBannersCarousel(
+                            navGuard = navGuard,
+                            onOpenEventPage = { target, eventPage ->
+                                openEventPageUrl =
+                                    H5Pages.roomEventsUrl(target, eventPage)
+                            },
+                            onOpenRoomById = { id ->
+                                // Same as a cross-room top banner tap:
+                                // ask "Enter this room?" first (the
+                                // confirm dialog below switches rooms).
+                                if (id.isNotBlank() && id != room.id) {
+                                    pendingBannerRoom = id
+                                }
+                            },
+                            onNotice = ::notice,
+                            onLoadError = { eventBannersH5Failed = true },
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(VybeDColors.Gold)
+                            .clickable { showGames = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Casino,
+                            contentDescription = "Games",
+                            tint = Color.Black,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
                 }
             }
 
@@ -985,6 +1027,23 @@ fun RoomScreen(
                         viewModel = viewModel,
                         onBack = { showGames = false },
                         onNotice = ::notice,
+                    )
+                }
+            }
+
+            // ---- Room events page (2026-12-10): FULL SCREEN H5Screen,
+            // not a bottom sheet (Mr. Wrong: "Full screen page khulega").
+            // Back or the page's X button clears the URL and returns
+            // to the room.
+            val eventPageUrl = openEventPageUrl
+            if (eventPageUrl != null) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    H5Screen(
+                        title = H5Pages.titleFor("room-events"),
+                        url = eventPageUrl,
+                        navGuard = navGuard,
+                        onBack = { openEventPageUrl = null },
+                        onEventClose = { openEventPageUrl = null },
                     )
                 }
             }

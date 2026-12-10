@@ -2,6 +2,8 @@ package com.vybed.app.ui.h5
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.util.Log
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -39,8 +41,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.vybed.app.data.jsonStringField
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+
+/**
+ * JS bridge for the `DvxEventBanners` channel on an events page —
+ * parsing only. The events page posts `{action:'close'}` from its X
+ * button; the bridge reports it so the caller can pop the screen.
+ * The bridge runs off the main thread, so the callback is posted
+ * back to the WebView's handler first.
+ */
+private class EventCloseBridge(private val onClose: () -> Unit) {
+    @JavascriptInterface
+    fun postMessage(json: String) {
+        val action = jsonStringField(json, "action")?.trim().orEmpty()
+        if (action == "close") onClose()
+    }
+}
 
 /**
  * H5 pages — REAL URLs (2026-12-08, Mr. Wrong: "Har h5 wala funtion
@@ -86,6 +104,18 @@ object H5Pages {
         // owner banners will appear — the page already accepts both.
         "party-banners" to
             "https://storage.googleapis.com/darkvibex-h5/party-banners.html?app=vybed",
+        // Room events banner carousel (2026-12-10): same shared
+        // bucket, same no-token rule as party-banners above — the
+        // page shows its built-ins (Weekly CP / VIP Celebration /
+        // Family Party) until the backend connects.
+        "room-events-banners" to
+            "https://storage.googleapis.com/darkvibex-h5/room-events-banners.html?app=vybed",
+        // Room events page (2026-12-10): one template that renders
+        // any `?event=<slug>` with its name + picture + "Coming
+        // Soon". The full URL (with query params) is built by
+        // [roomEventsUrl] — this base is only the page address.
+        "room-events" to
+            "https://storage.googleapis.com/darkvibex-h5/room-events.html",
     )
 
     /** Page key -> header title shown above the WebView. */
@@ -101,11 +131,33 @@ object H5Pages {
         "weekly-cp" to "Weekly CP",
         "royal-events" to "Royal Events",
         "party-banners" to "Party",
+        "room-events-banners" to "Events",
+        "room-events" to "Events",
     )
 
     /** Real H5 URL for [key]; unknown keys fall back to the H5 root. */
     fun urlFor(key: String): String =
         urls[key] ?: "https://vybed.pages.dev"
+
+    /**
+     * Full URL of one event's page (2026-12-10). The carousel sends
+     * the page address in `eventPage`
+     * (`room-events.html?event=<slug>&name=...&img=...&app=vybed`) —
+     * the name/img live ONLY in that string, so it is resolved
+     * against the shared bucket base and used as-is. When the
+     * carousel sent no page (or a bare slug), the URL is built from
+     * the target slug instead.
+     */
+    fun roomEventsUrl(target: String, eventPage: String?): String {
+        val base = "https://storage.googleapis.com/darkvibex-h5/"
+        val raw = eventPage?.trim().orEmpty()
+        if (raw.isNotEmpty()) {
+            if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
+            return base + raw.removePrefix("/")
+        }
+        return base + "room-events.html?event=" +
+            android.net.Uri.encode(target.trim()) + "&app=vybed"
+    }
 
     /** Header title for [key]; unknown keys show the key itself. */
     fun titleFor(key: String): String = titles[key] ?: key
@@ -137,6 +189,13 @@ fun H5Screen(
      * with an empty map no header is sent and the load is unchanged.
      */
     authHeaders: Map<String, String> = emptyMap(),
+    /**
+     * Room events page close (2026-12-10): when non-null, a
+     * `DvxEventBanners` JS bridge is registered and the events
+     * page's X button (`{action:'close'}`) calls this — the caller
+     * pops the screen. Null for every other page (no bridge).
+     */
+    onEventClose: (() -> Unit)? = null,
 ) {
     var isLoading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -148,6 +207,50 @@ fun H5Screen(
     var webView by remember { mutableStateOf<WebView?>(null) }
     // Load-once flag for the deferred load below.
     var loaded by remember { mutableStateOf(false) }
+
+    /**
+     * Loads the H5 page — ONLY when the WebView already has its real
+     * laid-out size.
+     *
+     * Same defect as the banner carousels ([H5BannerCarousel]): the
+     * PR #64 deferral (`update` + `wv.post { loadUrl }`) can still
+     * load while the WebView is ~0 tall — retest-2 (2026-12-10)
+     * proved from pixels that a page loaded that way lays out with
+     * its `height:100%` chain resolved against a ~0-height viewport
+     * and never re-expands. `View.post` runs after the current frame,
+     * but that is not a layout guarantee. The only guarantee is a
+     * layout callback that sees a non-zero size — see the
+     * OnLayoutChangeListener in the factory below, which is the load
+     * trigger (the `update` block only re-posts the same
+     * size-checked attempt).
+     *
+     * Retest-3 correction (2026-12-10): loading AT the real size is
+     * NOT enough — a banner page loaded at 1017x467 with
+     * `innerHeight` correctly 178 still laid out with its
+     * percentage chain resolved against a 0-height containing block
+     * (`bodyH=0 wrapH=0 vpH=0`): the renderer had snapshotted the
+     * WebView's 0x0 creation size and had not processed the resize
+     * when the load reached it. So the load is POSTED from the
+     * layout callback (one frame later) instead of loading
+     * synchronously inside it.
+     */
+    fun tryLoad(wv: WebView) {
+        if (loaded) return
+        if (wv.width <= 0 || wv.height <= 0) return
+        loaded = true
+        Log.d("H5Screen", "load at ${wv.width}x${wv.height} url=$url")
+        // GUARD: never load an API URL — show the error UI instead
+        // of a raw JSON body.
+        if (H5Guard.isApiUrl(url)) {
+            isLoading = false
+            errorKind = "api"
+            loadFailed = true
+        } else if (authHeaders.isEmpty()) {
+            wv.loadUrl(url)
+        } else {
+            wv.loadUrl(url, authHeaders)
+        }
+    }
 
     fun goBack() {
         navGuard.tryNavigate { onBack() }
@@ -207,8 +310,13 @@ fun H5Screen(
                             // Honour the page's viewport meta, like the
                             // Flutter WebView does — without this the page
                             // renders at the 980px default viewport.
+                            // loadWithOverviewMode is deliberately NOT set
+                            // (see [H5BannerCarousel]): with
+                            // width=device-width there is nothing for
+                            // overview mode to fit, and it can lock in a
+                            // bad initial scale when the page loads before
+                            // the view has its real size.
                             settings.useWideViewPort = true
-                            settings.loadWithOverviewMode = true
                             webViewClient = object : WebViewClient() {
                                 override fun onPageStarted(
                                     view: WebView?,
@@ -222,6 +330,21 @@ fun H5Screen(
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     isLoading = false
+                                    // DIAGNOSTIC (retest-2): log the real
+                                    // layout viewport so the emulator
+                                    // retest can prove from logcat whether
+                                    // the page laid out at the view's real
+                                    // size (innerHeight should match the
+                                    // view height in CSS px).
+                                    view?.evaluateJavascript(
+                                        "(function(){return window.innerWidth+'x'+window.innerHeight;})()",
+                                    ) { result ->
+                                        Log.d(
+                                            "H5Screen",
+                                            "page finished: $result " +
+                                                "view=${view?.width}x${view?.height}",
+                                        )
+                                    }
                                     // GUARD: a raw JSON error body (HTTP 200
                                     // with `{"ok":false,...}`) must never
                                     // render as a page — check the body text
@@ -283,37 +406,61 @@ fun H5Screen(
                                     }
                                 }
                             }
-                            // NOTE: no loadUrl() here. The factory runs
-                            // during composition, before the WebView is
-                            // laid out — at that point it is 0x0, and a
-                            // page loaded then gets a 0-size viewport and
-                            // can lay out collapsed (same defect as the
-                            // banner carousel, emulator full check
-                            // 2026-12-10). The load happens in update()
-                            // below, after layout. The reference is kept
-                            // here (back handling + Retry need it).
+                            // NOTE: no loadUrl() here, and no bare
+                            // `wv.post` either. The factory runs during
+                            // composition, before the WebView is laid out —
+                            // at that point it is 0x0, and a page loaded
+                            // then gets a 0-size viewport and can lay out
+                            // collapsed (same defect as the banner
+                            // carousel, emulator full check 2026-12-10 +
+                            // retest-2). PR #64's `wv.post` deferral did
+                            // NOT fix it — the load is gated on a real
+                            // layout instead (see [tryLoad]).
+                            //
+                            // The OnLayoutChangeListener below is the load
+                            // trigger: it fires only when the view actually
+                            // has bounds. The load itself is POSTED (not
+                            // run synchronously inside the layout
+                            // callback): retest-3 proved that a load issued
+                            // inside the layout pass reaches the renderer
+                            // before it has processed the resize, so a
+                            // percentage-height page can lay out collapsed
+                            // even when loaded at the real size. (No
+                            // reload-on-resize net here, unlike the
+                            // carousels: this screen is full-screen, so a
+                            // keyboard open/close legitimately resizes it
+                            // and must not reload the page.)
+                            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                                val wv = v as WebView
+                                wv.post { tryLoad(wv) }
+                            }
+                            // The reference is kept here (back handling +
+                            // Retry need it).
                             webView = this
+                            // Room events page close bridge (2026-12-10):
+                            // only when the caller asked for it — the
+                            // events page posts {action:'close'} from its
+                            // X button and the screen pops.
+                            val closeCallback = onEventClose
+                            if (closeCallback != null) {
+                                val self = this
+                                addJavascriptInterface(
+                                    EventCloseBridge {
+                                        self.post { closeCallback() }
+                                    },
+                                    "DvxEventBanners",
+                                )
+                            }
                         }
                     },
                     update = { wv ->
-                        if (!loaded) {
-                            loaded = true
-                            // Post: runs after this frame's layout, so the
-                            // WebView has its real size when the page loads.
-                            wv.post {
-                                // GUARD: never load an API URL — show the
-                                // error UI instead of a raw JSON body.
-                                if (H5Guard.isApiUrl(url)) {
-                                    isLoading = false
-                                    errorKind = "api"
-                                    loadFailed = true
-                                } else if (authHeaders.isEmpty()) {
-                                    wv.loadUrl(url)
-                                } else {
-                                    wv.loadUrl(url, authHeaders)
-                                }
-                            }
-                        }
+                        // Backup trigger only: re-post the same
+                        // size-checked attempt (a no-op once the layout
+                        // listener loaded). `post` alone is NOT the
+                        // guarantee — retest-2 proved it fires before
+                        // the view has its real size — so it never loads
+                        // at 0 size (see tryLoad).
+                        wv.post { tryLoad(wv) }
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
