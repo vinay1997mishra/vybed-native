@@ -125,12 +125,10 @@ fun H5EventBannersCarousel(
     val url = H5Pages.urlFor("room-events-banners")
 
     // Load-once flag + the size the page was loaded at, for the
-    // deferred load below. `collapseReloaded` guards the one-time
-    // self-heal reload in onPageFinished.
+    // deferred load below.
     var loaded by remember { mutableStateOf(false) }
     var loadW by remember { mutableStateOf(0) }
     var loadH by remember { mutableStateOf(0) }
-    var collapseReloaded by remember { mutableStateOf(false) }
 
     /**
      * Loads the events banner page — ONLY when the WebView already
@@ -149,12 +147,19 @@ fun H5EventBannersCarousel(
      * Retest-3 correction (2026-12-10): loading AT the real size is
      * NOT enough — the Party page loaded at 1017x467 with
      * `innerHeight` correctly 178, yet its diagnostic showed
-     * `bodyH=0 wrapH=0 vpH=0`: the renderer had snapshotted the
-     * WebView's 0x0 creation size and had not processed the resize
-     * when the load reached it. So the load is POSTED from the
+     * `bodyH=0 wrapH=0 vpH=0`. So the load is POSTED from the
      * layout callback (one frame later) instead of loading
-     * synchronously inside it — and onPageFinished still reloads
-     * once if the layout comes out collapsed (see below).
+     * synchronously inside it — and onPageFinished still self-heals
+     * if the layout comes out collapsed (see below).
+     *
+     * Retest-4 correction (2026-12-10): the timing theory is WRONG.
+     * A posted load AND a collapse reload at stable size AND
+     * `useWideViewPort=false` (Tinni's setting) all gave the
+     * IDENTICAL Party diag (`bodyH=0 wrapH=0 vpH=0`, innerHeight
+     * 178). The percentage heights on html/body resolve to 0 in
+     * this WebView no matter when or how the page loads. The actual
+     * fix is in onPageFinished: explicit pixel heights injected
+     * into the page (see below).
      */
     fun tryLoad(wv: WebView) {
         if (loaded) return
@@ -245,10 +250,11 @@ fun H5EventBannersCarousel(
                             // DIAGNOSTIC + SELF-HEAL (same as
                             // [H5BannerCarousel]): log the real layout
                             // viewport; if the page laid out collapsed,
-                            // reload exactly once now that the view size
-                            // is stable.
+                            // inject explicit pixel heights (see
+                            // [H5BannerCarousel] — a reload proved
+                            // useless in retest-3/4).
                             //
-                            // Retest-3 finding (2026-12-10): the Party
+                            // Retest-3/4 finding (2026-12-10): the Party
                             // carousel loads at its real size and
                             // innerHeight IS correct, yet `.viewport` is
                             // still 0px (`bodyH=0 wrapH=0 vpH=0`) — so
@@ -256,7 +262,7 @@ fun H5EventBannersCarousel(
                             // layout. The collapse check below ALSO looks
                             // at the `.viewport` height: if it is ~0 while
                             // the view is tall, the layout is collapsed
-                            // and one reload is the cure.
+                            // and explicit heights are the cure.
                             wv.evaluateJavascript(
                                 "(function(){var w=document.querySelector('.wrap')," +
                                     "v=document.querySelector('.viewport')," +
@@ -268,7 +274,11 @@ fun H5EventBannersCarousel(
                                     "' wrapD='+cs(w,'display')+' wrapHc='+cs(w,'height')" +
                                     "+' vpH='+v.offsetHeight+' vpFG='+cs(v,'flexGrow')" +
                                     "+' vpFB='+cs(v,'flexBasis')+' trackH='+t.offsetHeight" +
-                                    "+' slides='+document.querySelectorAll('.slide').length;})()",
+                                    "+' slides='+document.querySelectorAll('.slide').length" +
+                                    "+' compat='+document.compatMode" +
+                                    "+' htmlHc='+cs(d,'height')+' bodyHc='+cs(b,'height')" +
+                                    "+' vvH='+(window.visualViewport?window.visualViewport.height:-1)" +
+                                    "+' wrapInline='+(w.style.cssText||'-');})()",
                             ) { result ->
                                 Log.d(
                                     "H5EventBanners",
@@ -300,17 +310,45 @@ fun H5EventBannersCarousel(
                                 val flexCollapsed = vpH != null &&
                                     viewHCss > 0 &&
                                     vpH < viewHCss * 0.5
-                                if ((viewportCollapsed || flexCollapsed) &&
-                                    !collapseReloaded
-                                ) {
-                                    collapseReloaded = true
+                                if (viewportCollapsed || flexCollapsed) {
+                                    val hPx = viewHCss.toInt()
                                     Log.d(
                                         "H5EventBanners",
                                         "collapsed layout ($result vs view " +
                                             "${wv.width}x${wv.height}), " +
-                                            "reloading once",
+                                            "injecting explicit height " +
+                                            "${hPx}px",
                                     )
-                                    wv.reload()
+                                    wv.evaluateJavascript(
+                                        "(function(){var h=$hPx;" +
+                                            "document.documentElement.style.height=h+'px';" +
+                                            "document.body.style.height=h+'px';" +
+                                            "var w=document.querySelector('.wrap');" +
+                                            "if(w)w.style.height=h+'px';" +
+                                            "return 'injected h='+h;})()",
+                                    ) { injectResult ->
+                                        Log.d(
+                                            "H5EventBanners",
+                                            "inject: $injectResult",
+                                        )
+                                    }
+                                    // Re-measure shortly after the
+                                    // injection so the retest can prove
+                                    // from logcat whether the viewport
+                                    // expanded.
+                                    wv.postDelayed({
+                                        wv.evaluateJavascript(
+                                            "(function(){var v=document.querySelector('.viewport');" +
+                                                "return 'after-inject vpH='+v.offsetHeight+" +
+                                                "' ih='+window.innerHeight;})()",
+                                        ) { afterResult ->
+                                            Log.d(
+                                                "H5EventBanners",
+                                                "diag: $afterResult " +
+                                                    "view=${wv.width}x${wv.height}",
+                                            )
+                                        }
+                                    }, 400)
                                 }
                             }
                         }

@@ -121,12 +121,10 @@ fun H5BannerCarousel(
     val url = H5Pages.urlFor("party-banners")
 
     // Load-once flag + the size the page was loaded at, for the
-    // deferred load below. `collapseReloaded` guards the one-time
-    // self-heal reload in onPageFinished.
+    // deferred load below.
     var loaded by remember { mutableStateOf(false) }
     var loadW by remember { mutableStateOf(0) }
     var loadH by remember { mutableStateOf(0) }
-    var collapseReloaded by remember { mutableStateOf(false) }
 
     /**
      * Loads the banner page — ONLY when the WebView already has its
@@ -151,13 +149,21 @@ fun H5BannerCarousel(
      * NOT enough. The load happened at 1017x467 and `innerHeight`
      * was the correct 178 — yet the page's own diagnostic showed
      * `bodyH=0 wrapH=0 vpH=0` (html 178, body 0): the percentage
-     * chain resolved against a 0-height containing block, i.e. the
-     * renderer had snapshotted the WebView's 0x0 creation size and
-     * had not processed the 0→467 resize when the load reached it.
-     * So the load is POSTED from the layout callback (one frame
-     * later, after the resize reaches the renderer) instead of
-     * loading synchronously inside it — and onPageFinished still
-     * reloads once if the layout comes out collapsed (see below).
+     * chain resolved against a 0-height containing block. So the
+     * load is POSTED from the layout callback (one frame later)
+     * instead of loading synchronously inside it — and onPageFinished
+     * still self-heals if the layout comes out collapsed (see below).
+     *
+     * Retest-4 correction (2026-12-10): the timing theory is WRONG.
+     * A posted load AND a collapse reload at stable size AND
+     * `useWideViewPort=false` (Tinni's setting) all gave the
+     * IDENTICAL diag (`bodyH=0 wrapH=0 vpH=0`, innerHeight 178).
+     * The percentage heights on html/body resolve to 0 in this
+     * WebView no matter when or how the page loads — while the same
+     * page in Chrome and in Tinni's Flutter WebView resolves them
+     * correctly. So the load stays gated on a real layout (harmless
+     * and still correct), but the actual fix is in onPageFinished:
+     * explicit pixel heights injected into the page (see below).
      */
     fun tryLoad(wv: WebView) {
         if (loaded) return
@@ -218,30 +224,20 @@ fun H5BannerCarousel(
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    // DIAGNOSTIC (retest-4, 2026-12-10): useWideViewPort
-                    // is OFF on purpose for this test build. Retest-3
-                    // proved the collapse is NOT load timing: the page
-                    // loaded at its real 1017x467 size, the collapse
-                    // reload fired, and the diag was identical after the
-                    // reload (`bodyH=0 wrapH=0 vpH=0` while innerHeight
-                    // was the correct 178) — the percentage-height chain
-                    // stays resolved against a 0-height containing block
-                    // no matter when the page loads. The one remaining
-                    // difference from Tinni's WebView — which renders the
-                    // SAME page fine on the same emulator — is that
-                    // Tinni never sets useWideViewPort (WebSettings
-                    // default false; its controller only sets JS +
-                    // transparent background). So this build tests
-                    // whether honouring width=device-width is what
-                    // breaks the root percentage heights here. If the
-                    // diag shows vpH > 0 now, that is the trigger.
-                    // loadWithOverviewMode is deliberately NOT set (PR
-                    // #64 added it on a guess): with width=device-width
-                    // there is nothing for overview mode to fit, and it
-                    // can lock in a bad initial scale when the page
-                    // loads before the view has its real size — the
-                    // meta's initial-scale=1 is the correct scale.
-                    settings.useWideViewPort = false
+                    // Honour the page's viewport meta (width=device-width)
+                    // so the carousel lays out at the device width — the
+                    // page is designed for it. (Retest-4 proved this
+                    // setting is NEUTRAL for the collapse: false gave
+                    // the identical diag. Kept true for the intended
+                    // layout; the collapse is fixed by the explicit
+                    // heights in onPageFinished, not by this setting.)
+                    // loadWithOverviewMode is deliberately NOT set (PR #64
+                    // added it on a guess): with width=device-width there
+                    // is nothing for overview mode to fit, and it can lock
+                    // in a bad initial scale when the page loads before
+                    // the view has its real size — the meta's
+                    // initial-scale=1 is the correct scale.
+                    settings.useWideViewPort = true
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -253,27 +249,37 @@ fun H5BannerCarousel(
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
                             val wv = view ?: return
-                            // DIAGNOSTIC + SELF-HEAL (retest-2): log the
-                            // real layout viewport so the emulator retest
-                            // can prove from logcat whether the page laid
-                            // out at the view's real size. If it laid out
-                            // collapsed, reload exactly once now that the
-                            // view size is stable; a correct layout never
-                            // triggers it.
+                            // DIAGNOSTIC + SELF-HEAL: log the real layout
+                            // viewport so the emulator retest can prove
+                            // from logcat whether the page laid out at
+                            // the view's real size.
                             //
-                            // Retest-3 finding (2026-12-10): the load now
+                            // Retest-3/4 finding (2026-12-10): the load
                             // happens at the real size (1017x467) and
-                            // innerHeight IS 178 — yet the page's own
-                            // diagnostic showed `bodyH=0 wrapH=0 vpH=0`
-                            // (html 178, body 0): the percentage chain
-                            // resolved against a 0-height containing
-                            // block, i.e. the renderer had snapshotted the
-                            // WebView's 0x0 creation size. `innerHeight`
-                            // alone therefore does NOT prove a good layout
-                            // — the collapse check below ALSO looks at the
-                            // `.viewport` height: if it is ~0 while the
-                            // view is 178 CSS px tall, the layout is
-                            // collapsed and one reload is the cure.
+                            // innerHeight IS 178 — yet the page's
+                            // diagnostic shows `bodyH=0 wrapH=0 vpH=0`
+                            // (html 178, body 0). Posted loads, a reload
+                            // at stable size, and useWideViewPort=false
+                            // all gave the IDENTICAL diag: the percentage
+                            // heights on html/body resolve to 0 in this
+                            // WebView no matter when or how the page
+                            // loads. `innerHeight` alone therefore does
+                            // NOT prove a good layout — the collapse check
+                            // below ALSO looks at the `.viewport` height.
+                            //
+                            // FIX (retest-5): when the layout is
+                            // collapsed, inject EXPLICIT pixel heights
+                            // into the page (html/body/.wrap = the view's
+                            // real height in CSS px). Percentage heights
+                            // are what fail here; an explicit px height
+                            // bypasses the broken resolution entirely,
+                            // and everything below it (`.viewport`
+                            // flex:1, `.track` height:100%) then lays out
+                            // from a definite parent. Kotlin-side only —
+                            // the shared H5 file is untouched. The
+                            // injection is idempotent (same heights each
+                            // time) and a reload re-injects at the new
+                            // size, so no guard flag is needed.
                             wv.evaluateJavascript(
                                 "(function(){var w=document.querySelector('.wrap')," +
                                     "v=document.querySelector('.viewport')," +
@@ -285,7 +291,11 @@ fun H5BannerCarousel(
                                     "' wrapD='+cs(w,'display')+' wrapHc='+cs(w,'height')" +
                                     "+' vpH='+v.offsetHeight+' vpFG='+cs(v,'flexGrow')" +
                                     "+' vpFB='+cs(v,'flexBasis')+' trackH='+t.offsetHeight" +
-                                    "+' slides='+document.querySelectorAll('.slide').length;})()",
+                                    "+' slides='+document.querySelectorAll('.slide').length" +
+                                    "+' compat='+document.compatMode" +
+                                    "+' htmlHc='+cs(d,'height')+' bodyHc='+cs(b,'height')" +
+                                    "+' vvH='+(window.visualViewport?window.visualViewport.height:-1)" +
+                                    "+' wrapInline='+(w.style.cssText||'-');})()",
                             ) { result ->
                                 Log.d(
                                     "H5Banner",
@@ -317,17 +327,45 @@ fun H5BannerCarousel(
                                 val flexCollapsed = vpH != null &&
                                     viewHCss > 0 &&
                                     vpH < viewHCss * 0.5
-                                if ((viewportCollapsed || flexCollapsed) &&
-                                    !collapseReloaded
-                                ) {
-                                    collapseReloaded = true
+                                if (viewportCollapsed || flexCollapsed) {
+                                    val hPx = viewHCss.toInt()
                                     Log.d(
                                         "H5Banner",
                                         "collapsed layout ($result vs view " +
                                             "${wv.width}x${wv.height}), " +
-                                            "reloading once",
+                                            "injecting explicit height " +
+                                            "${hPx}px",
                                     )
-                                    wv.reload()
+                                    wv.evaluateJavascript(
+                                        "(function(){var h=$hPx;" +
+                                            "document.documentElement.style.height=h+'px';" +
+                                            "document.body.style.height=h+'px';" +
+                                            "var w=document.querySelector('.wrap');" +
+                                            "if(w)w.style.height=h+'px';" +
+                                            "return 'injected h='+h;})()",
+                                    ) { injectResult ->
+                                        Log.d(
+                                            "H5Banner",
+                                            "inject: $injectResult",
+                                        )
+                                    }
+                                    // Re-measure shortly after the
+                                    // injection so the retest can prove
+                                    // from logcat whether the viewport
+                                    // expanded (expect vpH ~ viewH - 26).
+                                    wv.postDelayed({
+                                        wv.evaluateJavascript(
+                                            "(function(){var v=document.querySelector('.viewport');" +
+                                                "return 'after-inject vpH='+v.offsetHeight+" +
+                                                "' ih='+window.innerHeight;})()",
+                                        ) { afterResult ->
+                                            Log.d(
+                                                "H5Banner",
+                                                "diag: $afterResult " +
+                                                    "view=${wv.width}x${wv.height}",
+                                            )
+                                        }
+                                    }, 400)
                                 }
                             }
                         }
