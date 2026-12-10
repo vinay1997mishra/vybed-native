@@ -317,9 +317,14 @@ fun DiscoverScreen(
                             DiscoverRoomList(
                                 rooms = visible,
                                 modifier = Modifier.weight(1f),
-                                onRoomTap = { room ->
-                                    navGuard.tryNavigate { onOpenRoom(room) }
-                                },
+                                // NavGuard lives in HomeShell's onOpenRoom
+                                // — do NOT wrap it again here. A nested
+                                // tryNavigate is always dropped (the outer
+                                // call holds the navigating flag, so the
+                                // inner call returns false and the room
+                                // never opens). Party cards call
+                                // onOpenRoom directly; Discover must too.
+                                onRoomTap = { room -> onOpenRoom(room) },
                             )
                         }
                     }
@@ -366,9 +371,12 @@ fun DiscoverScreen(
                             DiscoverRoomList(
                                 rooms = visible,
                                 modifier = Modifier.weight(1f),
-                                onRoomTap = { room ->
-                                    navGuard.tryNavigate { onOpenRoom(room) }
-                                },
+                                // NavGuard lives in HomeShell's onOpenRoom
+                                // — do NOT wrap it again here (nested
+                                // tryNavigate is dropped; the room never
+                                // opens). See the search-history branch
+                                // above for the same fix.
+                                onRoomTap = { room -> onOpenRoom(room) },
                             )
                         }
                     }

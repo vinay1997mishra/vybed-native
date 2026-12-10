@@ -115,6 +115,12 @@ fun WalletScreen(
 
     var subScreen by remember { mutableStateOf<String?>(null) }
     var showRecharge by remember { mutableStateOf(false) }
+    // "Coming soon" dialog for Buy / Sell (2026-12-10): the rows used
+    // to show only a transient snackbar via notice(), and no snackbar
+    // ever appeared in the emulator dumps — the rows looked dead. A
+    // dialog (same pattern as the working Recharge sheet) responds
+    // unmistakably. Null = no dialog.
+    var comingSoonTitle by remember { mutableStateOf<String?>(null) }
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
@@ -162,6 +168,33 @@ fun WalletScreen(
                 notice("Coming soon — Play Billing comes later.")
             },
             onDismiss = { showRecharge = false },
+        )
+    }
+
+    // Buy / Sell "Coming soon" dialog — a dialog, not a snackbar, so
+    // the tap always has a visible response.
+    comingSoonTitle?.let { title ->
+        AlertDialog(
+            onDismissRequest = { comingSoonTitle = null },
+            title = {
+                Text(
+                    title,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = "Coming Soon — this feature is not available yet.",
+                    color = VybeDColors.Gold,
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { comingSoonTitle = null }) {
+                    Text("Close", color = VybeDColors.Gold, fontWeight = FontWeight.Bold)
+                }
+            },
         )
     }
 
@@ -280,14 +313,14 @@ fun WalletScreen(
                 title = "Buy",
                 subtitle = "Buy coins",
                 onClick = {
-                    navGuard.tryNavigate { notice("Buy — Coming soon.") }
+                    navGuard.tryNavigate { comingSoonTitle = "Buy" }
                 },
             )
             WalletRow(
                 title = "Sell",
                 subtitle = "Sell coins",
                 onClick = {
-                    navGuard.tryNavigate { notice("Sell — Coming soon.") }
+                    navGuard.tryNavigate { comingSoonTitle = "Sell" }
                 },
             )
             WalletRow(
