@@ -2,6 +2,7 @@ package com.vybed.app.ui.h5
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -39,8 +40,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.vybed.app.data.jsonStringField
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
+
+/**
+ * JS bridge for the `DvxEventBanners` channel on an events page —
+ * parsing only. The events page posts `{action:'close'}` from its X
+ * button; the bridge reports it so the caller can pop the screen.
+ * The bridge runs off the main thread, so the callback is posted
+ * back to the WebView's handler first.
+ */
+private class EventCloseBridge(private val onClose: () -> Unit) {
+    @JavascriptInterface
+    fun postMessage(json: String) {
+        val action = jsonStringField(json, "action")?.trim().orEmpty()
+        if (action == "close") onClose()
+    }
+}
 
 /**
  * H5 pages — REAL URLs (2026-12-08, Mr. Wrong: "Har h5 wala funtion
@@ -86,6 +103,18 @@ object H5Pages {
         // owner banners will appear — the page already accepts both.
         "party-banners" to
             "https://storage.googleapis.com/darkvibex-h5/party-banners.html?app=vybed",
+        // Room events banner carousel (2026-12-10): same shared
+        // bucket, same no-token rule as party-banners above — the
+        // page shows its built-ins (Weekly CP / VIP Celebration /
+        // Family Party) until the backend connects.
+        "room-events-banners" to
+            "https://storage.googleapis.com/darkvibex-h5/room-events-banners.html?app=vybed",
+        // Room events page (2026-12-10): one template that renders
+        // any `?event=<slug>` with its name + picture + "Coming
+        // Soon". The full URL (with query params) is built by
+        // [roomEventsUrl] — this base is only the page address.
+        "room-events" to
+            "https://storage.googleapis.com/darkvibex-h5/room-events.html",
     )
 
     /** Page key -> header title shown above the WebView. */
@@ -101,11 +130,33 @@ object H5Pages {
         "weekly-cp" to "Weekly CP",
         "royal-events" to "Royal Events",
         "party-banners" to "Party",
+        "room-events-banners" to "Events",
+        "room-events" to "Events",
     )
 
     /** Real H5 URL for [key]; unknown keys fall back to the H5 root. */
     fun urlFor(key: String): String =
         urls[key] ?: "https://vybed.pages.dev"
+
+    /**
+     * Full URL of one event's page (2026-12-10). The carousel sends
+     * the page address in `eventPage`
+     * (`room-events.html?event=<slug>&name=...&img=...&app=vybed`) —
+     * the name/img live ONLY in that string, so it is resolved
+     * against the shared bucket base and used as-is. When the
+     * carousel sent no page (or a bare slug), the URL is built from
+     * the target slug instead.
+     */
+    fun roomEventsUrl(target: String, eventPage: String?): String {
+        val base = "https://storage.googleapis.com/darkvibex-h5/"
+        val raw = eventPage?.trim().orEmpty()
+        if (raw.isNotEmpty()) {
+            if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
+            return base + raw.removePrefix("/")
+        }
+        return base + "room-events.html?event=" +
+            android.net.Uri.encode(target.trim()) + "&app=vybed"
+    }
 
     /** Header title for [key]; unknown keys show the key itself. */
     fun titleFor(key: String): String = titles[key] ?: key
@@ -137,6 +188,13 @@ fun H5Screen(
      * with an empty map no header is sent and the load is unchanged.
      */
     authHeaders: Map<String, String> = emptyMap(),
+    /**
+     * Room events page close (2026-12-10): when non-null, a
+     * `DvxEventBanners` JS bridge is registered and the events
+     * page's X button (`{action:'close'}`) calls this — the caller
+     * pops the screen. Null for every other page (no bridge).
+     */
+    onEventClose: (() -> Unit)? = null,
 ) {
     var isLoading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -293,6 +351,20 @@ fun H5Screen(
                             // below, after layout. The reference is kept
                             // here (back handling + Retry need it).
                             webView = this
+                            // Room events page close bridge (2026-12-10):
+                            // only when the caller asked for it — the
+                            // events page posts {action:'close'} from its
+                            // X button and the screen pops.
+                            val closeCallback = onEventClose
+                            if (closeCallback != null) {
+                                val self = this
+                                addJavascriptInterface(
+                                    EventCloseBridge {
+                                        self.post { closeCallback() }
+                                    },
+                                    "DvxEventBanners",
+                                )
+                            }
                         }
                     },
                     update = { wv ->
