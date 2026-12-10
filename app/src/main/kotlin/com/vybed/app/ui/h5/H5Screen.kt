@@ -223,6 +223,16 @@ fun H5Screen(
      * OnLayoutChangeListener in the factory below, which is the load
      * trigger (the `update` block only re-posts the same
      * size-checked attempt).
+     *
+     * Retest-3 correction (2026-12-10): loading AT the real size is
+     * NOT enough — a banner page loaded at 1017x467 with
+     * `innerHeight` correctly 178 still laid out with its
+     * percentage chain resolved against a 0-height containing block
+     * (`bodyH=0 wrapH=0 vpH=0`): the renderer had snapshotted the
+     * WebView's 0x0 creation size and had not processed the resize
+     * when the load reached it. So the load is POSTED from the
+     * layout callback (one frame later) instead of loading
+     * synchronously inside it.
      */
     fun tryLoad(wv: WebView) {
         if (loaded) return
@@ -409,13 +419,20 @@ fun H5Screen(
                             //
                             // The OnLayoutChangeListener below is the load
                             // trigger: it fires only when the view actually
-                            // has bounds. (No reload-on-resize net here,
-                            // unlike the carousels: this screen is
-                            // full-screen, so a keyboard open/close
-                            // legitimately resizes it and must not reload
-                            // the page.)
+                            // has bounds. The load itself is POSTED (not
+                            // run synchronously inside the layout
+                            // callback): retest-3 proved that a load issued
+                            // inside the layout pass reaches the renderer
+                            // before it has processed the resize, so a
+                            // percentage-height page can lay out collapsed
+                            // even when loaded at the real size. (No
+                            // reload-on-resize net here, unlike the
+                            // carousels: this screen is full-screen, so a
+                            // keyboard open/close legitimately resizes it
+                            // and must not reload the page.)
                             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                                tryLoad(v as WebView)
+                                val wv = v as WebView
+                                wv.post { tryLoad(wv) }
                             }
                             // The reference is kept here (back handling +
                             // Retry need it).

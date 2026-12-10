@@ -146,6 +146,18 @@ fun H5BannerCarousel(
      * a non-zero size — see the OnLayoutChangeListener in the
      * factory below, which is the single load trigger (the `update`
      * block only re-posts the same size-checked attempt).
+     *
+     * Retest-3 correction (2026-12-10): loading AT the real size is
+     * NOT enough. The load happened at 1017x467 and `innerHeight`
+     * was the correct 178 — yet the page's own diagnostic showed
+     * `bodyH=0 wrapH=0 vpH=0` (html 178, body 0): the percentage
+     * chain resolved against a 0-height containing block, i.e. the
+     * renderer had snapshotted the WebView's 0x0 creation size and
+     * had not processed the 0→467 resize when the load reached it.
+     * So the load is POSTED from the layout callback (one frame
+     * later, after the resize reaches the renderer) instead of
+     * loading synchronously inside it — and onPageFinished still
+     * reloads once if the layout comes out collapsed (see below).
      */
     fun tryLoad(wv: WebView) {
         if (loaded) return
@@ -232,20 +244,23 @@ fun H5BannerCarousel(
                             // real layout viewport so the emulator retest
                             // can prove from logcat whether the page laid
                             // out at the view's real size. If it laid out
-                            // collapsed (innerHeight far below the view
-                            // height in CSS px — the exact retest-2 defect),
-                            // reload exactly once now that the view size
-                            // is stable; a correct layout never triggers it.
+                            // collapsed, reload exactly once now that the
+                            // view size is stable; a correct layout never
+                            // triggers it.
                             //
-                            // Retest-3 surprise (2026-12-10): the load now
+                            // Retest-3 finding (2026-12-10): the load now
                             // happens at the real size (1017x467) and
-                            // innerHeight IS 178 — yet `.viewport` is still
-                            // 0px. So the defect is NOT load timing: it is
-                            // inside the page's own flex layout in this
-                            // WebView. The diagnostic below dumps every
-                            // link of the height chain (document / body /
-                            // wrap / viewport / track) so the next retest
-                            // can pin down exactly which link collapses.
+                            // innerHeight IS 178 — yet the page's own
+                            // diagnostic showed `bodyH=0 wrapH=0 vpH=0`
+                            // (html 178, body 0): the percentage chain
+                            // resolved against a 0-height containing
+                            // block, i.e. the renderer had snapshotted the
+                            // WebView's 0x0 creation size. `innerHeight`
+                            // alone therefore does NOT prove a good layout
+                            // — the collapse check below ALSO looks at the
+                            // `.viewport` height: if it is ~0 while the
+                            // view is 178 CSS px tall, the layout is
+                            // collapsed and one reload is the cure.
                             wv.evaluateJavascript(
                                 "(function(){var w=document.querySelector('.wrap')," +
                                     "v=document.querySelector('.viewport')," +
@@ -268,6 +283,14 @@ fun H5BannerCarousel(
                                     ?.substringAfter("ih=")
                                     ?.substringBefore(' ')
                                     ?.toDoubleOrNull()
+                                // The `.viewport` height is the real
+                                // collapse signal (retest-3): innerHeight
+                                // can be correct (178) while the flex
+                                // viewport is 0.
+                                val vpH = result
+                                    ?.substringAfter("vpH=")
+                                    ?.substringBefore(' ')
+                                    ?.toDoubleOrNull()
                                 val density = wv.context.resources
                                     .displayMetrics.density
                                 val viewHCss = if (density > 0) {
@@ -275,8 +298,13 @@ fun H5BannerCarousel(
                                 } else {
                                     0.0
                                 }
-                                if (innerH != null && viewHCss > 0 &&
-                                    innerH < viewHCss * 0.5 &&
+                                val viewportCollapsed = innerH != null &&
+                                    viewHCss > 0 &&
+                                    innerH < viewHCss * 0.5
+                                val flexCollapsed = vpH != null &&
+                                    viewHCss > 0 &&
+                                    vpH < viewHCss * 0.5
+                                if ((viewportCollapsed || flexCollapsed) &&
                                     !collapseReloaded
                                 ) {
                                     collapseReloaded = true
@@ -321,21 +349,28 @@ fun H5BannerCarousel(
                     // fixed-height dots row ever paints (emulator full
                     // check 2026-12-10 + retest-2: dots at the top, 0
                     // white pixels, flat purple). PR #64's `wv.post`
-                    // deferral did NOT fix it — the dots stayed at
-                    // y736–751, i.e. the viewport was still exactly 0 CSS
-                    // px — so the load is gated on a real layout instead.
+                    // deferral did NOT fix it — the load is gated on a
+                    // real layout instead (see [tryLoad]).
                     //
                     // The OnLayoutChangeListener below is the load
                     // trigger: it fires only when the view actually has
-                    // bounds, and [tryLoad] additionally refuses a 0
-                    // size. If the view is ever laid out at a transient
-                    // size first and then grows to its real size, the
-                    // listener reloads once at the real size — so a page
-                    // loaded at the wrong size can never stay collapsed.
+                    // bounds. The load itself is POSTED (not run
+                    // synchronously inside the layout callback):
+                    // retest-3 proved that a load issued inside the
+                    // layout pass reaches the renderer before it has
+                    // processed the 0→467 resize, so the percentage
+                    // chain resolves against a 0-height containing
+                    // block (`bodyH=0 wrapH=0 vpH=0` with innerHeight
+                    // correctly 178). Posting defers the load by one
+                    // frame, after the resize is processed. If the view
+                    // is ever laid out at a transient size first and
+                    // then grows to its real size, the listener reloads
+                    // once at the real size — so a page loaded at the
+                    // wrong size can never stay collapsed.
                     addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                         val wv = v as WebView
                         if (!loaded) {
-                            tryLoad(wv)
+                            wv.post { tryLoad(wv) }
                         } else if (wv.width > 0 && wv.height > 0 &&
                             (wv.width != loadW || wv.height != loadH)
                         ) {
@@ -346,7 +381,7 @@ fun H5BannerCarousel(
                                 "resized after load to " +
                                     "${wv.width}x${wv.height}, reloading",
                             )
-                            wv.reload()
+                            wv.post { wv.reload() }
                         }
                     }
                 }

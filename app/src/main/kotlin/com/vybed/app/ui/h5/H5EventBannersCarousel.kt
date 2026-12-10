@@ -145,6 +145,16 @@ fun H5EventBannersCarousel(
      * The only guarantee is a layout callback that sees a non-zero
      * size — see the OnLayoutChangeListener in the factory below,
      * which is the single load trigger.
+     *
+     * Retest-3 correction (2026-12-10): loading AT the real size is
+     * NOT enough — the Party page loaded at 1017x467 with
+     * `innerHeight` correctly 178, yet its diagnostic showed
+     * `bodyH=0 wrapH=0 vpH=0`: the renderer had snapshotted the
+     * WebView's 0x0 creation size and had not processed the resize
+     * when the load reached it. So the load is POSTED from the
+     * layout callback (one frame later) instead of loading
+     * synchronously inside it — and onPageFinished still reloads
+     * once if the layout comes out collapsed (see below).
      */
     fun tryLoad(wv: WebView) {
         if (loaded) return
@@ -234,20 +244,19 @@ fun H5EventBannersCarousel(
                             val wv = view ?: return
                             // DIAGNOSTIC + SELF-HEAL (same as
                             // [H5BannerCarousel]): log the real layout
-                            // viewport; if the page laid out collapsed
-                            // (innerHeight far below the view height in
-                            // CSS px), reload exactly once now that the
-                            // view size is stable.
+                            // viewport; if the page laid out collapsed,
+                            // reload exactly once now that the view size
+                            // is stable.
                             //
-                            // Retest-3 surprise (2026-12-10): the Party
+                            // Retest-3 finding (2026-12-10): the Party
                             // carousel loads at its real size and
                             // innerHeight IS correct, yet `.viewport` is
-                            // still 0px — so the defect is inside the
-                            // page's own flex layout in this WebView, not
-                            // load timing. This diagnostic dumps every link
-                            // of the height chain (document / body / wrap /
-                            // viewport / track) so the next retest can pin
-                            // down exactly which link collapses.
+                            // still 0px (`bodyH=0 wrapH=0 vpH=0`) — so
+                            // `innerHeight` alone does NOT prove a good
+                            // layout. The collapse check below ALSO looks
+                            // at the `.viewport` height: if it is ~0 while
+                            // the view is tall, the layout is collapsed
+                            // and one reload is the cure.
                             wv.evaluateJavascript(
                                 "(function(){var w=document.querySelector('.wrap')," +
                                     "v=document.querySelector('.viewport')," +
@@ -270,6 +279,14 @@ fun H5EventBannersCarousel(
                                     ?.substringAfter("ih=")
                                     ?.substringBefore(' ')
                                     ?.toDoubleOrNull()
+                                // The `.viewport` height is the real
+                                // collapse signal (retest-3): innerHeight
+                                // can be correct while the flex viewport
+                                // is 0.
+                                val vpH = result
+                                    ?.substringAfter("vpH=")
+                                    ?.substringBefore(' ')
+                                    ?.toDoubleOrNull()
                                 val density = wv.context.resources
                                     .displayMetrics.density
                                 val viewHCss = if (density > 0) {
@@ -277,8 +294,13 @@ fun H5EventBannersCarousel(
                                 } else {
                                     0.0
                                 }
-                                if (innerH != null && viewHCss > 0 &&
-                                    innerH < viewHCss * 0.5 &&
+                                val viewportCollapsed = innerH != null &&
+                                    viewHCss > 0 &&
+                                    innerH < viewHCss * 0.5
+                                val flexCollapsed = vpH != null &&
+                                    viewHCss > 0 &&
+                                    vpH < viewHCss * 0.5
+                                if ((viewportCollapsed || flexCollapsed) &&
                                     !collapseReloaded
                                 ) {
                                     collapseReloaded = true
@@ -328,14 +350,22 @@ fun H5EventBannersCarousel(
                     //
                     // The OnLayoutChangeListener below is the load
                     // trigger: it fires only when the view actually has
-                    // bounds. If the view is ever laid out at a transient
-                    // size first and then grows to its real size, the
-                    // listener reloads once at the real size — so a page
-                    // loaded at the wrong size can never stay collapsed.
+                    // bounds. The load itself is POSTED (not run
+                    // synchronously inside the layout callback):
+                    // retest-3 proved that a load issued inside the
+                    // layout pass reaches the renderer before it has
+                    // processed the resize, so the percentage chain
+                    // resolves against a 0-height containing block.
+                    // Posting defers the load by one frame, after the
+                    // resize is processed. If the view is ever laid out
+                    // at a transient size first and then grows to its
+                    // real size, the listener reloads once at the real
+                    // size — so a page loaded at the wrong size can
+                    // never stay collapsed.
                     addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                         val wv = v as WebView
                         if (!loaded) {
-                            tryLoad(wv)
+                            wv.post { tryLoad(wv) }
                         } else if (wv.width > 0 && wv.height > 0 &&
                             (wv.width != loadW || wv.height != loadH)
                         ) {
@@ -346,7 +376,7 @@ fun H5EventBannersCarousel(
                                 "resized after load to " +
                                     "${wv.width}x${wv.height}, reloading",
                             )
-                            wv.reload()
+                            wv.post { wv.reload() }
                         }
                     }
                 }
