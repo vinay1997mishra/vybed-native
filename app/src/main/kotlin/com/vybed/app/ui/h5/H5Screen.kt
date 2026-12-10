@@ -146,6 +146,8 @@ fun H5Screen(
     // shown as content.
     var errorKind by remember { mutableStateOf("generic") }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    // Load-once flag for the deferred load below.
+    var loaded by remember { mutableStateOf(false) }
 
     fun goBack() {
         navGuard.tryNavigate { onBack() }
@@ -202,6 +204,11 @@ fun H5Screen(
                         WebView(context).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            // Honour the page's viewport meta, like the
+                            // Flutter WebView does — without this the page
+                            // renders at the 980px default viewport.
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
                             webViewClient = object : WebViewClient() {
                                 override fun onPageStarted(
                                     view: WebView?,
@@ -276,18 +283,36 @@ fun H5Screen(
                                     }
                                 }
                             }
-                            // GUARD: never load an API URL — show the
-                            // error UI instead of a raw JSON body.
-                            if (H5Guard.isApiUrl(url)) {
-                                isLoading = false
-                                errorKind = "api"
-                                loadFailed = true
-                            } else if (authHeaders.isEmpty()) {
-                                loadUrl(url)
-                            } else {
-                                loadUrl(url, authHeaders)
-                            }
+                            // NOTE: no loadUrl() here. The factory runs
+                            // during composition, before the WebView is
+                            // laid out — at that point it is 0x0, and a
+                            // page loaded then gets a 0-size viewport and
+                            // can lay out collapsed (same defect as the
+                            // banner carousel, emulator full check
+                            // 2026-12-10). The load happens in update()
+                            // below, after layout. The reference is kept
+                            // here (back handling + Retry need it).
                             webView = this
+                        }
+                    },
+                    update = { wv ->
+                        if (!loaded) {
+                            loaded = true
+                            // Post: runs after this frame's layout, so the
+                            // WebView has its real size when the page loads.
+                            wv.post {
+                                // GUARD: never load an API URL — show the
+                                // error UI instead of a raw JSON body.
+                                if (H5Guard.isApiUrl(url)) {
+                                    isLoading = false
+                                    errorKind = "api"
+                                    loadFailed = true
+                                } else if (authHeaders.isEmpty()) {
+                                    wv.loadUrl(url)
+                                } else {
+                                    wv.loadUrl(url, authHeaders)
+                                }
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxSize(),

@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -115,6 +119,9 @@ fun H5BannerCarousel(
     val context = LocalContext.current
     val url = H5Pages.urlFor("party-banners")
 
+    // Load-once flag for the deferred load below.
+    var loaded by remember { mutableStateOf(false) }
+
     fun route(msg: BannerMessage) {
         // NavGuard: one tap = one page (same as the native carousel taps).
         navGuard.tryNavigate {
@@ -157,6 +164,12 @@ fun H5BannerCarousel(
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    // Honour the page's viewport meta (width=device-width)
+                    // so the carousel lays out at the device width, like
+                    // the Flutter WebView does — without this the page
+                    // renders at the 980px default viewport, scaled down.
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -186,15 +199,34 @@ fun H5BannerCarousel(
                             }
                         }
                     }
-                    // GUARD: never load an API URL ([H5Guard]) — the
-                    // banner page is a static public-bucket file, so
-                    // this never fires; it only guards a future URL
-                    // typo. Posted, not called inline: the factory
-                    // runs during composition and must not write state.
-                    if (H5Guard.isApiUrl(url)) {
-                        post { onLoadError() }
-                    } else {
-                        loadUrl(url)
+                    // NOTE: no loadUrl() here. The factory runs during
+                    // composition, before the WebView is laid out — at
+                    // that point it is 0x0, and a page loaded then gets
+                    // a 0-height viewport. The banner page lays out with
+                    // percentage heights (html/body/wrap 100%, viewport
+                    // flex:1), so a 0-height load collapses the carousel
+                    // to ~0 and only the fixed-height dots row ever
+                    // paints (emulator full check 2026-12-10: dots at
+                    // the top, 0 white pixels, flat purple). The load
+                    // happens in update() below, after layout, when the
+                    // WebView has its real 178dp size.
+                }
+            },
+            update = { wv ->
+                if (!loaded) {
+                    loaded = true
+                    // Post: runs after this frame's layout, so the
+                    // WebView has its real size when the page loads.
+                    wv.post {
+                        // GUARD: never load an API URL ([H5Guard]) — the
+                        // banner page is a static public-bucket file, so
+                        // this never fires; it only guards a future URL
+                        // typo.
+                        if (H5Guard.isApiUrl(url)) {
+                            onLoadError()
+                        } else {
+                            wv.loadUrl(url)
+                        }
                     }
                 }
             },

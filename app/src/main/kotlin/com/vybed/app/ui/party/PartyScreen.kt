@@ -308,7 +308,7 @@ fun PartyScreen(
                         isRefreshing = uiState.isRefreshing,
                         onRefresh = { viewModel.refresh() },
                         navGuard = navGuard,
-                        onOpenH5 = { key -> openH5Key = key },
+                        onNotice = ::notice,
                     )
                     else -> PartyTabContent(
                         uiState = uiState,
@@ -858,8 +858,6 @@ private data class EventItem(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
-    /** H5Pages key opened on tap. */
-    val h5Key: String,
 )
 
 private val Events: List<EventItem> = listOf(
@@ -867,25 +865,21 @@ private val Events: List<EventItem> = listOf(
         title = "Weekly CP",
         subtitle = "Couple ranking, intimacy and heartbeat activities",
         icon = Icons.Default.Favorite,
-        h5Key = "weekly-cp",
     ),
     EventItem(
         title = "VIP Celebration",
         subtitle = "VIP privileges, entry status and royal rewards",
         icon = Icons.Default.WorkspacePremium,
-        h5Key = "vip",
     ),
     EventItem(
         title = "Family Party",
         subtitle = "Family sign-in, contribution and group activities",
         icon = Icons.Default.Groups,
-        h5Key = "family-home",
     ),
     EventItem(
         title = "Royal Events",
         subtitle = "Royal rankings, rewards and celebrations",
         icon = Icons.Default.EmojiEvents,
-        h5Key = "royal-events",
     ),
 )
 
@@ -895,7 +889,7 @@ private fun EventsTab(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     navGuard: NavGuard,
-    onOpenH5: (String) -> Unit,
+    onNotice: (String) -> Unit,
 ) {
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -947,9 +941,18 @@ private fun EventsTab(
                         .clip(RoundedCornerShape(14.dp))
                         .background(VybeDColors.PurpleCard)
                         .clickable {
-                            // Phase 2 part D: opens the H5 placeholder
-                            // page (local only). NavGuard: one tap = one page.
-                            navGuard.tryNavigate { onOpenH5(event.h5Key) }
+                            // The cards say "Coming soon" and the real
+                            // event pages come with the backend — do NOT
+                            // open the H5 URL: weekly-cp / vip /
+                            // family-detail / royal-events do not exist
+                            // on vybed.pages.dev, so the server answers
+                            // every one of them with the marketing
+                            // landing page (SPA fallback, HTTP 200).
+                            // Tapping used to open that marketing site
+                            // (emulator full check 2026-12-10, F6).
+                            navGuard.tryNavigate {
+                                onNotice("${event.title} — Coming soon.")
+                            }
                         }
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
