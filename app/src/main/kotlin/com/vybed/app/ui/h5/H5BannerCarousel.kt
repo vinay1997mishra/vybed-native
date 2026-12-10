@@ -236,18 +236,36 @@ fun H5BannerCarousel(
                             // height in CSS px — the exact retest-2 defect),
                             // reload exactly once now that the view size
                             // is stable; a correct layout never triggers it.
+                            //
+                            // Retest-3 surprise (2026-12-10): the load now
+                            // happens at the real size (1017x467) and
+                            // innerHeight IS 178 — yet `.viewport` is still
+                            // 0px. So the defect is NOT load timing: it is
+                            // inside the page's own flex layout in this
+                            // WebView. The diagnostic below dumps every
+                            // link of the height chain (document / body /
+                            // wrap / viewport / track) so the next retest
+                            // can pin down exactly which link collapses.
                             wv.evaluateJavascript(
-                                "(function(){var v=document.querySelector('.viewport');" +
-                                    "return window.innerWidth+'x'+window.innerHeight+" +
-                                    "' vp='+(v?v.offsetHeight:-1);})()",
+                                "(function(){var w=document.querySelector('.wrap')," +
+                                    "v=document.querySelector('.viewport')," +
+                                    "t=document.querySelector('.track')," +
+                                    "d=document.documentElement,b=document.body;" +
+                                    "function cs(e,p){return getComputedStyle(e)[p];}" +
+                                    "return 'ih='+window.innerHeight+' docH='+d.clientHeight+" +
+                                    "' bodyH='+b.offsetHeight+' wrapH='+w.offsetHeight+" +
+                                    "' wrapD='+cs(w,'display')+' wrapHc='+cs(w,'height')" +
+                                    "+' vpH='+v.offsetHeight+' vpFG='+cs(v,'flexGrow')" +
+                                    "+' vpFB='+cs(v,'flexBasis')+' trackH='+t.offsetHeight" +
+                                    "+' slides='+document.querySelectorAll('.slide').length;})()",
                             ) { result ->
                                 Log.d(
                                     "H5Banner",
-                                    "page finished: $result " +
+                                    "diag: $result " +
                                         "view=${wv.width}x${wv.height}",
                                 )
                                 val innerH = result
-                                    ?.substringAfter('x')
+                                    ?.substringAfter("ih=")
                                     ?.substringBefore(' ')
                                     ?.toDoubleOrNull()
                                 val density = wv.context.resources

@@ -238,18 +238,36 @@ fun H5EventBannersCarousel(
                             // (innerHeight far below the view height in
                             // CSS px), reload exactly once now that the
                             // view size is stable.
+                            //
+                            // Retest-3 surprise (2026-12-10): the Party
+                            // carousel loads at its real size and
+                            // innerHeight IS correct, yet `.viewport` is
+                            // still 0px — so the defect is inside the
+                            // page's own flex layout in this WebView, not
+                            // load timing. This diagnostic dumps every link
+                            // of the height chain (document / body / wrap /
+                            // viewport / track) so the next retest can pin
+                            // down exactly which link collapses.
                             wv.evaluateJavascript(
-                                "(function(){var v=document.querySelector('.viewport');" +
-                                    "return window.innerWidth+'x'+window.innerHeight+" +
-                                    "' vp='+(v?v.offsetHeight:-1);})()",
+                                "(function(){var w=document.querySelector('.wrap')," +
+                                    "v=document.querySelector('.viewport')," +
+                                    "t=document.querySelector('.track')," +
+                                    "d=document.documentElement,b=document.body;" +
+                                    "function cs(e,p){return getComputedStyle(e)[p];}" +
+                                    "return 'ih='+window.innerHeight+' docH='+d.clientHeight+" +
+                                    "' bodyH='+b.offsetHeight+' wrapH='+w.offsetHeight+" +
+                                    "' wrapD='+cs(w,'display')+' wrapHc='+cs(w,'height')" +
+                                    "+' vpH='+v.offsetHeight+' vpFG='+cs(v,'flexGrow')" +
+                                    "+' vpFB='+cs(v,'flexBasis')+' trackH='+t.offsetHeight" +
+                                    "+' slides='+document.querySelectorAll('.slide').length;})()",
                             ) { result ->
                                 Log.d(
                                     "H5EventBanners",
-                                    "page finished: $result " +
+                                    "diag: $result " +
                                         "view=${wv.width}x${wv.height}",
                                 )
                                 val innerH = result
-                                    ?.substringAfter('x')
+                                    ?.substringAfter("ih=")
                                     ?.substringBefore(' ')
                                     ?.toDoubleOrNull()
                                 val density = wv.context.resources
