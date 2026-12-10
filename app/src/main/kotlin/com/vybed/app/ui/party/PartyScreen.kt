@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.vybed.app.data.api.BannerRow
 import com.vybed.app.data.api.RankingRow
+import com.vybed.app.ui.h5.H5BannerCarousel
 import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.components.UserAvatar
@@ -424,6 +425,12 @@ private fun PartyTabContent(
 ) {
     var popular by remember { mutableStateOf(true) }
 
+    // H5 banner carousel (2026-12-10): the Party banner area is the
+    // shared H5 page; when its WebView fails to load, the native
+    // carousel below is the fallback, so the Party page never loses
+    // its banners.
+    var bannerH5Failed by remember { mutableStateOf(false) }
+
     val rooms = remember(uiState.rooms, popular) {
         if (popular) {
             uiState.rooms.sortedByDescending { it.online }
@@ -466,19 +473,39 @@ private fun PartyTabContent(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        BannerCarousel(
-                            navGuard = navGuard,
-                            serverBanners = uiState.serverBanners,
-                            onOpenDiscover = { onSelectTab(1) },
-                            onOpenWelcome = onOpenWelcome,
-                            onOpenOfficial = onOpenOfficial,
-                            onOpenRankings = onOpenRankings,
-                            onOpenRoomById = { id ->
-                                uiState.rooms.firstOrNull { it.id == id }?.let(onOpenRoom)
-                                    ?: onNotice("That room is not available right now.")
-                            },
-                            onNotice = onNotice,
-                        )
+                        if (bannerH5Failed) {
+                            // Fallback: the native carousel (same args
+                            // as before the H5 switch).
+                            BannerCarousel(
+                                navGuard = navGuard,
+                                serverBanners = uiState.serverBanners,
+                                onOpenDiscover = { onSelectTab(1) },
+                                onOpenWelcome = onOpenWelcome,
+                                onOpenOfficial = onOpenOfficial,
+                                onOpenRankings = onOpenRankings,
+                                onOpenRoomById = { id ->
+                                    uiState.rooms.firstOrNull { it.id == id }?.let(onOpenRoom)
+                                        ?: onNotice("That room is not available right now.")
+                                },
+                                onNotice = onNotice,
+                            )
+                        } else {
+                            // H5 banner carousel (shared H5 page) —
+                            // banner add/remove/change needs no APK.
+                            H5BannerCarousel(
+                                navGuard = navGuard,
+                                onOpenDiscover = { onSelectTab(1) },
+                                onOpenWelcome = onOpenWelcome,
+                                onOpenOfficial = onOpenOfficial,
+                                onOpenRankings = onOpenRankings,
+                                onOpenRoomById = { id ->
+                                    uiState.rooms.firstOrNull { it.id == id }?.let(onOpenRoom)
+                                        ?: onNotice("That room is not available right now.")
+                                },
+                                onNotice = onNotice,
+                                onLoadError = { bannerH5Failed = true },
+                            )
+                        }
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         TopFrontPills(

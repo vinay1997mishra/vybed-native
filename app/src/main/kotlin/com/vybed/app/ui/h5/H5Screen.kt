@@ -78,6 +78,14 @@ object H5Pages {
         // Events-tab pages (Party -> Events).
         "weekly-cp" to "https://vybed.pages.dev/weekly-cp.html",
         "royal-events" to "https://vybed.pages.dev/royal-events.html",
+        // Party banner carousel (2026-12-10): shared H5 page in the
+        // public bucket. `?app=vybed` picks the VybeD brand; NO token
+        // and NO `?api=` — this app is still app-only / no backend, so
+        // the page shows its built-ins + promos only. When the backend
+        // connects, append `?token=` (+ `?api=` if needed) here and
+        // owner banners will appear — the page already accepts both.
+        "party-banners" to
+            "https://storage.googleapis.com/darkvibex-h5/party-banners.html?app=vybed",
     )
 
     /** Page key -> header title shown above the WebView. */
@@ -92,6 +100,7 @@ object H5Pages {
         "family-top" to "Top Families",
         "weekly-cp" to "Weekly CP",
         "royal-events" to "Royal Events",
+        "party-banners" to "Party",
     )
 
     /** Real H5 URL for [key]; unknown keys fall back to the H5 root. */
