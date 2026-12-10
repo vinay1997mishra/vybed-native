@@ -218,17 +218,30 @@ fun H5BannerCarousel(
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    // Honour the page's viewport meta (width=device-width)
-                    // so the carousel lays out at the device width, like
-                    // the Flutter WebView does — without this the page
-                    // renders at the 980px default viewport, scaled down.
-                    // loadWithOverviewMode is deliberately NOT set (PR #64
-                    // added it on a guess): with width=device-width there
-                    // is nothing for overview mode to fit, and it can lock
-                    // in a bad initial scale when the page loads before
-                    // the view has its real size — the meta's
-                    // initial-scale=1 is the correct scale.
-                    settings.useWideViewPort = true
+                    // DIAGNOSTIC (retest-4, 2026-12-10): useWideViewPort
+                    // is OFF on purpose for this test build. Retest-3
+                    // proved the collapse is NOT load timing: the page
+                    // loaded at its real 1017x467 size, the collapse
+                    // reload fired, and the diag was identical after the
+                    // reload (`bodyH=0 wrapH=0 vpH=0` while innerHeight
+                    // was the correct 178) — the percentage-height chain
+                    // stays resolved against a 0-height containing block
+                    // no matter when the page loads. The one remaining
+                    // difference from Tinni's WebView — which renders the
+                    // SAME page fine on the same emulator — is that
+                    // Tinni never sets useWideViewPort (WebSettings
+                    // default false; its controller only sets JS +
+                    // transparent background). So this build tests
+                    // whether honouring width=device-width is what
+                    // breaks the root percentage heights here. If the
+                    // diag shows vpH > 0 now, that is the trigger.
+                    // loadWithOverviewMode is deliberately NOT set (PR
+                    // #64 added it on a guess): with width=device-width
+                    // there is nothing for overview mode to fit, and it
+                    // can lock in a bad initial scale when the page
+                    // loads before the view has its real size — the
+                    // meta's initial-scale=1 is the correct scale.
+                    settings.useWideViewPort = false
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
