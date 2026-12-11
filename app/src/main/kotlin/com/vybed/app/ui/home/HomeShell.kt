@@ -155,6 +155,8 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
     )
     val partyState by partyViewModel.uiState.collectAsState()
     val vipLevel by appState.vipLevel.collectAsState()
+    // Local user id for the Discover game lobbies (GCloud, 2026-12-11).
+    val userId by appState.userId.collectAsState()
     val scope = rememberCoroutineScope()
 
     fun notice(text: String) {
@@ -483,6 +485,7 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
                     globalSearching = partyState.globalSearching,
                     globalSearched = partyState.globalSearched,
                     onGlobalSearch = { partyViewModel.searchGlobal(it) },
+                    userId = userId,
                 )
                 2 -> FamilyScreen(
                     appState = appState,

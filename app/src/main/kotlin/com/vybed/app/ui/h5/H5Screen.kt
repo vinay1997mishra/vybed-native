@@ -64,15 +64,25 @@ private class EventCloseBridge(private val onClose: () -> Unit) {
  * H5 pages — REAL URLs (2026-12-08, Mr. Wrong: "Har h5 wala funtion
  * bhi real lagna chahiye").
  *
- * The Flutter app shows its H5 pages (VIP, Store, Ludo, Girls Party,
- * Greedy Girl, wishing-well, family pages) in a WebView; the real
- * pages live on `https://vybed.pages.dev/` (same H5 files the
- * Flutter app serves from R2). Every URL below was verified live
- * (HTTP 200) before this change — no `example.com` placeholder is
- * left in this file.
+ * GCloud connect (2026-12-11, Mr. Wrong: "Okk jaldi complete kar
+ * isko connect kar ke"): the shared H5 lives in ONE public bucket
+ * (`darkvibex-h5`) and the live game API on Cloud Run
+ * ([GCLOUD_API_BASE], 15/15 PASS 2026-12-10) — the same pages +
+ * API VybeD / Tinni use. Every page below was verified live
+ * (HTTP 200) before this change.
  *
- * No network code lives here beyond the WebView itself: no networking
- * client, no API calls — the WebView just loads the real URL.
+ * App-only rule (STILL in force — Native has no backend, no
+ * server, no Worker connection): NO session token is passed
+ * (`?token=` is never appended here) and the Google login is the
+ * VybeD OAuth placeholder. The pages therefore run on their
+ * built-ins + the public GCloud API: lobbies, boards, tasks and
+ * check-in work; anything that needs a token / the Wallet /
+ * gift-send degrades gracefully on the page itself (gift send is
+ * 503-gated server-side, `gift_currency_unavailable`; wallet is
+ * 503-gated, `wallet_unavailable` — the migration was NOT run).
+ * When the backend connects, append `?token=` (+ `?room=` /
+ * `?user=` where the page reads them) at the call site via
+ * [urlFor] with params — the pages already accept all of them.
  *
  * H5 GUARD (2026-12-08 — Weekly Rewards raw-JSON bug): the WebView
  * NEVER loads an API URL and NEVER renders a raw JSON error body.
@@ -83,17 +93,61 @@ private class EventCloseBridge(private val onClose: () -> Unit) {
  * [authHeaders] once the backend connects (empty until then).
  */
 object H5Pages {
-    /** Page key -> real H5 URL on vybed.pages.dev (verified HTTP 200). */
+    /** Live GCloud game API (Cloud Run, deployed 2026-12-10). */
+    const val GCLOUD_API_BASE: String =
+        "https://h5-games-api-707253591834.us-central1.run.app"
+
+    /** One shared H5 bucket for VybeD / Tinni / Native. */
+    const val H5_BUCKET_BASE: String =
+        "https://storage.googleapis.com/darkvibex-h5/"
+
+    /** URL-encoded [GCLOUD_API_BASE] for the pages' `?api=` param. */
+    const val GCLOUD_API_ENCODED: String =
+        "https%3A%2F%2Fh5-games-api-707253591834.us-central1.run.app"
+
+    /**
+     * Page key -> bucket path for every shared H5 page. The URL is
+     * built by [gcloudUrl]: bucket + path +
+     * `?app=vybed&api=<GCloud API base>`. `app=vybed` picks the
+     * VybeD brand; `api=` is what the game pages call (Chess /
+     * Ludo / Uno lobbies + boards, Girls Party, Greedy Girl).
+     * Verified HTTP 200 for every path below (2026-12-11).
+     */
+    val gcloudPages: Map<String, String> = mapOf(
+        "chess-lobby" to "chess-lobby.html",
+        "chess" to "chess.html",
+        "ludo-lobby" to "ludo-lobby.html",
+        "ludo" to "ludo.html",
+        "uno-lobby" to "uno-lobby.html",
+        "uno" to "uno.html",
+        "girls-party" to "girls-party.html",
+        "greedy-girl" to "greedy-girl.html",
+        "cp" to "cp.html",
+        "family-home" to "family-detail.html",
+        "family-members" to "family-members.html",
+        "family-monthly-ranking" to "family-monthly-ranking.html",
+        "family-rooms" to "family-rooms.html",
+        "family-top" to "top-families.html",
+        "gift-upload" to "gift-upload.html",
+        "id-level" to "id-level.html",
+        "legal" to "legal.html",
+        "profile-card" to "profile-card.html",
+        "ranking" to "ranking.html",
+        "rocket-fly" to "rocket-fly.html",
+        "room-gift-ranking" to "room-gift-ranking.html",
+        "unique-id-store" to "unique-id-store.html",
+        "weekly-signin" to "weekly-signin.html",
+        "wishing-well" to "wishing-well.html",
+        "vip" to "vip/vip.html",
+        "store" to "store/store.html",
+        // Legacy keys kept working: "ludo" IS the board (room ke
+        // andar), "ludo-lobby" is the Discover lobby.
+    )
+
+    /** Page key -> real H5 URL (pages NOT in the shared bucket). */
     val urls: Map<String, String> = mapOf(
-        "vip" to "https://vybed.pages.dev/vip.html",
-        "store" to "https://vybed.pages.dev/store.html",
-        "ludo" to "https://vybed.pages.dev/ludo.html",
-        "girls-party" to "https://vybed.pages.dev/girls-party.html",
-        "greedy-girl" to "https://vybed.pages.dev/greedy-girl.html",
-        "wishing-well" to "https://vybed.pages.dev/wishing-well.html",
-        "family-home" to "https://vybed.pages.dev/family-detail.html",
-        "family-top" to "https://vybed.pages.dev/top-families.html",
-        // Events-tab pages (Party -> Events).
+        // Events-tab pages (Party -> Events). Events are native
+        // today (no H5 page in the bucket) — left exactly as-is.
         "weekly-cp" to "https://vybed.pages.dev/weekly-cp.html",
         "royal-events" to "https://vybed.pages.dev/royal-events.html",
         // Party banner carousel (2026-12-10): shared H5 page in the
@@ -122,12 +176,30 @@ object H5Pages {
     val titles: Map<String, String> = mapOf(
         "vip" to "VIP",
         "store" to "Shop",
+        "chess-lobby" to "Chess",
+        "chess" to "Chess",
         "ludo" to "Ludo",
+        "ludo-lobby" to "Ludo",
+        "uno-lobby" to "Uno",
+        "uno" to "Uno",
         "girls-party" to "Girls Party",
         "greedy-girl" to "Greedy Girl",
+        "cp" to "CP",
         "wishing-well" to "Wishing Well",
         "family-home" to "Family",
+        "family-members" to "Family Members",
+        "family-monthly-ranking" to "Family Ranking",
+        "family-rooms" to "Family Rooms",
         "family-top" to "Top Families",
+        "gift-upload" to "Upload Gift",
+        "id-level" to "ID Level",
+        "legal" to "Legal",
+        "profile-card" to "Profile",
+        "ranking" to "Ranking",
+        "rocket-fly" to "Rocket",
+        "room-gift-ranking" to "Gift Ranking",
+        "unique-id-store" to "Unique ID",
+        "weekly-signin" to "Weekly Sign-in",
         "weekly-cp" to "Weekly CP",
         "royal-events" to "Royal Events",
         "party-banners" to "Party",
@@ -135,9 +207,48 @@ object H5Pages {
         "room-events" to "Events",
     )
 
+    /**
+     * Shared-bucket URL for a [gcloudPages] path:
+     * bucket + path + `?app=vybed&api=<encoded GCloud API base>`,
+     * plus [extraParams] (URL-encoded, e.g. `room` / `user`).
+     * Pure string building — no Android class, unit-tested.
+     */
+    fun gcloudUrl(pagePath: String, extraParams: Map<String, String> = emptyMap()): String {
+        val base = H5_BUCKET_BASE + pagePath.removePrefix("/") +
+            "?app=vybed&api=" + GCLOUD_API_ENCODED
+        if (extraParams.isEmpty()) return base
+        val extra = extraParams.entries.joinToString("&") { (key, value) ->
+            java.net.URLEncoder.encode(key, Charsets.UTF_8).replace("+", "%20") + "=" +
+                java.net.URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+        }
+        return "$base&$extra"
+    }
+
     /** Real H5 URL for [key]; unknown keys fall back to the H5 root. */
     fun urlFor(key: String): String =
-        urls[key] ?: "https://vybed.pages.dev"
+        gcloudPages[key]?.let { gcloudUrl(it) }
+            ?: urls[key] ?: "https://vybed.pages.dev"
+
+    /**
+     * Real H5 URL for [key] with extra query params (the game
+     * pages read `room` / `user` / `name` / `points` from the URL;
+     * NO token is ever added here — app-only, see the header
+     * comment). Blank values are skipped; unknown keys fall back
+     * to the H5 root with the params still appended.
+     */
+    fun urlFor(key: String, params: Map<String, String>): String {
+        val clean = params.filter { it.key.isNotBlank() && it.value.isNotBlank() }
+        val pagePath = gcloudPages[key]
+        if (pagePath != null) return gcloudUrl(pagePath, clean)
+        val base = urls[key] ?: "https://vybed.pages.dev"
+        if (clean.isEmpty()) return base
+        val sep = if (base.contains("?")) "&" else "?"
+        val extra = clean.entries.joinToString("&") { (k, v) ->
+            java.net.URLEncoder.encode(k, Charsets.UTF_8).replace("+", "%20") + "=" +
+                java.net.URLEncoder.encode(v, Charsets.UTF_8).replace("+", "%20")
+        }
+        return "$base$sep$extra"
+    }
 
     /**
      * Full URL of one event's page (2026-12-10). The carousel sends
