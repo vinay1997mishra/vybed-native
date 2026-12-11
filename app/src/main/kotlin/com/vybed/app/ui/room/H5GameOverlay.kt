@@ -25,9 +25,9 @@ import com.vybed.app.ui.theme.VybeDColors
  * it. The H5 page itself rides the same [H5Screen] wrapper (with
  * its guard + error UI) as every other H5 page.
  *
- * Placeholder URLs stay exactly as they are (`H5Pages.urlFor`) —
- * the real R2 URLs land at connect time (Batch 4); nothing here
- * changes them.
+ * The page URLs come from [H5Pages.urlFor] — since the GCloud
+ * connect (2026-12-11) those are the shared bucket pages on the
+ * live GCloud API (`?app=vybed&api=...`), no longer placeholders.
  */
 
 /** Overlay height fraction (Flutter `height * 0.75`). */

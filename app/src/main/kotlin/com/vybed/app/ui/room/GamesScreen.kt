@@ -24,6 +24,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,8 @@ import com.vybed.app.ui.games.GirlsPartyScreen
 import com.vybed.app.ui.games.GreedyGirlScreen
 import com.vybed.app.ui.games.LocalLudoScreen
 import com.vybed.app.ui.games.LudoPlayerChooser
+import com.vybed.app.ui.h5.H5Pages
+import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import androidx.activity.compose.BackHandler
@@ -59,10 +62,15 @@ private enum class GameOpen {
     LUDO_LOCAL, GIRLS_PARTY, GREEDY_GIRL, FRUIT_PARTY,
     LUCKY_NUMBER, LUCKY_POUCH, ROCKET, GAME_ROOMS,
     H5_GIRLS_PARTY, H5_GREEDY_GIRL,
+    /** GCloud live games (2026-12-11) — shared H5 + live API. */
+    H5_CHESS, H5_LUDO, H5_UNO,
 }
 
 private val RoomGames: List<RoomGame> = listOf(
     RoomGame("Ludo", "Classic board game", "\uD83C\uDFB2", GameOpen.LUDO_LOCAL),
+    RoomGame("Chess", "Live — 6 variants, real server game", "\u265E", GameOpen.H5_CHESS),
+    RoomGame("Ludo (live)", "Live board — bets 10k–2m", "\uD83C\uDFB2", GameOpen.H5_LUDO),
+    RoomGame("Uno", "Live — 2–4 players", "\uD83C\uDCCF", GameOpen.H5_UNO),
     RoomGame("Girls Party", "Pick the winning girl — 35s rounds", "\uD83D\uDC83", GameOpen.GIRLS_PARTY),
     RoomGame("Greedy Girl", "Greedy girl rounds — 35s rounds", "\uD83D\uDC83", GameOpen.GREEDY_GIRL),
     RoomGame("Fruit Party", "Spin the fruits — 30s rounds", "\uD83C\uDF52", GameOpen.FRUIT_PARTY),
@@ -87,6 +95,13 @@ private val RoomGames: List<RoomGame> = listOf(
  * Rocket open as bottom sheets on this hub; Game Rooms opens the
  * lobby. Every entry opens a real screen — no dead taps, no
  * "comes later" notice anywhere.
+ *
+ * GCloud live games (2026-12-11): Chess, Ludo (live) and Uno open
+ * the shared H5 pages on the live GCloud API, full-screen over the
+ * room — Chess via its lobby (room + user), Ludo board directly
+ * (room ke andar sirf board), Uno via its lobby (user). The local
+ * Ludo / Girls Party / Greedy Girl / Fruit Party games above are
+ * NOT replaced — the live entries sit beside them.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,6 +111,8 @@ fun GamesScreen(
     viewModel: RoomViewModel,
     onBack: () -> Unit,
     onNotice: (String) -> Unit = {},
+    /** Room id for the live H5 boards (internal id, e.g. "10000001"). */
+    roomId: String = "",
 ) {
     var open by remember { mutableStateOf<GameOpen?>(null) }
     var ludoPlayers by remember { mutableStateOf<Int?>(null) }
@@ -103,6 +120,25 @@ fun GamesScreen(
     // plays in the 75% bottom overlay over the room (Flutter
     // `room_screen.dart:13617`), not as a full screen.
     var h5Overlay by remember { mutableStateOf<String?>(null) }
+    // GCloud live game (2026-12-11): full-screen H5 page — (page
+    // key + URL params). Chess opens its lobby (room + user, the
+    // lobby routes to the board); Ludo opens the board directly
+    // (room ke andar sirf board); Uno opens its lobby (user, the
+    // lobby creates / joins the table code).
+    var h5Full by remember { mutableStateOf<Pair<String, Map<String, String>>?>(null) }
+    // Local user id for the live game URLs (null = page without user).
+    val userId by appState.userId.collectAsState()
+
+    val fullGame = h5Full
+    if (fullGame != null) {
+        H5Screen(
+            title = H5Pages.titleFor(fullGame.first),
+            url = H5Pages.urlFor(fullGame.first, fullGame.second),
+            navGuard = navGuard,
+            onBack = { h5Full = null },
+        )
+        return
+    }
 
     BackHandler(enabled = open == GameOpen.LUCKY_NUMBER || open == GameOpen.LUCKY_POUCH || open == GameOpen.ROCKET) { open = null }
 
@@ -193,6 +229,24 @@ fun GamesScreen(
                                     when (game.open) {
                                         GameOpen.H5_GIRLS_PARTY -> h5Overlay = "girls-party"
                                         GameOpen.H5_GREEDY_GIRL -> h5Overlay = "greedy-girl"
+                                        // GCloud live games (2026-12-11):
+                                        // full-screen H5 over the room.
+                                        // No token — app-only (the pages
+                                        // run on built-ins + the public
+                                        // GCloud API; bets / gift-send /
+                                        // wallet stay 503-gated server-side
+                                        // until the backend connects).
+                                        GameOpen.H5_CHESS -> h5Full = "chess-lobby" to mapOf(
+                                            "room" to roomId,
+                                            "user" to (userId ?: ""),
+                                        )
+                                        GameOpen.H5_LUDO -> h5Full = "ludo" to mapOf(
+                                            "room" to roomId,
+                                            "user" to (userId ?: ""),
+                                        )
+                                        GameOpen.H5_UNO -> h5Full = "uno-lobby" to mapOf(
+                                            "user" to (userId ?: ""),
+                                        )
                                         else -> open = game.open
                                     }
                                 }

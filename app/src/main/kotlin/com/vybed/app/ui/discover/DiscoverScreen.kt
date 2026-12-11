@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import com.vybed.app.data.api.RoomSummary
 import com.vybed.app.data.api.SocialUserRow
 import com.vybed.app.ui.components.UserAvatar
+import com.vybed.app.ui.h5.H5Pages
+import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.party.matchesSearch
@@ -107,6 +109,8 @@ fun DiscoverScreen(
     globalSearched: Boolean = false,
     /** Global search query handler (PartyViewModel.searchGlobal). */
     onGlobalSearch: ((String) -> Unit)? = null,
+    /** Local user id for the game lobbies (null = lobby without user). */
+    userId: String? = null,
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -152,6 +156,27 @@ fun DiscoverScreen(
     // profile overlay for a tapped user row.
     var showGlobalSearch by remember { mutableStateOf(false) }
     var openProfileRow by remember { mutableStateOf<SocialUserRow?>(null) }
+    // GCloud games (2026-12-11): game lobby key open (null = Discover
+    // itself). The lobby opens full-screen over Discover; back
+    // returns here. The lobby needs NO room — it shows the lobby,
+    // tasks + check-in; playing a bet needs a room, so the Play
+    // button in the lobby asks to open the game from a room
+    // (room ke andar board — Games hub).
+    var openGameLobby by remember { mutableStateOf<String?>(null) }
+
+    val gameLobby = openGameLobby
+    if (gameLobby != null) {
+        H5Screen(
+            title = H5Pages.titleFor(gameLobby),
+            url = H5Pages.urlFor(
+                gameLobby,
+                mapOf("user" to (userId ?: "")),
+            ),
+            navGuard = navGuard,
+            onBack = { openGameLobby = null },
+        )
+        return
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -244,6 +269,51 @@ fun DiscoverScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
+                // ---- Games (2026-12-11, GCloud): Ludo / Chess / Uno
+                // lobbies on the shared H5 + live GCloud API. One tap
+                // = one lobby (NavGuard); the lobby itself is the
+                // browse/tasks entry — playing needs a room, so the
+                // board opens from inside a room (Games hub).
+                Text(
+                    text = "Games",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                )
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                ) {
+                    items(DISCOVER_GAMES, key = { it.key }) { game ->
+                        Column(
+                            modifier = Modifier
+                                .padding(start = if (game == DISCOVER_GAMES.first()) 16.dp else 0.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(VybeDColors.PurpleCard)
+                                .clickable {
+                                    navGuard.tryNavigate { openGameLobby = game.key }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(text = game.glyph, fontSize = 30.sp)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = game.name,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = game.detail,
+                                color = VybeDColors.Muted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
                 when {
                     isLoading -> {
                         Box(
@@ -418,6 +488,21 @@ fun DiscoverScreen(
 
 /** SharedPreferences key for the persisted search history. */
 private const val SEARCH_HISTORY_KEY = "discover_search_history"
+
+/** One game lobby on the Discover Games row (H5 page key + card). */
+private data class DiscoverGame(
+    val key: String,
+    val name: String,
+    val detail: String,
+    val glyph: String,
+)
+
+/** GCloud game lobbies (2026-12-11) — shared H5 + live GCloud API. */
+private val DISCOVER_GAMES: List<DiscoverGame> = listOf(
+    DiscoverGame("ludo-lobby", "Ludo", "Classic + Power", "\uD83C\uDFB2"),
+    DiscoverGame("chess-lobby", "Chess", "6 variants", "\u265E"),
+    DiscoverGame("uno-lobby", "Uno", "2–4 players", "\uD83C\uDCCF"),
+)
 
 /**
  * Pure Discover list computation (unit-tested in DiscoverWiringTest):

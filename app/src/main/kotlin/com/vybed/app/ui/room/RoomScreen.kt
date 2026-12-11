@@ -1027,6 +1027,7 @@ fun RoomScreen(
                         viewModel = viewModel,
                         onBack = { showGames = false },
                         onNotice = ::notice,
+                        roomId = room.roomNumber,
                     )
                 }
             }
