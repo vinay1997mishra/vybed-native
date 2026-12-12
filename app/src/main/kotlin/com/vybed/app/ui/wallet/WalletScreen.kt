@@ -263,7 +263,7 @@ fun WalletScreen(
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "\$1 = 8,000,000 coins",
+                text = "\$1 = 9,000,000 coins",
                 color = VybeDColors.Muted,
                 fontSize = 12.sp,
             )
@@ -465,12 +465,12 @@ fun WalletScreen(
     }
 }
 
-/** The 4 recharge packs (Dart parity: $1 = 8,000,000 coins). */
+/** The 4 recharge packs ($1 = 9,000,000 coins FINAL for this app). */
 private val RECHARGE_PACKS: List<Pair<String, String>> = listOf(
-    "\$1" to "8,000,000 coins",
-    "\$2" to "16,000,000 coins",
-    "\$5" to "40,000,000 coins",
-    "\$10" to "80,000,000 coins",
+    "\$1" to "9,000,000 coins",
+    "\$2" to "18,000,000 coins",
+    "\$5" to "45,000,000 coins",
+    "\$10" to "90,000,000 coins",
 )
 
 /**

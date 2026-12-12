@@ -22,8 +22,8 @@ import java.util.UUID
  * Everything here lives in the local SharedPreferences file
  * "vybed_local" on this phone only.
  *
- * Placeholder balances: coins = 8,000,000 on first run (LOCAL DEMO
- * balance, $1 scale — so sending gifts works offline; clearly
+ * Placeholder balances: coins = 9,000,000 on first run (LOCAL DEMO
+ * balance, $1 scale FINAL for this app — so sending gifts works offline; clearly
  * labelled local, never real money), diamonds = 120 (Dart default),
  * vipLevel = 0.
  *
@@ -72,8 +72,8 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
         private const val KEY_ROOM_THEME_PREFIX = "room_theme_"
         private const val KEY_WALLET_TX = "wallet_tx_v1"
 
-        /** Local demo balance, $1 = 8,000,000 coins scale. Local only. */
-        const val LOCAL_DEMO_COINS: Long = 8_000_000L
+        /** Local demo balance, $1 = 9,000,000 coins scale (FINAL). Local only. */
+        const val LOCAL_DEMO_COINS: Long = 9_000_000L
 
         /** Wallet ledger is capped at the newest 100 entries. */
         const val MAX_TRANSACTIONS: Int = 100
@@ -136,7 +136,7 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
         if (firstRun && _transactions.value.isEmpty()) {
             // First run only: record where the demo balance came from.
             addTransaction(
-                label = "Welcome bonus +8,000,000 coins (local demo)",
+                label = "Welcome bonus +9,000,000 coins (local demo)",
                 coinsDelta = LOCAL_DEMO_COINS,
                 diamondsDelta = 0L,
             )
@@ -360,7 +360,7 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
             prefs.edit().putLong(KEY_COINS, LOCAL_DEMO_COINS).apply()
             if (_transactions.value.isEmpty()) {
                 addTransaction(
-                    label = "Welcome bonus +8,000,000 coins (local demo)",
+                    label = "Welcome bonus +9,000,000 coins (local demo)",
                     coinsDelta = LOCAL_DEMO_COINS,
                     diamondsDelta = 0L,
                 )
@@ -389,6 +389,8 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
         _displayName.value = user.displayName
         _authProvider.value = provider
         _isAuthenticated.value = true
+        _avatarKey.value = user.avatarKey?.takeIf { it.isNotBlank() }
+        user.language?.takeIf { it.isNotBlank() }?.let { _language.value = it }
         setServerBalances(user.coins, user.diamonds)
         user.vipLevel?.let { setVipLevel(it) }
         return true

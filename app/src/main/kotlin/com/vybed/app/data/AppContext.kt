@@ -14,10 +14,12 @@ import java.nio.charset.StandardCharsets
  * another app — the app id is a build constant, never taken from a
  * URL, a server response, or user input.
  *
- * Money and backend-login stay OFF (fail-closed) until they are
- * explicitly turned on after the separate backend is promoted.
- * While OFF, the offer bridge answers "unavailable" honestly and
- * nothing is ever credited locally.
+ * Backend login is ON (2026-12-12 connect order): Google sign-in
+ * goes through this app's own backend and a failed server login
+ * signs nobody in. Money stays OFF (fail-closed) until its own
+ * blockers clear (Play product, data home, session secret): the
+ * offer bridge answers "unavailable" honestly and nothing is
+ * ever credited locally.
  */
 object AppContext {
     const val APP_ID: String = "native"
@@ -26,8 +28,19 @@ object AppContext {
     /** Money movement through the backend: OFF, fail-closed. */
     const val MONEY_ENABLED: Boolean = false
 
-    /** Backend session login: OFF, fail-closed. */
-    const val BACKEND_LOGIN_ENABLED: Boolean = false
+    /** Backend session login: ON — real Google flow, no placeholder. */
+    const val BACKEND_LOGIN_ENABLED: Boolean = true
+
+    /**
+     * Coin scale FINAL (2026-12-12): $1 = 9,000,000 coins for THIS
+     * app only. Another app's scale must never be used, mixed or
+     * converted here; the server enforces the same lock.
+     */
+    const val COINS_PER_USD: Long = 9_000_000L
+
+    /** True only for this app's exact final scale (or no claim). */
+    fun isValidCoinScale(claimed: Long?): Boolean =
+        claimed == null || claimed == COINS_PER_USD
 
     // One-time offer (final amounts for this app): the server is the
     // only place that credits; the client never decides amounts.

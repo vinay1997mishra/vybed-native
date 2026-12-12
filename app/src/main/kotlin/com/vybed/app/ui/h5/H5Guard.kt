@@ -47,6 +47,7 @@ object H5Guard {
         if (host.isEmpty()) return true
         if (host.contains("darkvibex-api")) return true
         if (host.endsWith(".workers.dev")) return true
+        if (host.endsWith(".run.app")) return true
         if (host == "api" || host.startsWith("api.")) return true
         val path = parsed.path?.lowercase().orEmpty()
         if (path == "/api" || path.startsWith("/api/")) return true

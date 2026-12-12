@@ -86,8 +86,11 @@ class FakeBackendApi : BackendApi {
         return null
     }
 
+    var authConfigResponse: AuthConfig? = null
     override suspend fun authConfig(): AuthConfig? {
-        return null
+        if (throwingMethods.contains("authConfig")) throw IllegalStateException("fake authConfig failure")
+        calls += Call("authConfig", emptyList())
+        return authConfigResponse
     }
 
     override suspend fun apiConfig(): ApiConfig? {

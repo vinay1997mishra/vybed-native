@@ -10,6 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
+import com.vybed.app.data.api.ApiClient
+import com.vybed.app.data.cache.DisplayCache
 import com.vybed.app.data.session.SessionStore
 import com.vybed.app.data.state.AppState
 import com.vybed.app.data.voice.LiveKitVoiceConfig
@@ -95,15 +97,23 @@ class MainActivity : ComponentActivity() {
             it.resolveInitialInviteCode { /* published on inviteCode flow */ }
         }
 
-        // App foundation (APP-ONLY): local AppState, no backend.
-        val appState = AppState(this)
-
-        // LiveKit wiring (2026-12-08): session store (device key +
-        // login JWT) aur ek hi VoiceController poori app ke liye.
-        // Backend URL sirf BuildConfig se aata hai (gradle property
-        // `livekitBackendBaseUrl`); khaali ho to voice NotReady rehti
-        // hai — source me koi IP hardcode nahi hai.
+        // Connect (2026-12-12): session store pehle, phir is app ke
+        // apne backend ka client (origin obfuscated fragments se,
+        // readable URL kahin nahi; har request par X-App-Id native
+        // interceptor lagata hai). Token/device key har request par
+        // provider se padhe jate hain.
         val sessionStore = SessionStore(this)
+        val backendApi = ApiClient.create(
+            tokenProvider = { sessionStore.sessionToken.value },
+            deviceKeyProvider = { sessionStore.deviceKey },
+        )
+        val appState = AppState(this, backendApi)
+        val displayCache = DisplayCache(this)
+
+        // LiveKit wiring (2026-12-08): ek hi VoiceController poori
+        // app ke liye. Backend URL sirf BuildConfig se aata hai
+        // (gradle property `livekitBackendBaseUrl`); khaali ho to
+        // voice NotReady rehti hai — source me koi IP hardcode nahi.
         LiveKitVoiceConfig.backendBaseUrl =
             BuildConfig.LIVEKIT_BACKEND_BASE_URL.takeIf { it.isNotBlank() }
         val controller = VoiceController(this, sessionStore)
@@ -118,7 +128,7 @@ class MainActivity : ComponentActivity() {
         getPushToken { token -> MessagePushSync.noteToken(token) }
 
         setContent {
-            VybeDApp(appState, sessionStore, controller)
+            VybeDApp(appState, sessionStore, controller, backendApi, displayCache)
         }
     }
 

@@ -14,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.cache.DisplayCache
 import com.vybed.app.data.session.SessionStore
 import com.vybed.app.data.state.AppState
 import com.vybed.app.data.voice.VoiceController
@@ -47,9 +49,16 @@ fun VybeDApp(
     appState: AppState,
     sessionStore: SessionStore,
     voiceController: VoiceController,
+    backendApi: BackendApi? = null,
+    displayCache: DisplayCache? = null,
 ) {
     val loginViewModel: LoginViewModel = viewModel(
-        factory = LoginViewModel.factory(appState, sessionStore = sessionStore),
+        factory = LoginViewModel.factory(
+            appState,
+            backendApi = backendApi,
+            sessionStore = sessionStore,
+            displayCache = displayCache,
+        ),
     )
 
     val isAuthenticated by appState.isAuthenticated.collectAsState()
@@ -58,6 +67,11 @@ fun VybeDApp(
 
     LaunchedEffect(Unit) {
         runCatching { appState.restoreSession() }
+        // Display cache live session se bind: restore hua user hi
+        // apna cached DP/name/settings dekh sakta hai.
+        appState.userId.value?.takeIf { it.isNotBlank() }?.let { uid ->
+            runCatching { displayCache?.bindSession(uid) }
+        }
         restoring = false
     }
 
@@ -70,6 +84,8 @@ fun VybeDApp(
     LaunchedEffect(isAuthenticated) {
         if (wasAuthenticated && !isAuthenticated) {
             sessionStore.clearSessionToken()
+            // Logout: cache data phone par rehta hai, access unbind.
+            runCatching { displayCache?.unbindSession() }
         }
         wasAuthenticated = isAuthenticated
     }

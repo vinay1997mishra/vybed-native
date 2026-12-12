@@ -1,5 +1,6 @@
 package com.vybed.app.ui.login
 
+import com.vybed.app.data.api.AuthConfig
 import com.vybed.app.data.api.SessionResponse
 import com.vybed.app.data.api.UserProfile
 import com.vybed.app.ui.wallet.FakeBackendApi
@@ -55,6 +56,19 @@ class LoginWiringTest {
             listOf(FakeBackendApi.Call("startGoogleSession", listOf("google-id-token"))),
             fake.calls,
         )
+    }
+
+    @Test
+    fun fetchGoogleWebClientId_okConfig_returnsId_elseNull() = runTest {
+        val fake = FakeBackendApi()
+        assertNull(fetchGoogleWebClientId(null))
+        assertNull(fetchGoogleWebClientId(fake))
+        fake.authConfigResponse = AuthConfig(ok = true, googleWebClientId = "web-id")
+        assertEquals("web-id", fetchGoogleWebClientId(fake))
+        fake.authConfigResponse = AuthConfig(ok = true, googleWebClientId = "  ")
+        assertNull(fetchGoogleWebClientId(fake))
+        fake.throwingMethods += "authConfig"
+        assertNull(fetchGoogleWebClientId(fake))
     }
 
     @Test
