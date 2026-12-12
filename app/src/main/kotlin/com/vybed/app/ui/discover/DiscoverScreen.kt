@@ -174,6 +174,20 @@ fun DiscoverScreen(
             ),
             navGuard = navGuard,
             onBack = { openGameLobby = null },
+            // Ludo lobby banner Confirm (already confirmed in the
+            // H5 popup — no second dialog): close the lobby and
+            // enter that room. Unknown room = stay in the lobby.
+            onOpenRoomById = if (gameLobby.startsWith("ludo")) {
+                { id ->
+                    rooms.firstOrNull { it.id == id || it.roomNumber == id }
+                        ?.let { target ->
+                            openGameLobby = null
+                            onOpenRoom(target)
+                        }
+                }
+            } else {
+                null
+            },
         )
         return
     }

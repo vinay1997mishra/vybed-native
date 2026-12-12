@@ -89,6 +89,47 @@ class H5BannerCarouselTest {
     }
 
     @Test
+    fun `banner confirm room target resolves`() {
+        // The Ludo H5 banner popup Confirm shape.
+        val msg = parseBannerMessage(
+            "{\"action\":\"open\",\"target\":\"room\",\"roomId\":\"10000003\"}",
+        )
+        assertEquals("10000003", bannerRoomTarget(msg!!))
+    }
+
+    @Test
+    fun `banner room target trims and ignores case`() {
+        val msg = parseBannerMessage(
+            "{\"action\":\"open\",\"target\":\"Room\",\"roomId\":\" 10000003 \"}",
+        )
+        assertEquals("10000003", bannerRoomTarget(msg!!))
+    }
+
+    @Test
+    fun `non-room banner has no room target`() {
+        val welcome = parseBannerMessage(
+            "{\"action\":\"open\",\"target\":\"welcome\"}",
+        )
+        assertNull(bannerRoomTarget(welcome!!))
+        val link = parseBannerMessage(
+            "{\"action\":\"openUrl\",\"target\":\"room\",\"roomId\":\"10000003\"}",
+        )
+        assertNull(bannerRoomTarget(link!!))
+    }
+
+    @Test
+    fun `room banner without id has no room target`() {
+        val missing = parseBannerMessage(
+            "{\"action\":\"open\",\"target\":\"room\"}",
+        )
+        assertNull(bannerRoomTarget(missing!!))
+        val blank = parseBannerMessage(
+            "{\"action\":\"open\",\"target\":\"room\",\"roomId\":\"  \"}",
+        )
+        assertNull(bannerRoomTarget(blank!!))
+    }
+
+    @Test
     fun `malformed json is ignored`() {
         assertNull(parseBannerMessage("not json"))
         assertNull(parseBannerMessage(""))

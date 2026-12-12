@@ -355,6 +355,15 @@ fun H5Screen(
      * pops the screen. Null for every other page (no bridge).
      */
     onEventClose: (() -> Unit)? = null,
+    /**
+     * Banner room-open (Ludo pages): when non-null, a `DvxBanners`
+     * JS bridge is registered and the H5 banner popup's Confirm
+     * (`{action:'open',target:'room',roomId}`) calls this with the
+     * room id — the caller enters that room directly. The popup
+     * already confirmed in H5, so no second dialog here. Null for
+     * every other page (no bridge).
+     */
+    onOpenRoomById: ((String) -> Unit)? = null,
 ) {
     var isLoading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -618,6 +627,28 @@ fun H5Screen(
                                         self.post { closeCallback() }
                                     },
                                     "DvxEventBanners",
+                                )
+                            }
+                            // Banner room-open bridge (Ludo pages):
+                            // same DvxBanners channel + parser as the
+                            // Party carousel. Only a room-open message
+                            // routes; everything else is ignored. The
+                            // bridge runs off the main thread, so post
+                            // back first. No NavGuard wrap here: the
+                            // caller's room-open already goes through
+                            // the shell's tryNavigate, and a nested
+                            // tryNavigate would be rejected while the
+                            // outer one is in flight.
+                            val roomCallback = onOpenRoomById
+                            if (roomCallback != null) {
+                                val self = this
+                                addJavascriptInterface(
+                                    BannerBridge { msg ->
+                                        val roomId = bannerRoomTarget(msg)
+                                            ?: return@BannerBridge
+                                        self.post { roomCallback(roomId) }
+                                    },
+                                    "DvxBanners",
                                 )
                             }
                         }

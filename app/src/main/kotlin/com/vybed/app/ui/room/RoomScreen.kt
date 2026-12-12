@@ -1028,6 +1028,19 @@ fun RoomScreen(
                         onBack = { showGames = false },
                         onNotice = ::notice,
                         roomId = room.roomNumber,
+                        onOpenRoomById = { id ->
+                            // Ludo banner Confirm (already confirmed
+                            // in the H5 popup — no second dialog):
+                            // close the games overlay and switch
+                            // rooms through the same shell path as a
+                            // cross-room top banner. Same room = stay.
+                            if (id.isNotBlank() && id != room.id &&
+                                id != room.roomNumber
+                            ) {
+                                showGames = false
+                                onOpenRoom?.invoke(id)
+                            }
+                        },
                     )
                 }
             }
