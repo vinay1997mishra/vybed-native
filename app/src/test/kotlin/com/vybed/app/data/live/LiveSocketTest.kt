@@ -31,7 +31,7 @@ class LiveSocketTest {
             "room:12345678",
             "jwt-token",
         )
-        assertEquals("wss://example.workers.dev/ws/rooms/12345678?token=jwt-token", url)
+        assertEquals("wss://example.workers.dev/ws/rooms/12345678?app=native&token=jwt-token", url)
     }
 
     @Test
@@ -41,7 +41,7 @@ class LiveSocketTest {
             "user:e_abc123",
             "jwt-token",
         )
-        assertEquals("wss://example.workers.dev/ws/users/e_abc123?token=jwt-token", url)
+        assertEquals("wss://example.workers.dev/ws/users/e_abc123?app=native&token=jwt-token", url)
     }
 
     @Test
@@ -51,7 +51,7 @@ class LiveSocketTest {
             "game:fruit-party",
             "jwt-token",
         )
-        assertEquals("wss://example.workers.dev/ws/games/fruit-party?token=jwt-token", url)
+        assertEquals("wss://example.workers.dev/ws/games/fruit-party?app=native&token=jwt-token", url)
     }
 
     @Test
@@ -61,13 +61,13 @@ class LiveSocketTest {
             "room:1",
             "a+b/c=d&e",
         )
-        assertTrue(url.startsWith("wss://example.workers.dev/ws/rooms/1?token="))
+        assertTrue(url.startsWith("wss://example.workers.dev/ws/rooms/1?app=native&token="))
         assertTrue(url.contains("token=a%2Bb%2Fc%3Dd%26e"))
     }
 
     @Test
     fun `http origin becomes ws`() {
         val url = LiveSocket.buildWebSocketUrl("http://localhost:8787", "room:1", "t")
-        assertEquals("ws://localhost:8787/ws/rooms/1?token=t", url)
+        assertEquals("ws://localhost:8787/ws/rooms/1?app=native&token=t", url)
     }
 }

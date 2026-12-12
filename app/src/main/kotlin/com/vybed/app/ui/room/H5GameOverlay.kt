@@ -27,7 +27,7 @@ import com.vybed.app.ui.theme.VybeDColors
  *
  * The page URLs come from [H5Pages.urlFor] — since the GCloud
  * connect (2026-12-11) those are the shared bucket pages on the
- * live GCloud API (`?app=vybed&api=...`), no longer placeholders.
+ * live GCloud API (`?app=native&api=...`), no longer placeholders.
  */
 
 /** Overlay height fraction (Flutter `height * 0.75`). */

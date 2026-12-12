@@ -1,5 +1,6 @@
 package com.vybed.app.data.live
 
+import com.vybed.app.data.AppContext
 import com.vybed.app.data.api.ApiOrigin
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -91,7 +92,8 @@ class LiveSocket(
                 else ->
                     "games/${URLEncoder.encode(channel.substring(5), "UTF-8")}"
             }
-            return "$wsOrigin/ws/$path?token=${URLEncoder.encode(token, "UTF-8")}"
+            return "$wsOrigin/ws/$path?app=${AppContext.APP_ID}" +
+                "&token=${URLEncoder.encode(token, "UTF-8")}"
         }
     }
 
@@ -180,7 +182,9 @@ class LiveSocket(
             conn.opening = true
         }
         val url = buildWebSocketUrl(origin, channel, token)
-        val request = Request.Builder().url(url).build()
+        val request = Request.Builder().url(url)
+            .header(AppContext.HEADER_NAME, AppContext.APP_ID)
+            .build()
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 val conn = synchronized(lock) { channels[channel] } ?: return

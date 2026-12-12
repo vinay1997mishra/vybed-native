@@ -21,12 +21,12 @@ class H5GameOverlayTest {
         // + live GCloud API, no vybed.pages.dev left for these pages.
         assertEquals(
             "https://storage.googleapis.com/darkvibex-h5/girls-party.html" +
-                "?app=vybed&api=https%3A%2F%2Fh5-games-api-707253591834.us-central1.run.app",
+                "?app=native&api=https%3A%2F%2Fh5-games-api-707253591834.us-central1.run.app",
             com.vybed.app.ui.h5.H5Pages.urlFor("girls-party"),
         )
         assertTrue(
             com.vybed.app.ui.h5.H5Pages.urlFor("greedy-girl")
-                .startsWith("https://storage.googleapis.com/darkvibex-h5/greedy-girl.html?app=vybed&api="),
+                .startsWith("https://storage.googleapis.com/darkvibex-h5/greedy-girl.html?app=native&api="),
         )
     }
 }

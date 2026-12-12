@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.http.HttpResponseCache
 import android.os.Build
 import coil.Coil
+import coil.disk.DiskCache
 import coil.ImageLoader
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
@@ -29,6 +30,16 @@ class VybeDApplication : Application() {
         runCatching {
             Coil.setImageLoader(
                 ImageLoader.Builder(this)
+                    // DP/gift media is permanent (app delete tak):
+                    // disk cache lives in filesDir, not cacheDir,
+                    // with a cap far beyond any real media set so
+                    // nothing is evicted in practice.
+                    .diskCache {
+                        DiskCache.Builder()
+                            .directory(File(filesDir, "display-cache/media"))
+                            .maxSizeBytes(10L * 1024L * 1024L * 1024L)
+                            .build()
+                    }
                     .components {
                         if (Build.VERSION.SDK_INT >= 28) {
                             add(ImageDecoderDecoder.Factory())
@@ -46,8 +57,9 @@ class VybeDApplication : Application() {
         // parser itself manages no cache (it uses URLConnection).
         runCatching { SVGAParser.shareParser().init(this) }
         runCatching {
-            val cacheDir = File(cacheDir, "http")
-            HttpResponseCache.install(cacheDir, 128L * 1024L * 1024L)
+            // Gift (SVGA) media permanent: filesDir, not cacheDir.
+            val httpCacheDir = File(filesDir, "display-cache/http")
+            HttpResponseCache.install(httpCacheDir, 10L * 1024L * 1024L * 1024L)
         }
     }
 }

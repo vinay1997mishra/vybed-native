@@ -1,6 +1,9 @@
 package com.vybed.app.data.api
 
+import com.vybed.app.data.AppContext
+import com.vybed.app.data.MoneyRequestGuard
 import kotlinx.serialization.json.Json
+import okio.Buffer
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -2795,7 +2798,12 @@ object ApiClient {
         origin: String = ApiOrigin.origin,
     ): BackendApi {
         val authInterceptor = Interceptor { chain ->
-            val requestBuilder = chain.request().newBuilder()
+            val original = chain.request()
+            val requestBuilder = original.newBuilder()
+            // Per-app isolation: EVERY request is this app's, forced
+            // from the build constant — an existing header value from
+            // anywhere else is replaced, never trusted.
+            requestBuilder.header(AppContext.HEADER_NAME, AppContext.APP_ID)
             val token = tokenProvider()?.trim().orEmpty()
             if (token.isNotEmpty()) {
                 requestBuilder.addHeader("Authorization", "Bearer $token")
@@ -2803,6 +2811,31 @@ object ApiClient {
             val deviceKey = deviceKeyProvider().trim()
             if (deviceKey.isNotEmpty()) {
                 requestBuilder.addHeader("x-device-id", deviceKey)
+            }
+            // Money safety net: a money POST/PUT/PATCH whose JSON body
+            // has no idempotency_key gets a fresh one, so a retry can
+            // never move money twice. Bodies that already carry a key
+            // (the money models do) are sent byte-for-byte unchanged.
+            val body = original.body
+            if (body != null &&
+                original.method in setOf("POST", "PUT", "PATCH") &&
+                MoneyRequestGuard.isMoneyPath(original.url.encodedPath)
+            ) {
+                val buffer = Buffer()
+                body.writeTo(buffer)
+                val text = buffer.readUtf8()
+                val guarded = MoneyRequestGuard.ensureIdempotencyKey(
+                    text,
+                    newIdempotencyKey(),
+                )
+                if (guarded != null && guarded != text) {
+                    val mediaType = body.contentType()
+                        ?: "application/json".toMediaType()
+                    requestBuilder.method(
+                        original.method,
+                        guarded.toRequestBody(mediaType),
+                    )
+                }
             }
             chain.proceed(requestBuilder.build())
         }

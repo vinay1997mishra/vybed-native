@@ -72,10 +72,17 @@ class H5GuardTest {
     // ---- Auth header plumbing ----
 
     @Test
-    fun authHeaders_noToken_empty() {
-        assertTrue(H5Guard.h5AuthHeaders(null, null).isEmpty())
-        assertTrue(H5Guard.h5AuthHeaders("", "device-1").isEmpty())
-        assertTrue(H5Guard.h5AuthHeaders("   ", "device-1").isEmpty())
+    fun authHeaders_noToken_appHeaderOnly() {
+        // X-App-Id: native rides on every H5 request; no token means
+        // no Authorization header, never a fake one.
+        for (headers in listOf(
+            H5Guard.h5AuthHeaders(null, null),
+            H5Guard.h5AuthHeaders("", "device-1"),
+            H5Guard.h5AuthHeaders("   ", "device-1"),
+        )) {
+            assertEquals("native", headers["X-App-Id"])
+            assertFalse(headers.containsKey("Authorization"))
+        }
     }
 
     @Test

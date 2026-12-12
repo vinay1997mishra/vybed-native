@@ -1,5 +1,6 @@
 package com.vybed.app.ui.h5
 
+import com.vybed.app.data.AppContext
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -71,14 +72,15 @@ object H5Guard {
      * the backend connect (TODO-connect: the caller passes the real
      * session token + device id from AppState once the backend is
      * wired; until then both are null/blank and this returns an
-     * empty map, so NO header is sent). Never hardcode a token here.
+     * only the app header is sent). Never hardcode a token here.
      * Mirrors the ApiClient interceptor (`Authorization: Bearer <JWT>`
      * + `x-device-id`).
      */
     fun h5AuthHeaders(sessionToken: String?, deviceId: String?): Map<String, String> {
+        val headers = mutableMapOf(AppContext.HEADER_NAME to AppContext.APP_ID)
         val token = sessionToken?.trim().orEmpty()
-        if (token.isEmpty()) return emptyMap()
-        val headers = mutableMapOf("Authorization" to "Bearer $token")
+        if (token.isEmpty()) return headers
+        headers["Authorization"] = "Bearer $token"
         val device = deviceId?.trim().orEmpty()
         if (device.isNotEmpty()) headers["x-device-id"] = device
         return headers
