@@ -270,7 +270,7 @@ class PartyViewModel(
         if (api == null) {
             val results = _uiState.value.rooms
                 .filter { matchesSearch(it, q) }
-                .sortedByDescending { it.online }
+                .sortedByDescending { roomOrderScore(it) }
             _uiState.update { it.copy(searchQuery = q, searchResults = results) }
             return
         }
@@ -278,7 +278,7 @@ class PartyViewModel(
             val rooms = runCatching { api.search(q) }.getOrNull()
                 ?.let { if (it.ok || it.rooms.isNotEmpty()) it.rooms else null }
                 ?.map { it.toRoomItem() }
-                ?.sortedByDescending { it.online }
+                ?.sortedByDescending { roomOrderScore(it) }
             _uiState.update {
                 it.copy(searchQuery = q, searchResults = rooms ?: it.searchResults)
             }
@@ -304,7 +304,7 @@ class PartyViewModel(
         if (api == null) {
             val rooms = _uiState.value.rooms
                 .filter { matchesSearch(it, q) }
-                .sortedByDescending { it.online }
+                .sortedByDescending { roomOrderScore(it) }
                 .map { room -> room.toRoomSummary() }
             _uiState.update {
                 it.copy(
@@ -514,6 +514,8 @@ fun RoomSummary.toRoomItem(): RoomItem = RoomItem(
     partyMode = partyMode,
     roomMode = roomMode,
     vipOnlyLevel = vipOnlyLevel,
+    pinPosition = pinPosition,
+    giftTotal = giftTotal,
 )
 
 /** Reverse of [RoomSummary.toRoomItem] (global search, local filter). */
@@ -529,16 +531,89 @@ fun RoomItem.toRoomSummary(): RoomSummary = RoomSummary(
     partyMode = partyMode,
     roomMode = roomMode,
     vipOnlyLevel = vipOnlyLevel,
+    pinPosition = pinPosition,
+    giftTotal = giftTotal,
 )
 
 /**
- * Dart `_replaceRoomsFromRemote` filter: rows with an empty id are
- * dropped, and offline rooms (`online <= 0`) are dropped unless the
- * room belongs to the current user.
+ * Order score for unpinned rooms (Mr. Wrong, 2026-12-12): zyada
+ * gifting + zyada log = top. score = online + 10*log10(1+giftTotal),
+ * giftTotal = credited gift total (Lucky already at 20%
+ * server-side). The log keeps coin totals from drowning the people
+ * count while real gifting lifts a room above a busier non-gifting
+ * one (online 10 + gift 1,000,000 = 70 beats online 50 + gift 0).
+ * SAME formula as the GCloud rooms.js helper — keep both in sync.
+ */
+fun roomOrderScore(room: RoomItem): Double =
+    room.online.coerceAtLeast(0) +
+        10.0 * kotlin.math.log10(1.0 + room.giftTotal.coerceAtLeast(0).toDouble())
+
+/**
+ * Room Pin ordering (Mr. Wrong, 2026-12-12): a pinned room sits
+ * exactly on its fixed number (1-based, [RoomItem.pinPosition]
+ * 1..100) however many/few users it has; unpinned rooms fill the
+ * remaining slots by [roomOrderScore] desc (tie: online desc, then
+ * giftTotal desc, then input order). ALL empty rooms (online <= 0,
+ * pinned or not) disappear. Ordinary users present with no
+ * owner/admin still SHOW (correction 2026-12-12 23:05 — no
+ * owner/admin condition). Hidden rooms consume no slot; when
+ * people come back the room returns, a pinned one to its number.
+ * Sole exception (existing behaviour, no regression): the current
+ * user's OWN room stays visible even when empty, so Mine never
+ * loses it. A pin number past the end of the visible list clamps
+ * to the last free slots; duplicate pin numbers (the data home
+ * prevents them) demote extras to unpinned, never drop a room.
+ */
+fun applyRoomPinOrder(rooms: List<RoomItem>, myId: String? = null): List<RoomItem> {
+    val visible = rooms.filter { it.id.isNotBlank() }
+        .filter { it.online > 0 || it.ownerUserId == myId }
+    fun pinOf(room: RoomItem): Int? =
+        room.pinPosition.takeIf { it in 1..100 }
+    val pinnedBySlot = mutableMapOf<Int, RoomItem>()
+    val overflowPins = mutableListOf<RoomItem>()
+    val unpinned = mutableListOf<RoomItem>()
+    for (room in visible) {
+        val pin = pinOf(room)
+        when {
+            pin == null -> unpinned.add(room)
+            pin <= visible.size && pin !in pinnedBySlot ->
+                pinnedBySlot[pin] = room
+            pin > visible.size &&
+                overflowPins.none { pinOf(it) == pin } ->
+                overflowPins.add(room)
+            else -> unpinned.add(room)
+        }
+    }
+    val sortedUnpinned = unpinned.sortedWith(
+        compareByDescending<RoomItem> { roomOrderScore(it) }
+            .thenByDescending { it.online }
+            .thenByDescending { it.giftTotal },
+    )
+    val result = MutableList<RoomItem?>(visible.size) { null }
+    for ((pin, room) in pinnedBySlot) result[pin - 1] = room
+    var tail = result.lastIndex
+    for (room in overflowPins.sortedBy { pinOf(it) }) {
+        while (tail >= 0 && result[tail] != null) tail--
+        if (tail < 0) break
+        result[tail] = room
+        tail--
+    }
+    var next = 0
+    for (i in result.indices) {
+        if (result[i] == null) result[i] = sortedUnpinned[next++]
+    }
+    return result.filterNotNull()
+}
+
+/**
+ * Dart `_replaceRoomsFromRemote` filter + Room Pin ordering: rows
+ * with an empty id are dropped, empty rooms (online <= 0) are
+ * dropped unless the room belongs to the current user, then
+ * [applyRoomPinOrder] fixes pinned rooms on their number and
+ * orders the rest by gifting + people.
  */
 fun visibleRooms(rooms: List<RoomItem>, myId: String?): List<RoomItem> =
-    rooms.filter { it.id.isNotBlank() }
-        .filter { it.online > 0 || it.ownerUserId == myId }
+    applyRoomPinOrder(rooms, myId)
 
 /**
  * Merges locally created rooms with server rows: a created room the

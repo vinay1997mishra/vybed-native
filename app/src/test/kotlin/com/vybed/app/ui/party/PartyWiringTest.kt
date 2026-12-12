@@ -105,7 +105,12 @@ class PartyWiringTest {
         assertFalse(vm.isConnected)
         advanceUntilIdle()
         val state = vm.uiState.value
-        assertEquals(placeholderRooms().map { it.id }, state.rooms.map { it.id })
+        // List order (2026-12-12): gifting + people score desc;
+        // placeholders have no gifting, so online desc.
+        assertEquals(
+            placeholderRooms().sortedByDescending { it.online }.map { it.id },
+            state.rooms.map { it.id },
+        )
         assertTrue(state.myRooms.isEmpty())
         assertEquals(
             listOf("10000002", "10000003", "10000005"),
@@ -271,8 +276,9 @@ class PartyWiringTest {
         )
         val vm = viewModel(api)
         advanceUntilIdle()
+        // Score order: online room first, my offline room kept last.
         assertEquals(
-            listOf("91000001", "20000001"),
+            listOf("20000001", "91000001"),
             vm.uiState.value.rooms.map { it.id },
         )
         vm.recordRecent("91000001")
@@ -514,7 +520,8 @@ class PartyWiringTest {
             roomItem("mine-off", ownerUserId = "me", online = 0),
             roomItem("on", ownerUserId = "other", online = 3),
         )
-        assertEquals(listOf("mine-off", "on"), visibleRooms(rooms, "me").map { it.id })
+        // My offline room stays (Mine exception) but orders by score.
+        assertEquals(listOf("on", "mine-off"), visibleRooms(rooms, "me").map { it.id })
     }
 
     @Test
