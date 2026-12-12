@@ -95,8 +95,20 @@ fun parseBannerMessage(raw: String): BannerMessage? {
     )
 }
 
+/**
+ * Room id a banner message asks to enter, or null when the message
+ * is not a room-open (`{action:'open',target:'room',roomId}` — the
+ * shape the H5 banner popup posts after its own Confirm). Pure, so
+ * the Ludo WebView wiring ([H5Screen]) and its tests share one rule.
+ */
+fun bannerRoomTarget(msg: BannerMessage): String? {
+    if (msg.action != "open") return null
+    if (msg.target?.trim()?.lowercase() != "room") return null
+    return msg.roomId?.trim()?.takeIf { it.isNotEmpty() }
+}
+
 /** JS bridge for the `DvxBanners` channel — parsing only; the caller routes. */
-private class BannerBridge(private val onMessage: (BannerMessage) -> Unit) {
+internal class BannerBridge(private val onMessage: (BannerMessage) -> Unit) {
     @JavascriptInterface
     fun postMessage(json: String) {
         val msg = parseBannerMessage(json) ?: return

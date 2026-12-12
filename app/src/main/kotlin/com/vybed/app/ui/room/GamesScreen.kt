@@ -113,6 +113,13 @@ fun GamesScreen(
     onNotice: (String) -> Unit = {},
     /** Room id for the live H5 boards (internal id, e.g. "10000001"). */
     roomId: String = "",
+    /**
+     * Ludo banner room-open: the H5 banner popup's Confirm sends
+     * `{action:'open',target:'room',roomId}` through `DvxBanners`;
+     * the caller leaves this room and enters that one (already
+     * confirmed in H5 — no second dialog).
+     */
+    onOpenRoomById: ((String) -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf<GameOpen?>(null) }
     var ludoPlayers by remember { mutableStateOf<Int?>(null) }
@@ -136,6 +143,12 @@ fun GamesScreen(
             url = H5Pages.urlFor(fullGame.first, fullGame.second),
             navGuard = navGuard,
             onBack = { h5Full = null },
+            // Banner bridge only on the Ludo pages (board + lobby).
+            onOpenRoomById = if (fullGame.first.startsWith("ludo")) {
+                onOpenRoomById
+            } else {
+                null
+            },
         )
         return
     }
