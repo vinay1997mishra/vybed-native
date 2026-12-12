@@ -26,6 +26,14 @@ data class RoomItem(
     val partyMode: String,
     val roomMode: String,
     val vipOnlyLevel: Int,
+    /**
+     * Room Pin (Mr. Wrong, 2026-12-12): Owner Panel fixed list
+     * number (1..100); 0 = not pinned. Set only from the Owner
+     * Panel — there is no pin UI in the app.
+     */
+    val pinPosition: Int = 0,
+    /** Credited gift total for list order (Lucky already at 20%). */
+    val giftTotal: Long = 0,
 ) {
     /**
      * Room number shown in the UI: ALWAYS the internal id

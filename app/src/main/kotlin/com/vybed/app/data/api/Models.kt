@@ -463,6 +463,21 @@ data class RoomSummary(
     /** Extra Worker column (not in the Dart model): owner's country. */
     @SerialName("country_code")
     val countryCode: String? = null,
+    /**
+     * Room Pin (Mr. Wrong, 2026-12-12): Owner Panel fixed list
+     * number (1..100); 0 / absent / null = not pinned. Set only
+     * from the Owner Panel — never from the app.
+     */
+    @SerialName("pin_position")
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pinPosition: Int = 0,
+    /**
+     * Credited gift total for list order (zyada gifting + zyada
+     * log = top). Lucky gifts already credited at 20% server-side.
+     */
+    @SerialName("gift_total")
+    @Serializable(with = FlexibleLongSerializer::class)
+    val giftTotal: Long = 0,
 ) {
     /**
      * Room number shown in the UI: ALWAYS the internal id
