@@ -76,7 +76,7 @@ data class EventBannerMessage(
     val url: String?,
     /**
      * Full events page URL the carousel built for this tap
-     * (`room-events.html?event=<slug>&name=...&img=...&app=vybed`) —
+     * (`room-events.html?event=<slug>&name=...&img=...&app=native`) —
      * the name/img live ONLY in this string, never as top-level
      * fields, so the caller parses it back out. Null for `room:`
      * and `https:` taps (no events page there).

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.vybed.app.data.AppContext
 import com.vybed.app.data.jsonStringField
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
@@ -57,6 +58,40 @@ private class EventCloseBridge(private val onClose: () -> Unit) {
     fun postMessage(json: String) {
         val action = jsonStringField(json, "action")?.trim().orEmpty()
         if (action == "close") onClose()
+    }
+}
+
+/**
+ * Offer bridge (`window.VybeD.buyOffer` / `offerComplete`).
+ *
+ * Fail-closed: money is OFF and no Play product exists for this
+ * app yet, so [buyOffer] honestly answers `offer_error/unavailable`
+ * (the page shows "Payments are not available yet.") — never a
+ * fake success, and nothing is credited on the client. When money
+ * is turned on with a real Play product, this is the one place
+ * that launches Billing and hands the purchase token to the page;
+ * the server verifies and credits (3,000,000 Ludo tokens + cow
+ * dice skin + 3,000,000 coins for 0.20 USD, server-decided).
+ * [offerComplete] acknowledges only after the server credited;
+ * while unavailable there is nothing to acknowledge.
+ */
+private class OfferBridge(private val webView: () -> WebView?) {
+    @JavascriptInterface
+    fun buyOffer(productId: String) {
+        val wv = webView() ?: return
+        wv.post {
+            wv.evaluateJavascript(
+                "window.__vybeDOfferResult&&window.__vybeDOfferResult(" +
+                    "{type:'offer_error',code:'unavailable'})",
+                null,
+            )
+        }
+    }
+
+    @JavascriptInterface
+    fun offerComplete(orderId: String) {
+        // Nothing was purchased while payments are unavailable, so
+        // there is nothing to acknowledge/complete.
     }
 }
 
@@ -108,7 +143,7 @@ object H5Pages {
     /**
      * Page key -> bucket path for every shared H5 page. The URL is
      * built by [gcloudUrl]: bucket + path +
-     * `?app=vybed&api=<GCloud API base>`. `app=vybed` picks the
+     * `?app=native&api=<GCloud API base>`. `app=native` picks the
      * VybeD brand; `api=` is what the game pages call (Chess /
      * Ludo / Uno lobbies + boards, Girls Party, Greedy Girl).
      * Verified HTTP 200 for every path below (2026-12-11).
@@ -151,19 +186,19 @@ object H5Pages {
         "weekly-cp" to "https://vybed.pages.dev/weekly-cp.html",
         "royal-events" to "https://vybed.pages.dev/royal-events.html",
         // Party banner carousel (2026-12-10): shared H5 page in the
-        // public bucket. `?app=vybed` picks the VybeD brand; NO token
+        // public bucket. `?app=native` picks the VybeD brand; NO token
         // and NO `?api=` — this app is still app-only / no backend, so
         // the page shows its built-ins + promos only. When the backend
         // connects, append `?token=` (+ `?api=` if needed) here and
         // owner banners will appear — the page already accepts both.
         "party-banners" to
-            "https://storage.googleapis.com/darkvibex-h5/party-banners.html?app=vybed",
+            "https://storage.googleapis.com/darkvibex-h5/party-banners.html?app=native",
         // Room events banner carousel (2026-12-10): same shared
         // bucket, same no-token rule as party-banners above — the
         // page shows its built-ins (Weekly CP / VIP Celebration /
         // Family Party) until the backend connects.
         "room-events-banners" to
-            "https://storage.googleapis.com/darkvibex-h5/room-events-banners.html?app=vybed",
+            "https://storage.googleapis.com/darkvibex-h5/room-events-banners.html?app=native",
         // Room events page (2026-12-10): one template that renders
         // any `?event=<slug>` with its name + picture + "Coming
         // Soon". The full URL (with query params) is built by
@@ -209,13 +244,13 @@ object H5Pages {
 
     /**
      * Shared-bucket URL for a [gcloudPages] path:
-     * bucket + path + `?app=vybed&api=<encoded GCloud API base>`,
+     * bucket + path + `?app=native&api=<encoded GCloud API base>`,
      * plus [extraParams] (URL-encoded, e.g. `room` / `user`).
      * Pure string building — no Android class, unit-tested.
      */
     fun gcloudUrl(pagePath: String, extraParams: Map<String, String> = emptyMap()): String {
         val base = H5_BUCKET_BASE + pagePath.removePrefix("/") +
-            "?app=vybed&api=" + GCLOUD_API_ENCODED
+            "?app=native&api=" + GCLOUD_API_ENCODED
         if (extraParams.isEmpty()) return base
         val extra = extraParams.entries.joinToString("&") { (key, value) ->
             java.net.URLEncoder.encode(key, Charsets.UTF_8).replace("+", "%20") + "=" +
@@ -227,7 +262,8 @@ object H5Pages {
     /** Real H5 URL for [key]; unknown keys fall back to the H5 root. */
     fun urlFor(key: String): String =
         gcloudPages[key]?.let { gcloudUrl(it) }
-            ?: urls[key] ?: "https://vybed.pages.dev"
+            ?: urls[key]?.let { AppContext.withNativeAppParam(it) }
+            ?: "https://vybed.pages.dev"
 
     /**
      * Real H5 URL for [key] with extra query params (the game
@@ -240,7 +276,8 @@ object H5Pages {
         val clean = params.filter { it.key.isNotBlank() && it.value.isNotBlank() }
         val pagePath = gcloudPages[key]
         if (pagePath != null) return gcloudUrl(pagePath, clean)
-        val base = urls[key] ?: "https://vybed.pages.dev"
+        val base = urls[key]?.let { AppContext.withNativeAppParam(it) }
+            ?: "https://vybed.pages.dev"
         if (clean.isEmpty()) return base
         val sep = if (base.contains("?")) "&" else "?"
         val extra = clean.entries.joinToString("&") { (k, v) ->
@@ -253,7 +290,7 @@ object H5Pages {
     /**
      * Full URL of one event's page (2026-12-10). The carousel sends
      * the page address in `eventPage`
-     * (`room-events.html?event=<slug>&name=...&img=...&app=vybed`) —
+     * (`room-events.html?event=<slug>&name=...&img=...&app=native`) —
      * the name/img live ONLY in that string, so it is resolved
      * against the shared bucket base and used as-is. When the
      * carousel sent no page (or a bare slug), the URL is built from
@@ -263,11 +300,16 @@ object H5Pages {
         val base = "https://storage.googleapis.com/darkvibex-h5/"
         val raw = eventPage?.trim().orEmpty()
         if (raw.isNotEmpty()) {
-            if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
-            return base + raw.removePrefix("/")
+            // Per-app isolation: an event page that arrives with a
+            // missing/invalid/other-app `?app=` is forced to this
+            // app before it can load or make any request.
+            if (raw.startsWith("http://") || raw.startsWith("https://")) {
+                return AppContext.withNativeAppParam(raw)
+            }
+            return AppContext.withNativeAppParam(base + raw.removePrefix("/"))
         }
         return base + "room-events.html?event=" +
-            android.net.Uri.encode(target.trim()) + "&app=vybed"
+            android.net.Uri.encode(target.trim()) + "&app=native"
     }
 
     /** Header title for [key]; unknown keys show the key itself. */
@@ -352,7 +394,10 @@ fun H5Screen(
         Log.d("H5Screen", "load at ${wv.width}x${wv.height} url=$url")
         // GUARD: never load an API URL — show the error UI instead
         // of a raw JSON body.
-        if (H5Guard.isApiUrl(url)) {
+        if (H5Guard.isApiUrl(url) || AppContext.shouldBlockH5Navigation(url)) {
+            // API address, or a shared H5 page with a missing /
+            // invalid / other-app `?app=`: never load it, so it can
+            // never make a request in the wrong app's context.
             isLoading = false
             errorKind = "api"
             loadFailed = true
@@ -480,7 +525,10 @@ fun H5Screen(
                                     // GUARD: never navigate the WebView to
                                     // an API URL (in-page link / redirect).
                                     val target = request?.url?.toString().orEmpty()
-                                    if (target.isNotEmpty() && H5Guard.isApiUrl(target)) {
+                                    if (target.isNotEmpty() &&
+                                        (H5Guard.isApiUrl(target) ||
+                                            AppContext.shouldBlockH5Navigation(target))
+                                    ) {
                                         isLoading = false
                                         errorKind = "api"
                                         loadFailed = true
@@ -548,6 +596,10 @@ fun H5Screen(
                             // The reference is kept here (back handling +
                             // Retry need it).
                             webView = this
+                            // Offer bridge: always registered so the
+                            // lobby button gets the honest unavailable
+                            // answer instead of doing nothing.
+                            addJavascriptInterface(OfferBridge { this }, "VybeD")
                             // Room events page close bridge (2026-12-10):
                             // only when the caller asked for it — the
                             // events page posts {action:'close'} from its

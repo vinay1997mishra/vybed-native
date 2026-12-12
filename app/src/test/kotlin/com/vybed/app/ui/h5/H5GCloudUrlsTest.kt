@@ -8,7 +8,7 @@ import org.junit.Test
 /**
  * Tests for the GCloud connect (2026-12-11, Mr. Wrong: "Okk jaldi
  * complete kar isko connect kar ke"): every shared H5 page resolves
- * to the ONE public bucket (`darkvibex-h5`) with `?app=vybed` and
+ * to the ONE public bucket (`darkvibex-h5`) with `?app=native` and
  * `?api=<live GCloud API base>`, and game URLs carry `room` /
  * `user` params URL-encoded. No token is ever appended here
  * (app-only — Native has no backend yet).
@@ -21,7 +21,7 @@ class H5GCloudUrlsTest {
     fun chessLobby_isBucketUrl_withAppAndApi() {
         assertEquals(
             "https://storage.googleapis.com/darkvibex-h5/chess-lobby.html" +
-                "?app=vybed&api=https%3A%2F%2Fh5-games-api-707253591834.us-central1.run.app",
+                "?app=native&api=https%3A%2F%2Fh5-games-api-707253591834.us-central1.run.app",
             H5Pages.urlFor("chess-lobby"),
         )
     }
@@ -30,7 +30,7 @@ class H5GCloudUrlsTest {
     fun ludoLobby_isBucketUrl_withAppAndApi() {
         assertTrue(
             H5Pages.urlFor("ludo-lobby").startsWith(
-                "https://storage.googleapis.com/darkvibex-h5/ludo-lobby.html?app=vybed&api=",
+                "https://storage.googleapis.com/darkvibex-h5/ludo-lobby.html?app=native&api=",
             ),
         )
     }
@@ -39,7 +39,7 @@ class H5GCloudUrlsTest {
     fun unoLobby_isBucketUrl_withAppAndApi() {
         assertTrue(
             H5Pages.urlFor("uno-lobby").startsWith(
-                "https://storage.googleapis.com/darkvibex-h5/uno-lobby.html?app=vybed&api=",
+                "https://storage.googleapis.com/darkvibex-h5/uno-lobby.html?app=native&api=",
             ),
         )
     }
@@ -48,12 +48,12 @@ class H5GCloudUrlsTest {
     fun vipAndStore_areBucketSubdirs() {
         assertTrue(
             H5Pages.urlFor("vip").startsWith(
-                "https://storage.googleapis.com/darkvibex-h5/vip/vip.html?app=vybed&api=",
+                "https://storage.googleapis.com/darkvibex-h5/vip/vip.html?app=native&api=",
             ),
         )
         assertTrue(
             H5Pages.urlFor("store").startsWith(
-                "https://storage.googleapis.com/darkvibex-h5/store/store.html?app=vybed&api=",
+                "https://storage.googleapis.com/darkvibex-h5/store/store.html?app=native&api=",
             ),
         )
     }
@@ -62,12 +62,12 @@ class H5GCloudUrlsTest {
     fun girlsPartyAndGreedyGirl_areBucketUrls() {
         assertTrue(
             H5Pages.urlFor("girls-party").startsWith(
-                "https://storage.googleapis.com/darkvibex-h5/girls-party.html?app=vybed&api=",
+                "https://storage.googleapis.com/darkvibex-h5/girls-party.html?app=native&api=",
             ),
         )
         assertTrue(
             H5Pages.urlFor("greedy-girl").startsWith(
-                "https://storage.googleapis.com/darkvibex-h5/greedy-girl.html?app=vybed&api=",
+                "https://storage.googleapis.com/darkvibex-h5/greedy-girl.html?app=native&api=",
             ),
         )
     }
@@ -78,7 +78,7 @@ class H5GCloudUrlsTest {
             val url = H5Pages.urlFor(key)
             assertTrue(
                 "key $key should resolve to the shared bucket",
-                url.startsWith("https://storage.googleapis.com/darkvibex-h5/$path?app=vybed&api="),
+                url.startsWith("https://storage.googleapis.com/darkvibex-h5/$path?app=native&api="),
             )
             assertTrue("key $key must carry the live API base", url.contains("h5-games-api-707253591834"))
         }
@@ -90,7 +90,7 @@ class H5GCloudUrlsTest {
     fun ludoBoard_withRoomAndUser() {
         assertEquals(
             "https://storage.googleapis.com/darkvibex-h5/ludo.html" +
-                "?app=vybed&api=https%3A%2F%2Fh5-games-api-707253591834.us-central1.run.app" +
+                "?app=native&api=https%3A%2F%2Fh5-games-api-707253591834.us-central1.run.app" +
                 "&room=10000001&user=91000001",
             H5Pages.urlFor("ludo", mapOf("room" to "10000001", "user" to "91000001")),
         )
@@ -127,19 +127,25 @@ class H5GCloudUrlsTest {
     // ---- Legacy keys untouched, unknown keys fall back ----
 
     @Test
-    fun legacyEventPages_unchanged() {
-        assertEquals("https://vybed.pages.dev/weekly-cp.html", H5Pages.urlFor("weekly-cp"))
-        assertEquals("https://vybed.pages.dev/royal-events.html", H5Pages.urlFor("royal-events"))
+    fun legacyEventPages_carryNativeApp() {
+        assertEquals(
+            "https://vybed.pages.dev/weekly-cp.html?app=native",
+            H5Pages.urlFor("weekly-cp"),
+        )
+        assertEquals(
+            "https://vybed.pages.dev/royal-events.html?app=native",
+            H5Pages.urlFor("royal-events"),
+        )
     }
 
     @Test
     fun bannerPages_unchanged() {
         assertEquals(
-            "https://storage.googleapis.com/darkvibex-h5/party-banners.html?app=vybed",
+            "https://storage.googleapis.com/darkvibex-h5/party-banners.html?app=native",
             H5Pages.urlFor("party-banners"),
         )
         assertEquals(
-            "https://storage.googleapis.com/darkvibex-h5/room-events-banners.html?app=vybed",
+            "https://storage.googleapis.com/darkvibex-h5/room-events-banners.html?app=native",
             H5Pages.urlFor("room-events-banners"),
         )
     }
