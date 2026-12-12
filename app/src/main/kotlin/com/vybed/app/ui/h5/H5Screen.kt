@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.vybed.app.data.AppContext
+import com.vybed.app.data.api.ApiOrigin
 import com.vybed.app.data.jsonStringField
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
@@ -128,17 +129,22 @@ private class OfferBridge(private val webView: () -> WebView?) {
  * [authHeaders] once the backend connects (empty until then).
  */
 object H5Pages {
-    /** Live GCloud game API (Cloud Run, deployed 2026-12-10). */
-    const val GCLOUD_API_BASE: String =
-        "https://h5-games-api-707253591834.us-central1.run.app"
+    /**
+     * This app's OWN backend origin (2026-12-12 per-app isolation),
+     * decoded at runtime from obfuscated fragments — never a
+     * readable URL in source. H5 pages call only this backend
+     * with `?app=native`.
+     */
+    val GCLOUD_API_BASE: String get() = ApiOrigin.origin
 
     /** One shared H5 bucket for VybeD / Tinni / Native. */
     const val H5_BUCKET_BASE: String =
         "https://storage.googleapis.com/darkvibex-h5/"
 
     /** URL-encoded [GCLOUD_API_BASE] for the pages' `?api=` param. */
-    const val GCLOUD_API_ENCODED: String =
-        "https%3A%2F%2Fh5-games-api-707253591834.us-central1.run.app"
+    val GCLOUD_API_ENCODED: String
+        get() = java.net.URLEncoder.encode(GCLOUD_API_BASE, Charsets.UTF_8)
+            .replace("+", "%20")
 
     /**
      * Page key -> bucket path for every shared H5 page. The URL is
@@ -263,7 +269,7 @@ object H5Pages {
     fun urlFor(key: String): String =
         gcloudPages[key]?.let { gcloudUrl(it) }
             ?: urls[key]?.let { AppContext.withNativeAppParam(it) }
-            ?: "https://vybed.pages.dev"
+            ?: AppContext.withNativeAppParam("https://vybed.pages.dev")
 
     /**
      * Real H5 URL for [key] with extra query params (the game
@@ -277,7 +283,7 @@ object H5Pages {
         val pagePath = gcloudPages[key]
         if (pagePath != null) return gcloudUrl(pagePath, clean)
         val base = urls[key]?.let { AppContext.withNativeAppParam(it) }
-            ?: "https://vybed.pages.dev"
+            ?: AppContext.withNativeAppParam("https://vybed.pages.dev")
         if (clean.isEmpty()) return base
         val sep = if (base.contains("?")) "&" else "?"
         val extra = clean.entries.joinToString("&") { (k, v) ->
@@ -341,7 +347,7 @@ fun H5Screen(
      * coordinator passes the real session token + device id then);
      * with an empty map no header is sent and the load is unchanged.
      */
-    authHeaders: Map<String, String> = emptyMap(),
+    authHeaders: Map<String, String> = H5Guard.h5AuthHeaders(null, null),
     /**
      * Room events page close (2026-12-10): when non-null, a
      * `DvxEventBanners` JS bridge is registered and the events
@@ -391,7 +397,7 @@ fun H5Screen(
         if (loaded) return
         if (wv.width <= 0 || wv.height <= 0) return
         loaded = true
-        Log.d("H5Screen", "load at ${wv.width}x${wv.height} url=$url")
+        Log.d("H5Screen", "load at ${wv.width}x${wv.height}")
         // GUARD: never load an API URL — show the error UI instead
         // of a raw JSON body.
         if (H5Guard.isApiUrl(url) || AppContext.shouldBlockH5Navigation(url)) {

@@ -10,8 +10,9 @@ import com.vybed.app.data.decodeBase64
  * app — not even as one encoded string. It is stored as several small
  * fragments that are joined and decoded only at runtime, so no single
  * piece of the code holds the full address. This is the same approach
- * as the Flutter app, with the SAME
- * fragments copied verbatim — the Kotlin app talks to the same backend.
+ * as the Flutter app. Since 2026-12-12 this app has its OWN
+ * separate backend (per-app isolation): the fragments below decode
+ * to that backend only, never another app's.
  *
  * Restored from `parked-backend/data/api/ApiOrigin.kt` with ONE
  * change: the parked `decodeHidden` used `java.util.Base64`, which
@@ -29,10 +30,10 @@ object ApiOrigin {
      * Fragments of the backend API address.
      */
     val apiOriginFragments: List<String> = listOf(
-        "aHR0cHM6Ly9kYXJr",
-        "dmliZXgtYXBpLm1p",
-        "c2hyYWppaTc5OTEu",
-        "d29ya2Vycy5kZXY=",
+        "aHR0cHM6Ly9uYXRp",
+        "dmUtYXBpLWlvb292",
+        "eTVlN3EtdWMuYS5y",
+        "dW4uYXBw",
     )
 
     /**

@@ -1,11 +1,18 @@
 package com.vybed.app.ui.login
 
 import android.app.Activity
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.vybed.app.data.AppContext
 import com.vybed.app.data.api.BackendApi
 import com.vybed.app.data.api.SessionResponse
+import com.vybed.app.data.cache.DisplayCache
 import com.vybed.app.data.session.SessionStore
 import com.vybed.app.data.state.AppState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /**
  * Login ViewModel — LOCAL-ONLY by default, server-wired when a client
@@ -70,6 +78,8 @@ class LoginViewModel(
     private val backendApi: BackendApi? = null,
     /** LiveKit wiring (2026-12-08): server session ka JWT yahan save hota hai. */
     private val sessionStore: SessionStore? = null,
+    /** Phone display cache, bound to the live session on login. */
+    private val displayCache: DisplayCache? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LoginUiState())
@@ -90,7 +100,29 @@ class LoginViewModel(
         // — bina iske voice join ki koshish hi nahi hoti. Token khaali
         // ho to purana token rehta hai (logout par VybeDApp saaf karta hai).
         response.token?.takeIf { it.isNotBlank() }?.let { sessionStore?.setSessionToken(it) }
-        return appState.applyServerSession(user, provider)
+        val applied = appState.applyServerSession(user, provider)
+        if (applied) {
+            // Bind the phone display cache to THIS live session and
+            // save display fields only (allowlist strips coins /
+            // diamonds / raw ID / token). Server fresh overwrites.
+            runCatching {
+                displayCache?.bindSession(user.id)
+                displayCache?.saveFromServer(
+                    JSONObject()
+                        .put("displayName", user.displayName ?: JSONObject.NULL)
+                        .put("dpMediaKey", user.avatarKey ?: JSONObject.NULL)
+                        .put("bio", user.bio ?: JSONObject.NULL)
+                        .put(
+                            "settings",
+                            JSONObject().put(
+                                "language",
+                                user.language ?: JSONObject.NULL,
+                            ),
+                        ),
+                )
+            }
+        }
+        return applied
     }
 
     /**
@@ -192,8 +224,27 @@ class LoginViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(busy = true, error = null) }
             try {
-                if (backendApi != null && !idToken.isNullOrBlank()) {
-                    val session = startGoogleSessionOnServer(backendApi, idToken)
+                if (backendApi != null && AppContext.BACKEND_LOGIN_ENABLED) {
+                    // Real flow (2026-12-12 connect): public auth
+                    // config -> Credential Manager Google ID token
+                    // -> backend verification -> server session.
+                    // Any failure signs NOBODY in (no local
+                    // placeholder fallback) and shows only the
+                    // generic notice — never a raw error/URL.
+                    val token = idToken?.takeIf { it.isNotBlank() }
+                        ?: run {
+                            val webClientId = fetchGoogleWebClientId(backendApi)
+                            if (webClientId == null) {
+                                null
+                            } else {
+                                requestGoogleIdToken(activity, webClientId)
+                            }
+                        }
+                    val session = if (token == null) {
+                        null
+                    } else {
+                        startGoogleSessionOnServer(backendApi, token)
+                    }
                     if (session != null && applySession(session, "google")) {
                         _uiState.update { it.copy(needsProfileSetup = session.needsProfileSetup) }
                         onDone(true)
@@ -223,12 +274,15 @@ class LoginViewModel(
             appState: AppState,
             backendApi: BackendApi? = null,
             sessionStore: SessionStore? = null,
+            displayCache: DisplayCache? = null,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     if (modelClass.isAssignableFrom(LoginViewModel::class.java)) {
-                        return LoginViewModel(appState, backendApi, sessionStore) as T
+                        return LoginViewModel(
+                            appState, backendApi, sessionStore, displayCache,
+                        ) as T
                     }
                     throw IllegalArgumentException("Unknown ViewModel class: $modelClass")
                 }
@@ -242,6 +296,42 @@ class LoginViewModel(
 // (the caller keeps its exact local behaviour); a null answer, a
 // not-ok answer, or a thrown exception all return null — never throw.
 // ---------------------------------------------------------------------------
+
+/** Public web client id from `GET /api/auth/config`, or null. */
+suspend fun fetchGoogleWebClientId(api: BackendApi?): String? {
+    if (api == null) return null
+    val config = runCatching { api.authConfig() }.getOrNull()
+    if (config?.ok != true) return null
+    return config.googleWebClientId.trim().takeIf { it.isNotEmpty() }
+}
+
+/**
+ * Credential Manager Google sign-in: returns the Google ID token
+ * for backend verification, or null on cancel/failure. The token
+ * is never logged or persisted; only the backend verifies it.
+ */
+suspend fun requestGoogleIdToken(activity: Activity, webClientId: String): String? {
+    return runCatching {
+        val option = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(false)
+            .setServerClientId(webClientId)
+            .build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(option)
+            .build()
+        val result = CredentialManager.create(activity)
+            .getCredential(activity, request)
+        val credential = result.credential
+        if (credential is CustomCredential &&
+            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+        ) {
+            GoogleIdTokenCredential.createFrom(credential.data).idToken
+                .takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+    }.getOrNull()
+}
 
 /** `POST /api/session/google` — server session for a Google ID token. */
 suspend fun startGoogleSessionOnServer(api: BackendApi?, idToken: String?): SessionResponse? {

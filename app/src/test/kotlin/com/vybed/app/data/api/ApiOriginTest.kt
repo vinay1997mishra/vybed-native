@@ -25,10 +25,12 @@ class ApiOriginTest {
     }
 
     @Test
-    fun `api origin fragments decode to an https workers origin`() {
+    fun `api origin fragments decode to this app own https backend`() {
         val origin = ApiOrigin.origin
         assertTrue(origin.startsWith("https://"))
-        assertTrue(origin.endsWith(".workers.dev"))
+        // Own per-app backend shape only — full host never asserted.
+        assertTrue(origin.endsWith(".a.run.app"))
+        assertTrue(!origin.contains("workers.dev"))
         assertEquals(ApiOrigin.decodeHidden(ApiOrigin.apiOriginFragments), origin)
     }
 

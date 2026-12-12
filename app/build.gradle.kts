@@ -155,6 +155,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-auth:21.2.0")
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     // --- Play Billing (4 coin packs; verify POST /api/play/verify — pehle consume kabhi nahi) ---
     implementation("com.android.billingclient:billing-ktx:7.1.1")
