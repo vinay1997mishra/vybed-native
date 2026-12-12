@@ -1878,6 +1878,17 @@ internal interface BackendService {
     suspend fun uploadUserFile(@Header("x-file-key") key: String, @Body body: RequestBody): Response<FileUploadResponse>
 }
 
+/** Old-session re-login signal (server 401 session_relogin_required):
+ *  AppState registers [onReloginRequired] to clear the session and
+ *  route to Google login with a clear message. */
+object SessionRelogin {
+    @Volatile var onReloginRequired: (() -> Unit)? = null
+    fun isReloginBody(errorText: String): Boolean =
+        errorText.contains("\"session_relogin_required\"") ||
+            errorText.contains("\"relogin_required\":true") ||
+            errorText.contains("\"relogin_required\": true")
+}
+
 /**
  * Adapts [BackendService] to [BackendApi]: transport failure -> null,
  * HTTP error with a decodable error body -> the parsed error model,
@@ -1907,6 +1918,9 @@ internal class BackendApiImpl(
             null
         }.orEmpty()
         if (errorText.isBlank()) return null
+        if (SessionRelogin.isReloginBody(errorText)) {
+            SessionRelogin.onReloginRequired?.invoke()
+        }
         return try {
             json.decodeFromString<T>(errorText)
         } catch (_: Exception) {

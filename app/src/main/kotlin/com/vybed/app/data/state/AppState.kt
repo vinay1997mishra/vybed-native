@@ -93,6 +93,11 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
      */
     fun backendApi(): BackendApi? = backendApi
 
+    private val _reloginMessage = MutableStateFlow<String?>(null)
+    /** Clear message shown on the Google login screen after the
+     *  server rejects an old session (re-login required). */
+    val reloginMessage: StateFlow<String?> = _reloginMessage.asStateFlow()
+
     private val _isAuthenticated = MutableStateFlow(false)
     /** True once a local sign-in has happened (or was restored). */
     val isAuthenticated: StateFlow<Boolean> = _isAuthenticated.asStateFlow()
@@ -131,6 +136,12 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
             prefs.edit().putLong(KEY_COINS, LOCAL_DEMO_COINS).apply()
         } else {
             _coins.value = prefs.getLong(KEY_COINS, 0L).coerceAtLeast(0L)
+        }
+        com.vybed.app.data.api.SessionRelogin.onReloginRequired = {
+            com.vybed.app.data.session.SessionStore(appContext)
+                .clearSessionToken()
+            if (_isAuthenticated.value) signOut()
+            _reloginMessage.value = "Please sign in again with Google."
         }
         _transactions.value = loadTransactions()
         if (firstRun && _transactions.value.isEmpty()) {
