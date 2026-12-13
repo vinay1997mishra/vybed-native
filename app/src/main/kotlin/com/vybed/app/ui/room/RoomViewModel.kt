@@ -35,7 +35,9 @@ import com.vybed.app.ui.games.resolveDraw
 import com.vybed.app.ui.gifts.GiftItem
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.party.withOwnerId
+import com.vybed.app.ui.me.VipCatalog
 import com.vybed.app.ui.settings.BlocklistStore
+import com.vybed.app.ui.store.StoreCatalog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -97,6 +99,13 @@ data class LocalChatMessage(
     val senderId: String? = null,
     /** Owner welcome row (Flutter `_applyWelcomeOwner`); shown with the owner's DP. */
     val isWelcomeOwner: Boolean = false,
+    /** Sender's equipped chat-bubble id / asset key (server row); null = plain bubble. */
+    val bubbleId: String? = null,
+    val bubbleAssetKey: String? = null,
+    /** Sender DP key (server row) — GIF DP shows beside the name. */
+    val avatarKey: String? = null,
+    /** Sender VIP level (server row) — VIP tag beside the name. */
+    val vipLevel: Int = 0,
 )
 
 /** One block-effects toggle kind (Basic Tools -> Block effects). */
@@ -244,6 +253,19 @@ data class RoomUiState(
     val welcomeSuppressed: Boolean = false,
     /** VIP level per seated user (server members `active_vip_level`) — speaking ring ka rang (VIP16+ gold). */
     val vipLevelByUserId: Map<String, Int> = emptyMap(),
+    /** Equipped cosmetics + DP per member (server member row) — frame / bubble / entry / vehicle. */
+    val memberCosmetics: Map<String, MemberCosmetics> = emptyMap(),
+)
+
+/** One member's equipped look from the server member row. */
+data class MemberCosmetics(
+    val vipLevel: Int = 0,
+    val avatarKey: String? = null,
+    val frameId: String? = null,
+    val frameAssetKey: String? = null,
+    val vehicleId: String? = null,
+    val entryId: String? = null,
+    val bubbleId: String? = null,
 )
 
 /** LOCAL PLACEHOLDER guest seats — backend later. Id -> display name. */
@@ -364,6 +386,9 @@ internal fun RoomUiState.withOwnerIdChanged(
         vipLevelByUserId = vipLevelByUserId.mapKeys { (id, _) ->
             if (id in oldUserIds) newUserId else id
         },
+        memberCosmetics = memberCosmetics.mapKeys { (id, _) ->
+            if (id in oldUserIds) newUserId else id
+        },
     )
 }
 
@@ -464,7 +489,25 @@ data class EntryEffect(
     val vehicleEmoji: String,
     val id: Long,
     val userId: String? = null,
+    /** Entrant VIP level 1-18 (0 = equipped entry/vehicle only). */
+    val vipLevel: Int = 0,
+    /** VIP16-18: full-screen entry; below that the lower part only. */
+    val fullScreen: Boolean = false,
 )
+
+/**
+ * Pure entry-glyph rule: equipped entry item first, then equipped
+ * vehicle, then the VIP level's own entry animal (VIP1-18 all show).
+ * "" = no entry effect (VIP0 with nothing equipped).
+ */
+internal fun entryEmojiFor(
+    entryId: String?,
+    vehicleId: String?,
+    vipLevel: Int,
+): String =
+    StoreCatalog.itemById(entryId.orEmpty())?.emoji?.takeIf { it.isNotBlank() }
+        ?: StoreCatalog.itemById(vehicleId.orEmpty())?.emoji?.takeIf { it.isNotBlank() }
+        ?: VipCatalog.entryEmojiForVipLevel(vipLevel)
 
 /** Placeholder seat-requesters (local only, SeatManageSheet). */
 val PLACEHOLDER_SEAT_REQUESTERS: List<String> = listOf("local-guest-3", "local-guest-4")
@@ -606,21 +649,34 @@ class RoomViewModel(
      * effects are blocked (Basic Tools -> Block effects), and when
      * there is no vehicle to ride (below VIP5 with nothing equipped).
      */
-    fun showEntryEffect(userName: String, vehicleEmoji: String, userId: String? = null) {
+    private val entryQueue = ArrayDeque<EntryEffect>()
+
+    fun showEntryEffect(
+        userName: String,
+        vehicleEmoji: String,
+        userId: String? = null,
+        vipLevel: Int = 0,
+        fullScreen: Boolean = VipCatalog.entryFullScreenForVipLevel(vipLevel),
+    ) {
         if (vehicleEmoji.isBlank()) return
         val state = _uiState.value
         if (state.blockEntryEffects || state.blockVehicleEffects) return
-        _lastEntryEffect.value = EntryEffect(
+        val effect = EntryEffect(
             userName = userName,
             vehicleEmoji = vehicleEmoji,
             id = GiftEffectIds.next(),
             userId = userId,
+            vipLevel = vipLevel,
+            fullScreen = fullScreen,
         )
+        // One at a time: a second arrival queues, never overwrites.
+        if (_lastEntryEffect.value == null) _lastEntryEffect.value = effect
+        else entryQueue.addLast(effect)
     }
 
-    /** Clears the current entry effect (the overlay auto-clears too). */
+    /** Clears the current entry effect; the next queued arrival shows. */
     fun clearEntryEffect() {
-        _lastEntryEffect.value = null
+        _lastEntryEffect.value = entryQueue.removeFirstOrNull()
     }
 
     // ---- Lucky gift display (local only, 2026-12-08, reference video) ----
@@ -975,7 +1031,7 @@ class RoomViewModel(
      * Adds my message to the LOCAL list only — nothing is sent anywhere
      * (LOCAL PLACEHOLDER — backend later). Blank messages are ignored.
      */
-    fun sendMessageLocal(text: String) {
+    fun sendMessageLocal(text: String, bubbleId: String? = null, vipLevel: Int = 0) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         val message = LocalChatMessage(
@@ -983,6 +1039,8 @@ class RoomViewModel(
             text = trimmed,
             isMine = true,
             senderId = myUserId,
+            bubbleId = bubbleId,
+            vipLevel = vipLevel,
         )
         _uiState.update {
             it.copy(messages = it.messages + message)
@@ -2540,6 +2598,7 @@ class RoomViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             try {
+                val knownMemberIds = _uiState.value.memberCosmetics.keys
                 val result = syncRoomFromServer(
                     api = api,
                     roomId = room.id,
@@ -2547,6 +2606,28 @@ class RoomViewModel(
                     state = _uiState.value,
                     giftEventsAfter = giftEventsAfter,
                 )
+                // Arrival entry effect: jo member pehli baar dikha
+                // (pehla load nahi — tab sab purane hain) aur VIP1-18
+                // hai ya entry/vehicle equipped hai, uska entry
+                // effect chalega. Pehle dusre user ka entry kabhi
+                // dikhta hi nahi tha.
+                if (knownMemberIds.isNotEmpty()) {
+                    result.state.memberCosmetics
+                        .filterKeys { it !in knownMemberIds && it != myUserId }
+                        .forEach { (userId, cosmetics) ->
+                            val emoji = entryEmojiFor(
+                                cosmetics.entryId, cosmetics.vehicleId, cosmetics.vipLevel,
+                            )
+                            if (emoji.isNotBlank()) {
+                                showEntryEffect(
+                                    userName = result.state.memberNames[userId] ?: "Guest",
+                                    vehicleEmoji = emoji,
+                                    userId = userId,
+                                    vipLevel = cosmetics.vipLevel,
+                                )
+                            }
+                        }
+                }
                 giftEventsAfter = result.giftEventsAfter
                 _uiState.value = result.state.copy(
                     isLoading = true,
@@ -3334,10 +3415,24 @@ internal fun RoomUiState.withMembersApplied(
         adminUserIds = response.members.filter { it.isAdmin }.map { it.userId }.toSet(),
         mutedUserIds = response.members.filter { it.micMuted }.map { it.userId }.toSet(),
         chatBannedUserIds = response.members.filter { it.chatBanned }.map { it.userId }.toSet(),
-        // VIP per seated user — speaking ring ka rang (VIP16+ gold).
+        // VIP per member (seated + audience) — speaking ring, frame,
+        // chat tag aur entry effect sab isi se chalte hain.
         vipLevelByUserId = response.members
-            .filter { it.seatIndex != null || it.isOwner }
             .associate { it.userId to it.activeVipLevel },
+        // Equipped frame / vehicle / entry / bubble + DP per member —
+        // pehle ye fields drop ho jate the, isliye dusre user ka
+        // frame/entry/bubble/DP kabhi dikhta hi nahi tha.
+        memberCosmetics = response.members.associate { member ->
+            member.userId to MemberCosmetics(
+                vipLevel = member.activeVipLevel,
+                avatarKey = member.avatarKey?.takeIf { it.isNotBlank() },
+                frameId = member.activeFrameId?.takeIf { it.isNotBlank() },
+                frameAssetKey = member.activeFrameAssetKey?.takeIf { it.isNotBlank() },
+                vehicleId = member.activeVehicleId?.takeIf { it.isNotBlank() },
+                entryId = member.activeEntryId?.takeIf { it.isNotBlank() },
+                bubbleId = member.activeBubbleId?.takeIf { it.isNotBlank() },
+            )
+        },
         memberNames = response.members.mapNotNull { member ->
             member.displayName?.takeIf { it.isNotBlank() }?.let { member.userId to it }
         }.toMap(),
@@ -3403,6 +3498,10 @@ internal fun RoomUiState.withMessagesApplied(
                 // (Global Block gap d) — without it a blocked user's
                 // server lines could never be hidden.
                 senderId = row.userId,
+                bubbleId = row.activeBubbleId?.takeIf { it.isNotBlank() },
+                bubbleAssetKey = row.activeBubbleAssetKey?.takeIf { it.isNotBlank() },
+                avatarKey = row.avatarKey?.takeIf { it.isNotBlank() },
+                vipLevel = row.activeVipLevel,
             )
         },
     )

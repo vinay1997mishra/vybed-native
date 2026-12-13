@@ -158,6 +158,27 @@ object VipCatalog {
             .maxByOrNull { it.minVipLevel }
             ?.emoji ?: ""
 
+    /** Vehicle a VIP level rides in on, or null below VIP5. */
+    fun vehicleForVipLevel(vipLevel: Int): VipVehicle? =
+        vehicles()
+            .filter { it.minVipLevel <= vipLevel }
+            .maxByOrNull { it.minVipLevel }
+
+    /**
+     * Entry-effect glyph for EVERY VIP level 1-18: VIP5-18 ride their
+     * vehicle animal, VIP1-4 show their entrance-banner animal (they
+     * have no vehicle yet, but the entry effect still shows).
+     * "" only at VIP0 / no VIP.
+     */
+    fun entryEmojiForVipLevel(vipLevel: Int): String = when {
+        vipLevel < 1 -> ""
+        vipLevel >= 5 -> vehicleEmojiForVipLevel(vipLevel)
+        else -> emojiForAnimal(animalForLevel(vipLevel))
+    }
+
+    /** VIP16-18 entry is full-screen; VIP1-15 sits in the lower part. */
+    fun entryFullScreenForVipLevel(vipLevel: Int): Boolean = vipLevel >= 16
+
     // ---- Entry effects (18) ----
 
     data class VipEntryEffect(val level: Int, val name: String, val animal: String)

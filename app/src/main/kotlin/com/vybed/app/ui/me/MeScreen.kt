@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.data.api.ApiOrigin
 import com.vybed.app.data.api.BackendApi
 import com.vybed.app.data.api.MineTask
 import com.vybed.app.data.api.ProfileTrendRow
@@ -119,6 +120,7 @@ fun MeScreen(
     val coins by appState.coins.collectAsState()
     val diamonds by appState.diamonds.collectAsState()
     val vipLevel by appState.vipLevel.collectAsState()
+    val avatarKey by appState.avatarKey.collectAsState()
     val roleTag by appState.roleTag.collectAsState()
 
     // Server stats (Batch 1e wiring): null = disconnected / no
@@ -327,24 +329,25 @@ fun MeScreen(
                     navGuard.tryNavigate { openScreen = "profile" }
                 },
             ) {
-                if (vipFrameIsAnimated(vipLevel)) {
+                // VIP1-18 sab ka frame (VIP1-4 still, VIP5+ shine);
+                // asli DP (GIF bhi) avatar_key se.
+                val myAvatarUrl = ApiOrigin.fileUrlForKey(avatarKey)
+                    .takeIf { it.isNotBlank() }
+                if (vipLevel >= 1) {
                     AnimatedVipFrame(
                         vipLevel = vipLevel,
                         size = 72.dp,
                     ) {
-                        // GIF DP: avatar image (animated when it is a .gif)
-                        // inside the frame; initial tile until the backend
-                        // delivers an avatar URL (avatarKey -> file URL).
                         UserAvatar(
-                            imageUrl = null,
+                            imageUrl = myAvatarUrl,
                             displayName = displayName,
-                            modifier = Modifier.size(72.dp),
+                            modifier = Modifier.size(56.dp),
                             fontSize = 30.sp,
                         )
                     }
                 } else {
                     UserAvatar(
-                        imageUrl = null,
+                        imageUrl = myAvatarUrl,
                         displayName = displayName,
                         modifier = Modifier.size(72.dp),
                         fontSize = 30.sp,

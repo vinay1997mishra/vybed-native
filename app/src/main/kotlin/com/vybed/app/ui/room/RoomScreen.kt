@@ -114,6 +114,8 @@ import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.settings.BlocklistStore
 import com.vybed.app.ui.store.CosmeticsStore
 import com.vybed.app.ui.store.StoreCatalog
+import com.vybed.app.data.api.ApiOrigin
+import com.vybed.app.ui.components.AnimatedVipFrame
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
@@ -369,11 +371,23 @@ fun RoomScreen(
      * Declared before [onSeatTap] — local functions are only visible
      * after their declaration point.
      */
-    fun myVehicleEmoji(): String {
-        val equippedId = cosmeticsStore.equippedFor(StoreCatalog.KIND_VEHICLE)
-        val equippedEmoji = equippedId?.let { StoreCatalog.itemById(it)?.emoji }
-        if (!equippedEmoji.isNullOrBlank()) return equippedEmoji
-        return VipCatalog.vehicleEmojiForVipLevel(myVipLevel)
+    fun myVehicleEmoji(): String = entryEmojiFor(
+        entryId = cosmeticsStore.equippedFor(StoreCatalog.KIND_ENTRY),
+        vehicleId = cosmeticsStore.equippedFor(StoreCatalog.KIND_VEHICLE),
+        vipLevel = myVipLevel,
+    )
+
+    // Room entry effect: room khulte hi apna entry (VIP1-18 sab, ya
+    // equipped entry/vehicle) ek baar chalega — pehle sirf seat lene
+    // par chalta tha aur VIP1-4 ka kabhi nahi.
+    LaunchedEffect(room.id) {
+        val emoji = myVehicleEmoji()
+        if (emoji.isNotBlank()) {
+            viewModel.showEntryEffect(
+                viewModel.myDisplayName, emoji, viewModel.myUserId,
+                vipLevel = myVipLevel,
+            )
+        }
     }
 
     /**
@@ -420,7 +434,7 @@ fun RoomScreen(
         // / already seated) instead of a flat Boolean — a flat
         // false is what turns into a wrong "not available".
         when (val result = viewModel.tryTakeSeat(seatIndex)) {
-            SeatJoinResult.OK -> viewModel.showEntryEffect(viewModel.myDisplayName, myVehicleEmoji(), viewModel.myUserId)
+            SeatJoinResult.OK -> viewModel.showEntryEffect(viewModel.myDisplayName, myVehicleEmoji(), viewModel.myUserId, vipLevel = myVipLevel)
             SeatJoinResult.BANNED -> notice("You are banned from this room.")
             SeatJoinResult.KICKED -> notice("You were kicked from this room. Try again later.")
             SeatJoinResult.LOCKED -> notice("That seat is locked.")
@@ -434,7 +448,11 @@ fun RoomScreen(
 
     fun sendDraft() {
         if (draft.isBlank()) return
-        viewModel.sendMessageLocal(draft)
+        viewModel.sendMessageLocal(
+            draft,
+            bubbleId = cosmeticsStore.equippedFor(StoreCatalog.KIND_BUBBLE),
+            vipLevel = myVipLevel,
+        )
         draft = ""
     }
 
@@ -808,6 +826,8 @@ fun RoomScreen(
                         uiState.vipLevelByUserId[userId]
                             ?: if (userId == viewModel.myUserId) myVipLevel else 0
                     },
+                    cosmeticsFor = { userId -> uiState.memberCosmetics[userId] },
+                    blockFrameEffects = uiState.blockFrameEffects,
                     roleFor = { userId -> viewModel.roleFor(userId) },
                     seatName = ::seatName,
                     receivedCoinsFor = { userId -> receivedCoinsByUser[userId] ?: 0L },
@@ -1460,6 +1480,8 @@ private fun SeatGrid(
     seatReactions: Map<String, SeatReaction>,
     speakingUserIds: Set<String> = emptySet(),
     vipLevelFor: (String) -> Int = { 0 },
+    cosmeticsFor: (String) -> MemberCosmetics? = { null },
+    blockFrameEffects: Boolean = false,
     roleFor: (String) -> SeatRole,
     seatName: (String) -> String,
     receivedCoinsFor: (String) -> Long = { 0L },
@@ -1484,6 +1506,8 @@ private fun SeatGrid(
                 reaction = occupantId?.let { seatReactions[it] },
                 isSpeaking = occupantId != null && occupantId in speakingUserIds,
                 vipLevel = occupantId?.let { vipLevelFor(it) } ?: 0,
+                cosmetics = occupantId?.let { cosmeticsFor(it) },
+                blockFrameEffects = blockFrameEffects,
                 role = occupantId?.let { roleFor(it) } ?: SeatRole.MEMBER,
                 // F2: received gift value for this seat's heart.
                 receivedCoins = occupantId?.let { receivedCoinsFor(it) } ?: 0L,
@@ -1587,9 +1611,11 @@ private fun ChatBubble(
     val isMine = message.isMine
     // Chat bubble privilege (VIP2+): gold-tinted bubble for the VIP
     // sender, richer at higher levels; plain bubble below VIP2.
-    val bubbleColor = when {
-        vipLevel >= 5 -> VybeDColors.Gold.copy(alpha = 0.38f)
-        vipLevel >= 2 -> VybeDColors.Gold.copy(alpha = 0.26f)
+    // Equipped chat bubble ka rang sabse pehle; warna VIP bubble.
+    val effectiveVip = maxOf(vipLevel, message.vipLevel)
+    val bubbleColor = bubbleColorFor(message.bubbleId) ?: when {
+        effectiveVip >= 5 -> VybeDColors.Gold.copy(alpha = 0.38f)
+        effectiveVip >= 2 -> VybeDColors.Gold.copy(alpha = 0.26f)
         isMine -> VybeDColors.Gold.copy(alpha = 0.22f)
         else -> VybeDColors.PurpleCard
     }
@@ -1603,13 +1629,28 @@ private fun ChatBubble(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 2.dp),
         ) {
-            // Owner welcome row: the owner's GIF DP rides the row.
-            if (message.isWelcomeOwner) {
+            // Sender DP (GIF bhi) naam ke saath — welcome row par bhi.
+            val senderAvatarUrl = ApiOrigin.fileUrlForKey(message.avatarKey)
+                .takeIf { it.isNotBlank() }
+            if (message.isWelcomeOwner || senderAvatarUrl != null) {
                 UserAvatar(
-                    imageUrl = null,
+                    imageUrl = senderAvatarUrl,
                     displayName = message.senderName,
                     modifier = Modifier.size(22.dp),
                     fontSize = 10.sp,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            if (effectiveVip >= 1) {
+                Text(
+                    text = "VIP $effectiveVip",
+                    color = Color.Black,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(VybeDColors.GoldBright)
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
             }
@@ -1672,6 +1713,18 @@ private fun ChatBubble(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Column {
+                // Equipped bubble asset image (server key) bubble ke andar upar.
+                val bubbleAssetUrl = ApiOrigin.fileUrlForKey(message.bubbleAssetKey)
+                if (bubbleAssetUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = bubbleAssetUrl,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                    )
+                }
                 // Photo message: the image (local content URI until an
                 // uploaded key lands) + any caption text.
                 val imageKey = message.imageKey
@@ -1728,6 +1781,8 @@ private fun SeatTile(
     reaction: SeatReaction?,
     isSpeaking: Boolean = false,
     vipLevel: Int = 0,
+    cosmetics: MemberCosmetics? = null,
+    blockFrameEffects: Boolean = false,
     role: SeatRole,
     receivedCoins: Long = 0L,
     onTap: () -> Unit,
@@ -1814,14 +1869,42 @@ private fun SeatTile(
                 // backend delivers one; initial tile until then. The seat
                 // circle (background + ring) stays on the outer Box, so
                 // this one is transparent with no border of its own.
-                UserAvatar(
-                    imageUrl = null,
-                    displayName = occupantName,
-                    modifier = Modifier.size(size),
-                    background = Color.Transparent,
-                    textColor = Color(0xFFB1A6FF),
-                    fontSize = if (size < 48.dp) 18.sp else 22.sp,
-                )
+                // Asli DP (GIF bhi chalega) server avatar_key se;
+                // frame: equipped frame asset, warna VIP1-18 frame
+                // (fixed frame, sirf shine — block ho to nahi).
+                val avatarUrl = ApiOrigin.fileUrlForKey(cosmetics?.avatarKey)
+                    .takeIf { it.isNotBlank() }
+                val showFrame = !blockFrameEffects &&
+                    (vipLevel >= 1 || !cosmetics?.frameId.isNullOrBlank())
+                if (showFrame) {
+                    AnimatedVipFrame(vipLevel = vipLevel.coerceAtLeast(1), size = size) {
+                        UserAvatar(
+                            imageUrl = avatarUrl,
+                            displayName = occupantName,
+                            modifier = Modifier.size(size * 0.78f),
+                            background = Color.Transparent,
+                            textColor = Color(0xFFB1A6FF),
+                            fontSize = if (size < 48.dp) 18.sp else 22.sp,
+                        )
+                    }
+                    val frameUrl = ApiOrigin.fileUrlForKey(cosmetics?.frameAssetKey)
+                    if (frameUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = frameUrl,
+                            contentDescription = null,
+                            modifier = Modifier.size(size),
+                        )
+                    }
+                } else {
+                    UserAvatar(
+                        imageUrl = avatarUrl,
+                        displayName = occupantName,
+                        modifier = Modifier.size(size),
+                        background = Color.Transparent,
+                        textColor = Color(0xFFB1A6FF),
+                        fontSize = if (size < 48.dp) 18.sp else 22.sp,
+                    )
+                }
                 // Owner red home / admin blue person tag, top-left.
                 if (role != SeatRole.MEMBER) {
                     Box(
@@ -2089,4 +2172,17 @@ private fun RoomInfoDialog(
         },
         containerColor = VybeDColors.PurpleMid,
     )
+}
+
+/** Equipped chat-bubble id -> bubble rang. Null = koi bubble equipped nahi. */
+internal fun bubbleColorFor(bubbleId: String?): Color? = when (bubbleId) {
+    "bubble-gold" -> Color(0xFF8A6D1F)
+    "bubble-heart" -> Color(0xFF7A2440)
+    "bubble-king" -> Color(0xFF6B4E00)
+    "bubble-dream" -> Color(0xFF3D348B)
+    "bubble-nature" -> Color(0xFF1E5B3A)
+    "bubble-dragon" -> Color(0xFF5B1F1F)
+    "bubble-ice" -> Color(0xFF1F4E5B)
+    "bubble-sakura" -> Color(0xFF7A3B57)
+    else -> null
 }
