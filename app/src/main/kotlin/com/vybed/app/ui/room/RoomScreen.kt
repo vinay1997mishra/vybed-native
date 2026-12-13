@@ -43,21 +43,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Casino
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -565,116 +565,181 @@ fun RoomScreen(
                 .padding(padding),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // ---- (a) Header: name + number + online + minimize + ranking + close ----
-                Row(
+                // ---- (a) Header (reference screenshot, 2026-12-13) ----
+                // Upar-left: room DP (rounded square) + room naam +
+                // heart-wings tag, neeche house icon + UID (internal
+                // id, leading 0 kabhi nahi). Right: flag / share /
+                // power gol button. Uske neeche right: owner avatar +
+                // online count pill (person icon + number). Minimize
+                // aur gift-ranking dusri line ke left me chhote gol
+                // button me rakhe hain taaki purana koi kaam na toote;
+                // room-info left pill tap se khulta hai (alag Info
+                // button duplicate tha, hata diya).
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
                 ) {
-                    // Tap the title (room DP + name) opens the room
-                    // information dialog (Flutter `_showRoomInformation`).
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { showRoomInfo = true },
-                    ) {
-                        Text(
-                            text = uiState.roomName,
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "ID: ${room.roomNumber}",
-                                color = VybeDColors.Muted,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(26.dp))
+                                .background(Color.Black.copy(alpha = 0.38f))
+                                .clickable { showRoomInfo = true }
+                                .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            UserAvatar(
+                                imageUrl = ApiOrigin.fileUrlForKey(room.avatarKey)
+                                    .takeIf { it.isNotBlank() },
+                                displayName = uiState.roomName,
+                                modifier = Modifier.size(40.dp),
+                                fontSize = 17.sp,
+                                shape = RoundedCornerShape(10.dp),
+                                contentDescription = "Room picture",
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(VybeDColors.OnlineGreen, CircleShape),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "${room.online} online",
-                                color = VybeDColors.Muted,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            if (uiState.vipOnlyLevel > 0) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "VIP ${uiState.vipOnlyLevel}+",
-                                    color = VybeDColors.Gold,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                            }
-                            if (uiState.counterEnabled) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Charm ${uiState.counterValue}",
-                                    color = VybeDColors.Gold,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = uiState.roomName,
+                                        color = Color.White,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    // Heart-wings tag (screenshot jaisa).
+                                    Text(text = "💖", fontSize = 16.sp, maxLines = 1)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Home,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "UID:" + room.roomNumber
+                                            .trimStart('0').ifEmpty { "0" },
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                    )
+                                    if (uiState.vipOnlyLevel > 0) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "VIP ${uiState.vipOnlyLevel}+",
+                                            color = VybeDColors.Gold,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    if (uiState.counterEnabled) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Charm ${uiState.counterValue}",
+                                            color = VybeDColors.Gold,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
                             }
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        HeaderCircleButton(
+                            icon = Icons.Default.Flag,
+                            description = "Report room",
+                            onClick = { sheet = RoomSheet.REPORT },
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        HeaderCircleButton(
+                            icon = Icons.Default.IosShare,
+                            description = "Share room",
+                            onClick = { showSharing = true },
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        HeaderCircleButton(
+                            icon = Icons.Default.PowerSettingsNew,
+                            description = "Leave room",
+                            onClick = onClose,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HeaderCircleButton(
+                            icon = Icons.Default.Remove,
+                            description = "Minimize room",
+                            size = 34.dp,
+                            iconSize = 20.dp,
+                            onClick = { onMinimize?.invoke() },
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        HeaderCircleButton(
+                            icon = Icons.Default.EmojiEvents,
+                            description = "Gift ranking",
+                            size = 34.dp,
+                            iconSize = 19.dp,
+                            tint = VybeDColors.Gold,
+                            onClick = { showRanking = true },
+                        )
                         if (uiState.announcement.isNotBlank()) {
+                            Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = uiState.announcement,
                                 color = VybeDColors.Gold,
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                        // Online count pill: owner avatar + person + number.
+                        UserAvatar(
+                            imageUrl = ApiOrigin.fileUrlForKey(
+                                uiState.memberCosmetics[room.ownerUserId]?.avatarKey,
+                            ).takeIf { it.isNotBlank() },
+                            displayName = room.ownerName,
+                            modifier = Modifier.size(30.dp),
+                            fontSize = 13.sp,
+                            shape = CircleShape,
+                            contentDescription = "Room owner",
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.92f))
+                                .padding(start = 7.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = "Online",
+                                tint = Color(0xFF555555),
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = room.online.toString(),
+                                color = Color(0xFF333333),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
                             )
                         }
-                    }
-                    IconButton(onClick = { showRoomInfo = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = "Room information",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                    IconButton(onClick = { showSharing = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = "Share room",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                    IconButton(onClick = { onMinimize?.invoke() }) {
-                        Icon(
-                            imageVector = Icons.Default.Remove,
-                            contentDescription = "Minimize room",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                    IconButton(onClick = { showRanking = true }) {
-                        Icon(
-                            imageVector = Icons.Default.EmojiEvents,
-                            contentDescription = "Gift ranking",
-                            tint = VybeDColors.Gold,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                    IconButton(onClick = onClose) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Leave room",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp),
-                        )
                     }
                 }
 
@@ -1469,6 +1534,33 @@ fun RoomScreen(
  * stable identities — seat N is always seat N), so a seat-count change
  * never reuses the wrong tile.
  */
+/** Gol (circular) dark header button — reference screenshot style. */
+@Composable
+private fun HeaderCircleButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    size: Dp = 38.dp,
+    iconSize: Dp = 20.dp,
+    tint: Color = Color.White,
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.42f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = tint,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
 @Composable
 private fun SeatGrid(
     seatCount: Int,
