@@ -1283,6 +1283,8 @@ fun RoomScreen(
             // ---- Password Room popup (Mr. Wrong, 2026-12-13) ----
             // Lock/unlock popup sirf room owner ko 2 second dikhta
             // hai, fir apne aap gayab — screenshot wali lines.
+            // Style (18:46 IST): BLACK, 50% transparent, 20% chota
+            // (0.8x — padding/icon/text sab 0.8x).
             val lockPopup = uiState.lockPopupLocked
             LaunchedEffect(lockPopup) {
                 if (lockPopup != null) {
@@ -1299,18 +1301,18 @@ fun RoomScreen(
                 ) {
                     Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xE6140A2E))
-                            .padding(horizontal = 24.dp, vertical = 28.dp),
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(Color.Black.copy(alpha = 0.5f))
+                            .padding(horizontal = 19.dp, vertical = 22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Icon(
                             imageVector = if (lockPopup) Icons.Default.Lock else Icons.Default.LockOpen,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(56.dp),
+                            modifier = Modifier.size(45.dp),
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(13.dp))
                         Text(
                             text = if (lockPopup) {
                                 "Has been set as a password room\n" +
@@ -1321,7 +1323,7 @@ fun RoomScreen(
                                     "All unbanned users have access to the room"
                             },
                             color = Color(0xFFB9B3CC),
-                            fontSize = 15.sp,
+                            fontSize = 12.sp,
                             textAlign = TextAlign.Center,
                         )
                     }
