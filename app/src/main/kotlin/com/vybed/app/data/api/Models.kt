@@ -358,6 +358,27 @@ data class SessionResponse(
     val error: String? = null,
 )
 
+/**
+ * `current_room` in `GET /api/users/{id}`: the room-membership row
+ * for the viewed user, or null. NOTE: the backend returns the raw
+ * membership row with NO freshness filter, so a stale row (user
+ * left / closed the app without a clean leave) still arrives here.
+ * Callers must apply the presence TTL to [updatedAt] before showing
+ * any "in room now" UI — see `freshCurrentRoom` in the profile UI.
+ * [updatedAt] is the member heartbeat, epoch millis (the room state
+ * poll refreshes it every few seconds while the user is in the room).
+ */
+@Serializable
+data class CurrentRoom(
+    @SerialName("room_id")
+    val roomId: String? = null,
+    @SerialName("room_name")
+    val roomName: String? = null,
+    @SerialName("updated_at")
+    @Serializable(with = FlexibleLongSerializer::class)
+    val updatedAt: Long = 0,
+)
+
 /** `GET /api/users/{id}` response. Verified (Dart reads `['user']`). */
 @Serializable
 data class UserProfileResponse(
@@ -366,6 +387,8 @@ data class UserProfileResponse(
     val ok: Boolean = false,
     @SerialName("user")
     val user: UserProfile? = null,
+    @SerialName("current_room")
+    val currentRoom: CurrentRoom? = null,
     @SerialName("error")
     val error: String? = null,
 )
