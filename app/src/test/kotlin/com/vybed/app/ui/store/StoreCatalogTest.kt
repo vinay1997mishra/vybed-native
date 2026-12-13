@@ -63,7 +63,7 @@ class StoreCatalogTest {
     @Test
     fun categories_flutterOrder() {
         assertEquals(
-            listOf("Profile", "Unique ID", "Ring", "Entrance", "Vehicles", "VIP Banner", "Chat Box", "Profile Background", "Frame", "Room Theme"),
+            listOf("Profile", "Unique ID", "Ring", "Entrance", "Vehicles", "Banner", "Chat Box", "Profile Background", "Frame", "Room Theme"),
             StoreCatalog.categories.map { it.first },
         )
     }

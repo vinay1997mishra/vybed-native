@@ -268,14 +268,14 @@ fun StoreScreen(appState: AppState, navGuard: NavGuard, onBack: () -> Unit) {
             ) {
                 when (categoryKind) {
                     "vip_banner" -> {
-                        MeLocalNote("VIP Banner — the 18 golden VIP tags. Owned when your VIP level reaches the tag level.")
+                        MeLocalNote("Banner — the 18 golden tags. Owned automatically when your level reaches the tag level.")
                         Spacer(modifier = Modifier.height(8.dp))
                         VipCatalog.tags().forEach { tag ->
                             val ownedTag = vipLevel >= tag.level
                             MeRow(
-                                title = "VIP ${tag.level} — ${VipData.levelName(tag.level)}",
+                                title = "Level ${tag.level} — ${VipData.levelName(tag.level)}",
                                 subtitle = "Golden ${tag.animal} tag",
-                                trailing = if (ownedTag) "Owned" else "VIP ${tag.level}",
+                                trailing = if (ownedTag) "Owned" else "Level ${tag.level}",
                                 onClick = {
                                     navGuard.tryNavigate { vipCatalogOpen = true }
                                 },
@@ -350,7 +350,7 @@ private fun StoreItemRow(item: StoreItem, owned: Boolean, equipped: Boolean, onC
             Text(
                 text = "Free • Tier ${item.tier}" +
                     (if (item.permanent) " • Permanent" else " • ${item.durationDays} days") +
-                    (if (item.minVipLevel > 0) " • VIP ${item.minVipLevel}" else "") +
+                    (if (item.minVipLevel > 0) " • Level ${item.minVipLevel}" else "") +
                     (if (item.rewardOnly) " • Reward only" else ""),
                 color = VybeDColors.Muted,
                 fontSize = 12.sp,
@@ -430,7 +430,7 @@ private fun StoreItemDetailScreen(
             Text(
                 "Free • Tier ${item.tier}" +
                     (if (item.permanent) " • Permanent" else " • ${item.durationDays} days") +
-                    (if (item.minVipLevel > 0) " • Needs VIP ${item.minVipLevel}" else ""),
+                    (if (item.minVipLevel > 0) " • Needs level ${item.minVipLevel}" else ""),
                 color = VybeDColors.Gold,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
@@ -510,7 +510,7 @@ private fun StoreItemDetailScreen(
                             Text(vehicle.description, color = Color.White, fontSize = 13.sp)
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                if (vehicle.fullScreen) "Plays full-screen (VIP16–18)." else "Plays at the bottom, 40% of the screen (VIP5–15).",
+                                if (vehicle.fullScreen) "Plays full-screen (level 16–18)." else "Plays at the bottom, 40% of the screen (level 5–15).",
                                 color = VybeDColors.Muted,
                                 fontSize = 12.sp,
                             )
@@ -590,7 +590,7 @@ private fun StoreItemDetailScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (canUse) "Use" else "Needs VIP ${item.minVipLevel}",
+                        if (canUse) "Use" else "Needs level ${item.minVipLevel}",
                         color = if (canUse) Color.Black else VybeDColors.Muted,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,

@@ -35,7 +35,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vybed.app.ui.components.AnimatedVipFrame
 import com.vybed.app.ui.components.UserAvatar
+import com.vybed.app.ui.components.vipFrameIsAnimated
+import com.vybed.app.ui.me.VipCatalog
+import com.vybed.app.ui.me.VipData
 import com.vybed.app.ui.me.FriendsStore
 import com.vybed.app.ui.settings.BlocklistStore
 import com.vybed.app.ui.theme.VybeDColors
@@ -64,6 +68,7 @@ fun RoomAdminSheet(
     userId: String,
     userName: String,
     isOwner: Boolean,
+    vipLevel: Int = 0,
     viewModel: RoomViewModel,
     onSendGift: () -> Unit,
     onNotice: (String) -> Unit,
@@ -87,15 +92,34 @@ fun RoomAdminSheet(
         Row(verticalAlignment = Alignment.CenterVertically) {
             // GIF DP: member avatar (animated .gif when the backend
             // delivers an avatar URL); initial tile until then.
-            UserAvatar(
-                imageUrl = null,
-                displayName = userName,
-                modifier = Modifier.size(56.dp),
-                background = VybeDColors.PurpleFallback,
-                textColor = Color(0xFFB1A6FF),
-                fontSize = 24.sp,
-                border = BorderStroke(2.dp, VybeDColors.Gold),
-            )
+            // Profile-card animation on this ID: animated VIP frame
+            // VIP5-18, still gold ring VIP1-4, plain below VIP1.
+            if (vipFrameIsAnimated(vipLevel)) {
+                AnimatedVipFrame(vipLevel = vipLevel, size = 68.dp) {
+                    UserAvatar(
+                        imageUrl = null,
+                        displayName = userName,
+                        modifier = Modifier.size(54.dp),
+                        background = VybeDColors.PurpleFallback,
+                        textColor = Color(0xFFB1A6FF),
+                        fontSize = 23.sp,
+                    )
+                }
+            } else {
+                UserAvatar(
+                    imageUrl = null,
+                    displayName = userName,
+                    modifier = Modifier.size(56.dp),
+                    background = VybeDColors.PurpleFallback,
+                    textColor = Color(0xFFB1A6FF),
+                    fontSize = 24.sp,
+                    border = if (vipLevel > 0) {
+                        BorderStroke(2.dp, VybeDColors.Gold)
+                    } else {
+                        null
+                    },
+                )
+            }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -104,7 +128,10 @@ fun RoomAdminSheet(
                     }
                     Text(
                         text = userName,
-                        color = Color.White,
+                        color = VipData.nameColourArgbForLevel(vipLevel)?.let { Color(it) }
+                            ?: VipData.nameGradientArgbForLevel(vipLevel)
+                                ?.firstOrNull()?.let { Color(it) }
+                            ?: Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Black,
                     )
@@ -114,6 +141,15 @@ fun RoomAdminSheet(
                     color = VybeDColors.Muted,
                     fontSize = 12.sp,
                 )
+                if (vipLevel > 0) {
+                    Text(
+                        text = "VIP $vipLevel · ${VipData.levelName(vipLevel)} · " +
+                            VipCatalog.animalForLevel(vipLevel),
+                        color = VybeDColors.Gold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 Text(
                     text = when {
                         isOwner -> "Room owner"

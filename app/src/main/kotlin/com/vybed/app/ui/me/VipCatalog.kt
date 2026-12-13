@@ -205,6 +205,19 @@ object VipCatalog {
         else -> 0L
     }
 
+    /** EXP earned per $1 of coin purchase. */
+    const val EXP_PER_DOLLAR: Long = 150L
+
+    /** EXP for a purchase of [dollars] dollars ($1 = 150 EXP). */
+    fun expForDollars(dollars: Long): Long = dollars.coerceAtLeast(0L) * EXP_PER_DOLLAR
+
+    /**
+     * VIP level for cumulative [exp]: highest level whose threshold
+     * (450 at VIP1 … 1,500,000 at VIP18) is reached, 0 below VIP1.
+     */
+    fun levelForExp(exp: Long): Int =
+        (VipData.MAX_LEVEL downTo 1).firstOrNull { exp >= totalExpForLevel(it) } ?: 0
+
     /**
      * Server daily-reward coins for [level]: (level $ value × 0.70) / 30
      * at $1 = 8,000,000 coins; level $ value = total EXP / 150.
