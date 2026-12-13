@@ -289,16 +289,16 @@ fun RoomSettingsSheet(
 
     @Composable
     fun privateSection() {
-        sectionTitle("Private room")
+        sectionTitle("Password Room")
         Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Private room", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(text = "Password Room", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = if (uiState.isPrivate) "Only invited users can join" else "Anyone can join",
+                    text = if (uiState.isPrivate && uiState.roomPassword != null) "Password${uiState.roomPassword}" else if (uiState.isPrivate) "Password required to enter" else "Anyone can join",
                     color = VybeDColors.Muted,
                     fontSize = 12.sp,
                 )

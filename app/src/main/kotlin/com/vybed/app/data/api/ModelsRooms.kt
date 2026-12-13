@@ -32,6 +32,33 @@ data class JoinRoomRequest(
     val password: String? = null,
 )
 
+/** `POST /api/rooms/:id/lock` request — automatic 4-digit password room. */
+@Serializable
+data class RoomLockRequest(
+    @SerialName("locked")
+    val locked: Boolean,
+)
+
+/** `POST /api/rooms/:id/lock/check` request (password only when given). */
+@Serializable
+data class RoomLockCheckRequest(
+    @SerialName("password")
+    val password: String? = null,
+)
+
+/** Room lock reply — password sirf room owner ko aata hai, dusre ko null. */
+@Serializable
+data class RoomLockResponse(
+    @SerialName("ok")
+    val ok: Boolean = false,
+    @SerialName("error")
+    val error: String? = null,
+    @SerialName("locked")
+    val locked: Boolean = false,
+    @SerialName("password")
+    val password: String? = null,
+)
+
 /** `POST /api/rooms/:id/leave` request. */
 @Serializable
 data class LeaveRoomRequest(
