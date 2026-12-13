@@ -21,8 +21,9 @@ class H5GameOverlayTest {
         // + live GCloud API, no vybed.pages.dev left for these pages.
         assertEquals(
             "https://storage.googleapis.com/darkvibex-h5/girls-party.html" +
-                "?app=native&api=" + com.vybed.app.ui.h5.H5Pages.GCLOUD_API_ENCODED,
-            com.vybed.app.ui.h5.H5Pages.urlFor("girls-party"),
+                "?app=native&api=" + com.vybed.app.ui.h5.H5Pages.GCLOUD_API_ENCODED +
+                "&t=2026121400",
+            com.vybed.app.ui.h5.H5Pages.urlFor("girls-party", bucket = "2026121400"),
         )
         assertTrue(
             com.vybed.app.ui.h5.H5Pages.urlFor("greedy-girl")

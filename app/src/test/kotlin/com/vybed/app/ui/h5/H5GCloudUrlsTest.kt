@@ -21,8 +21,9 @@ class H5GCloudUrlsTest {
     fun chessLobby_isBucketUrl_withAppAndApi() {
         assertEquals(
             "https://storage.googleapis.com/darkvibex-h5/chess-lobby.html" +
-                "?app=native&api=" + com.vybed.app.ui.h5.H5Pages.GCLOUD_API_ENCODED,
-            H5Pages.urlFor("chess-lobby"),
+                "?app=native&api=" + com.vybed.app.ui.h5.H5Pages.GCLOUD_API_ENCODED +
+                "&t=2026121400",
+            H5Pages.urlFor("chess-lobby", bucket = "2026121400"),
         )
     }
 
@@ -92,8 +93,12 @@ class H5GCloudUrlsTest {
         assertEquals(
             "https://storage.googleapis.com/darkvibex-h5/ludo.html" +
                 "?app=native&api=" + com.vybed.app.ui.h5.H5Pages.GCLOUD_API_ENCODED +
-                "&room=10000001&user=91000001",
-            H5Pages.urlFor("ludo", mapOf("room" to "10000001", "user" to "91000001")),
+                "&room=10000001&user=91000001&t=2026121400",
+            H5Pages.urlFor(
+                "ludo",
+                mapOf("room" to "10000001", "user" to "91000001"),
+                bucket = "2026121400",
+            ),
         )
     }
 
@@ -130,32 +135,32 @@ class H5GCloudUrlsTest {
     @Test
     fun legacyEventPages_carryNativeApp() {
         assertEquals(
-            "https://storage.googleapis.com/darkvibex-h5/room-events.html?event=weekly-cp&app=native",
-            H5Pages.urlFor("weekly-cp"),
+            "https://storage.googleapis.com/darkvibex-h5/room-events.html?event=weekly-cp&app=native&t=2026121400",
+            H5Pages.urlFor("weekly-cp", bucket = "2026121400"),
         )
         assertEquals(
-            "https://storage.googleapis.com/darkvibex-h5/room-events.html?event=royal-events&app=native",
-            H5Pages.urlFor("royal-events"),
+            "https://storage.googleapis.com/darkvibex-h5/room-events.html?event=royal-events&app=native&t=2026121400",
+            H5Pages.urlFor("royal-events", bucket = "2026121400"),
         )
     }
 
     @Test
     fun bannerPages_unchanged() {
         assertEquals(
-            "https://storage.googleapis.com/darkvibex-h5/party-banners.html?app=native",
-            H5Pages.urlFor("party-banners"),
+            "https://storage.googleapis.com/darkvibex-h5/party-banners.html?app=native&t=2026121400",
+            H5Pages.urlFor("party-banners", bucket = "2026121400"),
         )
         assertEquals(
-            "https://storage.googleapis.com/darkvibex-h5/room-events-banners.html?app=native",
-            H5Pages.urlFor("room-events-banners"),
+            "https://storage.googleapis.com/darkvibex-h5/room-events-banners.html?app=native&t=2026121400",
+            H5Pages.urlFor("room-events-banners", bucket = "2026121400"),
         )
     }
 
     @Test
     fun unknownKey_fallsBackToRoot() {
         assertEquals(
-            "https://storage.googleapis.com/darkvibex-h5/room-events.html?app=native",
-            H5Pages.urlFor("no-such-page"),
+            "https://storage.googleapis.com/darkvibex-h5/room-events.html?app=native&t=2026121400",
+            H5Pages.urlFor("no-such-page", bucket = "2026121400"),
         )
     }
 
@@ -177,5 +182,49 @@ class H5GCloudUrlsTest {
         assertEquals("CP", H5Pages.titleFor("cp"))
         assertEquals("Ranking", H5Pages.titleFor("ranking"))
         assertEquals("Weekly Sign-in", H5Pages.titleFor("weekly-signin"))
+    }
+
+    // ---- Hourly cache bucket (2026-12-14 Greedy stale design) ----
+
+    @Test
+    fun greedyGirl_carriesHourlyBucket() {
+        val url = H5Pages.urlFor("greedy-girl", bucket = "2026121400")
+        assertTrue(url.endsWith("&t=2026121400"))
+        assertTrue(
+            url.startsWith(
+                "https://storage.googleapis.com/darkvibex-h5/greedy-girl.html?app=native&api=",
+            ),
+        )
+    }
+
+    @Test
+    fun hourlyBucket_isUtcYearMonthDayHour() {
+        // 2026-12-14T00:30:00Z
+        assertEquals("2026121400", H5Pages.hourlyBucket(1797208200000L))
+        // One hour later the bucket (and so the URL) changes.
+        assertEquals("2026121401", H5Pages.hourlyBucket(1797208200000L + 3600000L))
+    }
+
+    @Test
+    fun withHourlyBucket_appendsOnce() {
+        assertEquals(
+            "https://example.com/p.html?t=2026121400",
+            H5Pages.withHourlyBucket("https://example.com/p.html", "2026121400"),
+        )
+        assertEquals(
+            "https://example.com/p.html?app=native&t=2026121400",
+            H5Pages.withHourlyBucket("https://example.com/p.html?app=native", "2026121400"),
+        )
+        // Already bucketed URLs are left untouched (no duplicate t=).
+        assertEquals(
+            "https://example.com/p.html?t=2026121300",
+            H5Pages.withHourlyBucket("https://example.com/p.html?t=2026121300", "2026121400"),
+        )
+    }
+
+    @Test
+    fun defaultUrlFor_carriesTenDigitBucket() {
+        val url = H5Pages.urlFor("greedy-girl")
+        assertTrue(url, Regex("&t=\\d{10}$").containsMatchIn(url))
     }
 }
