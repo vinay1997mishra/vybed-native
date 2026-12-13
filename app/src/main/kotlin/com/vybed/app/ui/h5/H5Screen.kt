@@ -187,10 +187,13 @@ object H5Pages {
 
     /** Page key -> real H5 URL (pages NOT in the shared bucket). */
     val urls: Map<String, String> = mapOf(
-        // Events-tab pages (Party -> Events). Events are native
-        // today (no H5 page in the bucket) — left exactly as-is.
-        "weekly-cp" to "https://vybed.pages.dev/weekly-cp.html",
-        "royal-events" to "https://vybed.pages.dev/royal-events.html",
+        // Events-tab pages (Party -> Events): the shared bucket
+        // room-events page renders each event by slug (2026-12-13;
+        // the old Pages URLs only served the site homepage).
+        "weekly-cp" to
+            "https://storage.googleapis.com/darkvibex-h5/room-events.html?event=weekly-cp",
+        "royal-events" to
+            "https://storage.googleapis.com/darkvibex-h5/room-events.html?event=royal-events",
         // Party banner carousel (2026-12-10): shared H5 page in the
         // public bucket. `?app=native` picks the VybeD brand; NO token
         // and NO `?api=` — this app is still app-only / no backend, so
@@ -269,7 +272,7 @@ object H5Pages {
     fun urlFor(key: String): String =
         gcloudPages[key]?.let { gcloudUrl(it) }
             ?: urls[key]?.let { AppContext.withNativeAppParam(it) }
-            ?: AppContext.withNativeAppParam("https://vybed.pages.dev")
+            ?: AppContext.withNativeAppParam(H5_BUCKET_BASE + "room-events.html")
 
     /**
      * Real H5 URL for [key] with extra query params (the game
@@ -283,7 +286,7 @@ object H5Pages {
         val pagePath = gcloudPages[key]
         if (pagePath != null) return gcloudUrl(pagePath, clean)
         val base = urls[key]?.let { AppContext.withNativeAppParam(it) }
-            ?: AppContext.withNativeAppParam("https://vybed.pages.dev")
+            ?: AppContext.withNativeAppParam(H5_BUCKET_BASE + "room-events.html")
         if (clean.isEmpty()) return base
         val sep = if (base.contains("?")) "&" else "?"
         val extra = clean.entries.joinToString("&") { (k, v) ->
@@ -353,7 +356,7 @@ object H5WebViewWarmUp {
  * - JavaScript enabled (the Dart H5 pages need it).
  * - Loading indicator while the page loads.
  * - Error state ("Page failed to load" + Retry) when the page errors —
- *   the URLs are the real vybed.pages.dev pages, so an error here
+ *   the URLs are the real GCloud bucket pages, so an error here
  *   means the page (or the network) really failed, not a placeholder.
  * - System back goes back inside the WebView when it can, else closes
  *   the screen (same [onBack] as the header back button, through the

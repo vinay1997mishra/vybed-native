@@ -3,14 +3,13 @@ package com.vybed.app.data
 /**
  * Asset-store base address + SVGA URL builder — Phase 8 follow-up (SVGA).
  *
- * Flutter parity: the Flutter app (`lib/core/hidden_url.dart`,
- * `kHiddenAssetBaseFragments`) stores the asset address as base64
- * fragments that are joined + decoded ONLY at runtime, so the address
- * never appears as readable text in the app. The R2 bucket is PRIVATE
- * (2026-12-03): assets load ONLY through the Worker at /assets/<secret>/...
- * — the same base feeds H5 pages, images, SVGA and videos there.
- *
- * This file mirrors that pattern EXACTLY — same fragments, same decode.
+ * The asset address is stored as base64 fragments that are joined +
+ * decoded ONLY at runtime, so the address never appears as readable
+ * text in the app. Since 2026-12-13 the base is the GCloud H5 bucket
+ * (gift SVGA/video, entry media, role tags — mirrored there with the
+ * same object keys), so the app no longer connects to Cloudflare
+ * directly for assets. Permanent files stay on the Cloudflare data
+ * home; only the app-facing asset URL moved.
  * The decoded address is NEVER written out anywhere (code, comments,
  * logs, reports, tests). Only `buildAssetUrl` (pure, JVM-safe) is tested.
  *
@@ -20,16 +19,12 @@ package com.vybed.app.data
  * in both.
  */
 
-/** The asset-base fragments, copied verbatim from Flutter `hidden_url.dart`. */
+/** The asset-base fragments (GCloud bucket, no trailing slash). */
 private val ASSET_BASE_FRAGMENTS: List<String> = listOf(
-    "aHR0cHM6Ly9kYXJr",
-    "dmliZXgtYXBpLm1p",
-    "c2hyYWppaTc5OTEu",
-    "d29ya2Vycy5kZXYv",
-    "YXNzZXRzLzk3OTMz",
-    "MGI4M2ViMGRkNTY3",
-    "NTUzZjk4YWNkNGMz",
-    "N2Fh",
+    "aHR0cHM6Ly9zdG9y",
+    "YWdlLmdvb2dsZWFw",
+    "aXMuY29tL2Rhcmt2",
+    "aWJleC1oNQ==",
 )
 
 /** Standard base64 alphabet value, or -1 for padding/invalid. */
