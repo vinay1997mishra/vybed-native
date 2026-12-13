@@ -130,11 +130,11 @@ class H5GCloudUrlsTest {
     @Test
     fun legacyEventPages_carryNativeApp() {
         assertEquals(
-            "https://vybed.pages.dev/weekly-cp.html?app=native",
+            "https://storage.googleapis.com/darkvibex-h5/room-events.html?event=weekly-cp&app=native",
             H5Pages.urlFor("weekly-cp"),
         )
         assertEquals(
-            "https://vybed.pages.dev/royal-events.html?app=native",
+            "https://storage.googleapis.com/darkvibex-h5/room-events.html?event=royal-events&app=native",
             H5Pages.urlFor("royal-events"),
         )
     }
@@ -153,7 +153,10 @@ class H5GCloudUrlsTest {
 
     @Test
     fun unknownKey_fallsBackToRoot() {
-        assertEquals("https://vybed.pages.dev?app=native", H5Pages.urlFor("no-such-page"))
+        assertEquals(
+            "https://storage.googleapis.com/darkvibex-h5/room-events.html?app=native",
+            H5Pages.urlFor("no-such-page"),
+        )
     }
 
     @Test
