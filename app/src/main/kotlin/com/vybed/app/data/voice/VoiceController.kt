@@ -34,6 +34,13 @@ import kotlinx.coroutines.launch
  *   forward hote hain, taaki engine aur UI ek hi state dekhein.
  */
 
+/**
+ * Mic publish fail ka user-facing message — chhota, generic.
+ * Server/engine ka naam ya technical detail user ko kabhi nahi
+ * dikhegi (bada technical error hi shikayat thi).
+ */
+const val MIC_PUBLISH_FAILED_MESSAGE: String = "Mic could not turn on, try again"
+
 /** Join ki koshish karni chahiye ya nahi — pure, JVM testable. */
 fun voiceJoinReady(
     backendBaseUrl: String?,
@@ -86,6 +93,14 @@ class VoiceController(
         client.onStateChanged = { _connectionState.value = it }
         client.onRemoteParticipantsChanged = { _remoteIdentities.value = it }
         client.onSpeakingIdentities = { _speakingIdentities.value = it }
+        // Mic publish retry ke baad bhi fail: sirf generic chhota
+        // message. Publish safal hote hi wahi error saaf ho jata hai.
+        client.onMicPublishFailed = { _voiceError.value = MIC_PUBLISH_FAILED_MESSAGE }
+        client.onMicPublishSucceeded = {
+            if (_voiceError.value == MIC_PUBLISH_FAILED_MESSAGE) {
+                _voiceError.value = null
+            }
+        }
         // Logout / token clear hote hi room chhodo — voice bina
         // session ke kabhi zinda nahi rehti.
         scope.launch {
@@ -141,6 +156,11 @@ class VoiceController(
         if (client.state == VoiceConnectionState.IDLE) return
         _voiceError.value = null
         client.leave()
+    }
+
+    /** Dikhaya gaya voice error saaf karo (UI notice ke baad). */
+    fun dismissVoiceError() {
+        _voiceError.value = null
     }
 
     /** Mic mute / unmute — engine ko forward. */

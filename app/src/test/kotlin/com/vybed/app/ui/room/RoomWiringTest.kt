@@ -618,6 +618,63 @@ class RoomWiringTest {
     }
 
     @Test
+    fun membersApply_stalePollWithinUnmuteGrace_doesNotAutoMuteMe() {
+        // Maine 3 second pehle khud unmute kiya; poll me purana
+        // mic_muted=1 aaya — meri seat auto-mute nahi hogi, dusra
+        // muted user waisa hi rahega.
+        val base = baseState().copy(
+            muted = false,
+            lastLocalUnmuteAtMillis = 100_000L,
+        )
+        val response = RoomMembersResponse(
+            ok = true,
+            members = listOf(
+                RoomMember(userId = "me1", seatIndex = 1, micMuted = true),
+                RoomMember(userId = "u2", seatIndex = 2, micMuted = true),
+            ),
+        )
+        val after = base.withMembersApplied(response, myUserId = "me1", nowMillis = 103_000L)
+        assertEquals(setOf("u2"), after.mutedUserIds)
+        assertFalse(after.muted)
+    }
+
+    @Test
+    fun membersApply_afterUnmuteGrace_serverMuteAppliesAgain() {
+        // Grace (10s) khatam: server ki baat chalegi — owner/admin
+        // mute bhi tab dikhega.
+        val base = baseState().copy(
+            muted = false,
+            lastLocalUnmuteAtMillis = 100_000L,
+        )
+        val response = RoomMembersResponse(
+            ok = true,
+            members = listOf(
+                RoomMember(userId = "me1", seatIndex = 1, micMuted = true),
+            ),
+        )
+        val after = base.withMembersApplied(response, myUserId = "me1", nowMillis = 111_000L)
+        assertEquals(setOf("me1"), after.mutedUserIds)
+    }
+
+    @Test
+    fun membersApply_locallyMuted_graceDoesNotUnmuteMe() {
+        // Maine khud mute kiya hai to grace meri seat ko kholega nahi.
+        val base = baseState().copy(
+            muted = true,
+            lastLocalUnmuteAtMillis = 100_000L,
+        )
+        val response = RoomMembersResponse(
+            ok = true,
+            members = listOf(
+                RoomMember(userId = "me1", seatIndex = 1, micMuted = true),
+            ),
+        )
+        val after = base.withMembersApplied(response, myUserId = "me1", nowMillis = 102_000L)
+        assertEquals(setOf("me1"), after.mutedUserIds)
+        assertTrue(after.muted)
+    }
+
+    @Test
     fun settingsApply_darkThemeFallsBackToOfficial() {
         val response = RoomSettingsResponse(
             ok = true,

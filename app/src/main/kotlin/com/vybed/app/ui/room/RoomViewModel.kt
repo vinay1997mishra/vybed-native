@@ -262,6 +262,14 @@ data class RoomUiState(
     val vipLevelByUserId: Map<String, Int> = emptyMap(),
     /** Equipped cosmetics + DP per member (server member row) — frame / bubble / entry / vehicle. */
     val memberCosmetics: Map<String, MemberCosmetics> = emptyMap(),
+    /**
+     * Epoch millis of my last LOCAL unmute (0 = never). Members poll
+     * me purana `mic_muted=1` aa jaye to 10 second tak wo meri seat
+     * ko auto-mute nahi karega ([mutedIdsWithUnmuteGrace]) — server
+     * sync usi waqt bhej diya jata hai, grace sirf stale poll ke
+     * liye hai.
+     */
+    val lastLocalUnmuteAtMillis: Long = 0L,
 )
 
 /** One member's equipped look from the server member row. */
@@ -993,9 +1001,45 @@ class RoomViewModel(
     )
     val uiState: StateFlow<RoomUiState> = _uiState.asStateFlow()
 
-    /** Local mic toggle — flips only the local mic icon/state. No voice yet. */
+    /**
+     * Mic toggle: local state turant badalta hai, meri seat ka muted
+     * set bhi wahi dikhta hai, aur seated hoon to server ko bhi
+     * `mic_muted` sync hota hai (wahi `setSeat` call jo seat lene
+     * par jata hai) — warna poll ka purana `mic_muted=1` meri seat
+     * ko baar-baar auto-mute dikhata rehta tha. Unmute par 10 second
+     * ka grace stamp lagta hai taaki stale poll auto-mute na kare.
+     * Engine publish RoomScreen ka effect karta hai (`muted` dekh
+     * kar) — yahan sirf state + server sync hai.
+     */
     fun toggleMute() {
-        _uiState.update { it.copy(muted = !it.muted) }
+        val nowMillis = System.currentTimeMillis()
+        val newMuted = !_uiState.value.muted
+        _uiState.update {
+            it.copy(
+                muted = newMuted,
+                mutedUserIds = if (newMuted) {
+                    it.mutedUserIds + myUserId
+                } else {
+                    it.mutedUserIds - myUserId
+                },
+                lastLocalUnmuteAtMillis = if (newMuted) {
+                    it.lastLocalUnmuteAtMillis
+                } else {
+                    nowMillis
+                },
+            )
+        }
+        // Seated hoon tabhi server sync — seat index wahi seated
+        // order se (owner pehle, baaki sorted) jo toggleMuteUser
+        // aur RoomScreen use karte hain.
+        val seatedOrder = _uiState.value.seatedUserIds
+            .sortedWith(compareBy<String>({ it != room.ownerUserId }, { it }))
+        val seatIndex = seatedOrder.indexOf(myUserId)
+        if (seatIndex >= 0) {
+            launchServerCall { api ->
+                syncTakeSeat(api, room.id, myUserId, seatIndex, newMuted)
+            }
+        }
     }
 
     /**
@@ -2727,7 +2771,30 @@ class RoomViewModel(
                         }
                 }
                 giftEventsAfter = result.giftEventsAfter
+                // Refresh chalte hue maine khud unmute kiya ho to
+                // purana snapshot use wapas mute nahi karega: naya
+                // local unmute (stamp snapshot se naya) jeetega.
+                val live = _uiState.value
+                val keepLocalUnmute =
+                    live.lastLocalUnmuteAtMillis > result.state.lastLocalUnmuteAtMillis &&
+                        !live.muted
                 _uiState.value = result.state.copy(
+                    muted = if (keepLocalUnmute) false else result.state.muted,
+                    lastLocalUnmuteAtMillis = maxOf(
+                        live.lastLocalUnmuteAtMillis,
+                        result.state.lastLocalUnmuteAtMillis,
+                    ),
+                    mutedUserIds = if (keepLocalUnmute) {
+                        mutedIdsWithUnmuteGrace(
+                            serverMutedUserIds = result.state.mutedUserIds,
+                            myUserId = myUserId,
+                            localMuted = false,
+                            lastLocalUnmuteAtMillis = live.lastLocalUnmuteAtMillis,
+                            nowMillis = System.currentTimeMillis(),
+                        )
+                    } else {
+                        result.state.mutedUserIds
+                    },
                     isLoading = true,
                     serverError = if (result.failed) {
                         mapServerError(result.error)
@@ -3491,9 +3558,41 @@ internal fun luckyPhaseFromServer(status: String): LuckyPhase? = when (status.lo
 // Every one returns `this` unchanged on a null response, `ok == false`,
 // or an empty payload — that IS the "keep last-known state" rule.
 
+/** Local unmute ke baad stale poll kitni der auto-mute nahi karega. */
+internal const val LOCAL_UNMUTE_GRACE_MILLIS: Long = 10_000L
+
+/**
+ * Members poll ke muted set par local-unmute grace: maine abhi
+ * (10 second ke andar) khud unmute kiya hai aur local state abhi
+ * bhi unmuted hai, to poll ka purana `mic_muted=1` meri seat ko
+ * auto-mute nahi karega — mera id set se hat jata hai. Grace khatam
+ * hone par, ya maine khud dobara mute kiya ho to, server ki baat
+ * hi chalegi (owner/admin mute bhi tabhi dikhega). Dusre users par
+ * koi asar nahi.
+ */
+internal fun mutedIdsWithUnmuteGrace(
+    serverMutedUserIds: Set<String>,
+    myUserId: String,
+    localMuted: Boolean,
+    lastLocalUnmuteAtMillis: Long,
+    nowMillis: Long,
+): Set<String> {
+    if (localMuted || myUserId.isBlank() || lastLocalUnmuteAtMillis <= 0L) {
+        return serverMutedUserIds
+    }
+    val sinceUnmute = nowMillis - lastLocalUnmuteAtMillis
+    return if (sinceUnmute in 0..LOCAL_UNMUTE_GRACE_MILLIS) {
+        serverMutedUserIds - myUserId
+    } else {
+        serverMutedUserIds
+    }
+}
+
 /** Flutter `_applyRoomMembers`: rows -> seats, admins, mutes, bans, names. */
 internal fun RoomUiState.withMembersApplied(
     response: RoomMembersResponse?,
+    myUserId: String = "",
+    nowMillis: Long = System.currentTimeMillis(),
 ): RoomUiState {
     if (response == null || !response.ok) return this
     return copy(
@@ -3511,7 +3610,14 @@ internal fun RoomUiState.withMembersApplied(
             nowMillis = System.currentTimeMillis(),
         ),
         adminUserIds = response.members.filter { it.isAdmin }.map { it.userId }.toSet(),
-        mutedUserIds = response.members.filter { it.micMuted }.map { it.userId }.toSet(),
+        mutedUserIds = mutedIdsWithUnmuteGrace(
+            serverMutedUserIds = response.members
+                .filter { it.micMuted }.map { it.userId }.toSet(),
+            myUserId = myUserId,
+            localMuted = muted,
+            lastLocalUnmuteAtMillis = lastLocalUnmuteAtMillis,
+            nowMillis = nowMillis,
+        ),
         chatBannedUserIds = response.members.filter { it.chatBanned }.map { it.userId }.toSet(),
         // VIP per member (seated + audience) — speaking ring, frame,
         // chat tag aur entry effect sab isi se chalte hain.
@@ -3786,7 +3892,7 @@ internal suspend fun syncRoomFromServer(
     val members = fetchRoomCall(api) { it.roomMembers(roomId) }
     if (members == null) note(null)
     else if (!members.ok) note(members.error)
-    else current = current.withMembersApplied(members)
+    else current = current.withMembersApplied(members, userId)
 
     val controls = fetchRoomCall(api) { it.roomControls(roomId) }
     if (controls == null) note(null)
