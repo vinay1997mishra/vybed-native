@@ -222,6 +222,15 @@ interface BackendApi {
     /** `POST /api/rooms/:id/leave` — leave a room. */
     suspend fun leaveRoom(roomId: String, userId: String): OkResponse?
 
+    /** `POST /api/rooms/:id/lock` — lock/unlock; lock par automatic 4-digit password owner ko. */
+    suspend fun setRoomLock(roomId: String, locked: Boolean): RoomLockResponse? = null
+
+    /** `POST /api/rooms/:id/lock/status` — lock state (password sirf owner ko). */
+    suspend fun roomLockStatus(roomId: String): RoomLockResponse? = null
+
+    /** `POST /api/rooms/:id/lock/check` — entry password check. */
+    suspend fun checkRoomLock(roomId: String, password: String?): RoomLockResponse? = null
+
     /**
      * `POST /api/rooms/:id/delete` — delete a room. NOTE: the Worker
      * still returns 403 `room_delete_owner_panel_only` (see
@@ -1250,6 +1259,15 @@ internal interface BackendService {
     @POST("/api/rooms/{id}/leave")
     suspend fun leaveRoom(@Path("id") roomId: String, @Body body: LeaveRoomRequest): Response<OkResponse>
 
+    @POST("/api/rooms/{id}/lock")
+    suspend fun setRoomLock(@Path("id") roomId: String, @Body body: RoomLockRequest): Response<RoomLockResponse>
+
+    @POST("/api/rooms/{id}/lock/status")
+    suspend fun roomLockStatus(@Path("id") roomId: String, @Body body: RoomLockCheckRequest): Response<RoomLockResponse>
+
+    @POST("/api/rooms/{id}/lock/check")
+    suspend fun checkRoomLock(@Path("id") roomId: String, @Body body: RoomLockCheckRequest): Response<RoomLockResponse>
+
     @POST("/api/rooms/{id}/delete")
     suspend fun deleteRoom(@Path("id") roomId: String, @Body body: DeleteRoomRequest): Response<OkResponse>
 
@@ -2053,6 +2071,15 @@ internal class BackendApiImpl(
 
     override suspend fun leaveRoom(roomId: String, userId: String): OkResponse? =
         safeCall { service.leaveRoom(roomId, LeaveRoomRequest(userId)) }
+
+    override suspend fun setRoomLock(roomId: String, locked: Boolean): RoomLockResponse? =
+        safeCall { service.setRoomLock(roomId, RoomLockRequest(locked)) }
+
+    override suspend fun roomLockStatus(roomId: String): RoomLockResponse? =
+        safeCall { service.roomLockStatus(roomId, RoomLockCheckRequest(null)) }
+
+    override suspend fun checkRoomLock(roomId: String, password: String?): RoomLockResponse? =
+        safeCall { service.checkRoomLock(roomId, RoomLockCheckRequest(password)) }
 
     override suspend fun deleteRoom(roomId: String, userId: String): OkResponse? =
         safeCall { service.deleteRoom(roomId, DeleteRoomRequest(userId)) }

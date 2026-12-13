@@ -146,6 +146,13 @@ data class RoomUiState(
     val vipOnlyLevel: Int,
     val announcement: String,
     val isPrivate: Boolean,
+    /** Automatic 4-digit room password — sirf room owner ko, dusre ko null. */
+    val roomPassword: String? = null,
+    /** Owner lock popup: true = locked, false = unlocked, null = hidden (2 sec). */
+    val lockPopupLocked: Boolean? = null,
+    /** Dusre user ke liye 4-digit entry dialog dikhana hai ya nahi. */
+    val needRoomPassword: Boolean = false,
+    val roomPasswordError: Boolean = false,
     val publicScreenEnabled: Boolean,
     // Gifts.
     val giftCombo: Int,
@@ -560,6 +567,7 @@ class RoomViewModel(
         // client is attached. Disconnected (null) this is a no-op —
         // refreshRoom() returns immediately, local state untouched.
         refreshRoom()
+        refreshRoomLock()
         // Welcome-owner row is applied in the _uiState initializer
         // (RoomUiState.withWelcomeOwnerApplied): it must NOT run here —
         // _uiState is declared below this init block, so calling it
@@ -1745,8 +1753,68 @@ class RoomViewModel(
         _uiState.update { it.copy(announcement = text) }
     }
 
+    /**
+     * Password Room toggle (Mr. Wrong, 2026-12-13): lock karte hi
+     * server automatic 4-digit password banata hai, owner ko
+     * dikhta hai; popup sirf owner ko 2 second (RoomScreen).
+     * Sirf room owner lock/unlock kar sakta hai.
+     */
     fun togglePrivate() {
-        _uiState.update { it.copy(isPrivate = !it.isPrivate) }
+        if (!isRoomOwner) return
+        val locked = !_uiState.value.isPrivate
+        if (backendApi == null) {
+            _uiState.update {
+                it.copy(isPrivate = locked, lockPopupLocked = locked)
+            }
+            return
+        }
+        launchServer { api ->
+            val result = api.setRoomLock(room.id, locked)
+            if (result?.ok == true) {
+                _uiState.update {
+                    it.copy(
+                        isPrivate = result.locked,
+                        roomPassword = result.password,
+                        lockPopupLocked = result.locked,
+                    )
+                }
+            } else {
+                setServerError(result?.error)
+            }
+        }
+    }
+
+    fun dismissLockPopup() {
+        _uiState.update { it.copy(lockPopupLocked = null) }
+    }
+
+    /** Room khulte hi asal lock state; locked + dusra user = entry dialog. */
+    fun refreshRoomLock() {
+        launchServer { api ->
+            val result = api.roomLockStatus(room.id) ?: return@launchServer
+            if (!result.ok) return@launchServer
+            _uiState.update {
+                it.copy(
+                    isPrivate = result.locked,
+                    roomPassword = result.password,
+                    needRoomPassword = result.locked && !isRoomOwner,
+                )
+            }
+        }
+    }
+
+    /** Entry dialog ka 4-digit password check — sahi par hi enter. */
+    fun submitRoomPassword(password: String) {
+        launchServer { api ->
+            val result = api.checkRoomLock(room.id, password)
+            if (result?.ok == true) {
+                _uiState.update {
+                    it.copy(needRoomPassword = false, roomPasswordError = false)
+                }
+            } else {
+                _uiState.update { it.copy(roomPasswordError = true) }
+            }
+        }
     }
 
     fun togglePublicScreen() {

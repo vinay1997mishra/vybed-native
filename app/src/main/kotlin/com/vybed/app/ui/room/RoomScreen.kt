@@ -49,6 +49,8 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
@@ -476,7 +478,14 @@ fun RoomScreen(
                     notice("Only the room owner or an admin can manage seats.")
                 }
             }
-            RoomTool.PRIVATE_ROOM -> openSettings(RoomSettingsSection.PRIVATE)
+            RoomTool.PRIVATE_ROOM -> {
+                if (viewModel.isRoomOwner) {
+                    viewModel.togglePrivate()
+                    closeSheet()
+                } else {
+                    notice("Only the room owner can lock the room.")
+                }
+            }
             RoomTool.COUNTER -> {
                 viewModel.toggleCounter()
                 notice(
@@ -1264,6 +1273,97 @@ fun RoomScreen(
                                     sheet = RoomSheet.REPORT
                                 },
                             ) { Text("Report", color = Color.White) }
+                        }
+                    },
+                    containerColor = VybeDColors.PurpleMid,
+                )
+            }
+
+
+            // ---- Password Room popup (Mr. Wrong, 2026-12-13) ----
+            // Lock/unlock popup sirf room owner ko 2 second dikhta
+            // hai, fir apne aap gayab — screenshot wali lines.
+            val lockPopup = uiState.lockPopupLocked
+            LaunchedEffect(lockPopup) {
+                if (lockPopup != null) {
+                    delay(2_000L)
+                    viewModel.dismissLockPopup()
+                }
+            }
+            if (lockPopup != null && viewModel.isRoomOwner) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xE6140A2E))
+                            .padding(horizontal = 24.dp, vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(
+                            imageVector = if (lockPopup) Icons.Default.Lock else Icons.Default.LockOpen,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(56.dp),
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = if (lockPopup) {
+                                "Has been set as a password room\n" +
+                                    "Entering the room requires a password: " +
+                                    (uiState.roomPassword ?: "")
+                            } else {
+                                "No password required to enter the room\n" +
+                                    "All unbanned users have access to the room"
+                            },
+                            color = Color(0xFFB9B3CC),
+                            fontSize = 15.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+
+            // ---- Password entry dialog (dusra user) ----
+            if (uiState.needRoomPassword) {
+                var enteredPassword by remember { mutableStateOf("") }
+                AlertDialog(
+                    onDismissRequest = onClose,
+                    title = { Text("Password Room", color = Color.White) },
+                    text = {
+                        Column {
+                            Text(
+                                "Entering the room requires a password",
+                                color = VybeDColors.Muted,
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedTextField(
+                                value = enteredPassword,
+                                onValueChange = {
+                                    enteredPassword = it.filter { c -> c.isDigit() }.take(4)
+                                },
+                                singleLine = true,
+                                isError = uiState.roomPasswordError,
+                                supportingText = if (uiState.roomPasswordError) {
+                                    { Text("Wrong password", color = VybeDColors.Danger) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = { viewModel.submitRoomPassword(enteredPassword) },
+                        ) { Text("Enter", color = VybeDColors.Gold) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = onClose) {
+                            Text("Cancel", color = Color.White)
                         }
                     },
                     containerColor = VybeDColors.PurpleMid,
