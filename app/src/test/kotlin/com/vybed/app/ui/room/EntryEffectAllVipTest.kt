@@ -34,6 +34,39 @@ class EntryEffectAllVipTest {
     }
 
     @Test
+    fun entryVideo_vip5to18VehicleMp4_vip1to4BannerOnly() {
+        for (level in 1..4) {
+            assertEquals("", VipCatalog.entryVideoKeyForVipLevel(level))
+            assertTrue(VipCatalog.entryBannerKeyForVipLevel(level).endsWith(".png"))
+        }
+        for (level in 5..18) {
+            val key = VipCatalog.entryVideoKeyForVipLevel(level)
+            assertTrue("VIP$level $key", key.startsWith("vehicles/vip$level-") && key.endsWith(".mp4"))
+            assertTrue(VipCatalog.entryBannerKeyForVipLevel(level).isNotBlank())
+        }
+        assertEquals("vip/vip17-entry.webp", VipCatalog.entryBannerKeyForVipLevel(17))
+        assertEquals("", VipCatalog.entryVideoKeyForVipLevel(0))
+        assertEquals("", VipCatalog.entryBannerKeyForVipLevel(0))
+    }
+
+    @Test
+    fun entryVideo_serverKeyWinsOverVipVehicle() {
+        assertEquals(
+            "vehicles/custom.mp4",
+            entryVideoKeyFor("vehicles/custom.mp4", "vehicles/other.mp4", 18),
+        )
+        assertEquals(
+            "vehicles/other.mp4",
+            entryVideoKeyFor(null, "vehicles/other.mp4", 18),
+        )
+        assertEquals(
+            VipCatalog.entryVideoKeyForVipLevel(18),
+            entryVideoKeyFor(null, null, 18),
+        )
+        assertEquals("", entryVideoKeyFor(null, null, 3))
+    }
+
+    @Test
     fun bubbleColor_equippedBubbleOnly() {
         assertTrue(bubbleColorFor("bubble-gold") != null)
         assertTrue(bubbleColorFor("bubble-dragon") != null)

@@ -565,6 +565,10 @@ data class RoomMember(
     val activeVehicleId: String? = null,
     @SerialName("active_entry_id")
     val activeEntryId: String? = null,
+    @SerialName("active_vehicle_video_key")
+    val activeVehicleVideoKey: String? = null,
+    @SerialName("active_entry_video_key")
+    val activeEntryVideoKey: String? = null,
     @SerialName("active_bubble_id")
     val activeBubbleId: String? = null,
     @SerialName("active_profile_card_id")

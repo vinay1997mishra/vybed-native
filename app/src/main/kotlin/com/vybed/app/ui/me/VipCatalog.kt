@@ -179,6 +179,25 @@ object VipCatalog {
     /** VIP16-18 entry is full-screen; VIP1-15 sits in the lower part. */
     fun entryFullScreenForVipLevel(vipLevel: Int): Boolean = vipLevel >= 16
 
+    /**
+     * Server vehicle-entry video key per VIP level (VIP5-18 animal
+     * MP4 on the asset store, same keys as the Flutter app).
+     * "" for VIP1-4 — they have no vehicle video, only the entry
+     * banner below.
+     */
+    fun entryVideoKeyForVipLevel(vipLevel: Int): String =
+        if (vipLevel in 5..18) "vehicles/vip$vipLevel-${animalForLevel(vipLevel)}.mp4" else ""
+
+    /**
+     * Server entry-banner image key per VIP level 1-18 (VIP17's
+     * banner is a webp). "" only out of range.
+     */
+    fun entryBannerKeyForVipLevel(vipLevel: Int): String = when {
+        vipLevel == 17 -> "vip/vip17-entry.webp"
+        vipLevel in 1..18 -> "entry-effects/vip$vipLevel-entry.png"
+        else -> ""
+    }
+
     // ---- Entry effects (18) ----
 
     data class VipEntryEffect(val level: Int, val name: String, val animal: String)

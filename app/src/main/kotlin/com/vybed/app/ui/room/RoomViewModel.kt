@@ -266,6 +266,9 @@ data class MemberCosmetics(
     val vehicleId: String? = null,
     val entryId: String? = null,
     val bubbleId: String? = null,
+    /** Server entry/vehicle video keys (member row) — dusre user ka video. */
+    val vehicleVideoKey: String? = null,
+    val entryVideoKey: String? = null,
 )
 
 /** LOCAL PLACEHOLDER guest seats — backend later. Id -> display name. */
@@ -493,6 +496,10 @@ data class EntryEffect(
     val vipLevel: Int = 0,
     /** VIP16-18: full-screen entry; below that the lower part only. */
     val fullScreen: Boolean = false,
+    /** Server entry video key (VIP5-18 vehicle MP4 / equipped video). */
+    val videoKey: String = "",
+    /** Server entry banner key (VIP1-18) — video na ho to banner. */
+    val bannerKey: String = "",
 )
 
 /**
@@ -508,6 +515,20 @@ internal fun entryEmojiFor(
     StoreCatalog.itemById(entryId.orEmpty())?.emoji?.takeIf { it.isNotBlank() }
         ?: StoreCatalog.itemById(vehicleId.orEmpty())?.emoji?.takeIf { it.isNotBlank() }
         ?: VipCatalog.entryEmojiForVipLevel(vipLevel)
+
+/**
+ * Pure entry-video rule: server equipped entry video first, then
+ * equipped vehicle video, then the VIP level's own vehicle video
+ * (VIP5-18). "" = no video (VIP1-4 banner only / VIP0).
+ */
+internal fun entryVideoKeyFor(
+    entryVideoKey: String?,
+    vehicleVideoKey: String?,
+    vipLevel: Int,
+): String =
+    entryVideoKey?.trim()?.takeIf { it.isNotBlank() }
+        ?: vehicleVideoKey?.trim()?.takeIf { it.isNotBlank() }
+        ?: VipCatalog.entryVideoKeyForVipLevel(vipLevel)
 
 /** Placeholder seat-requesters (local only, SeatManageSheet). */
 val PLACEHOLDER_SEAT_REQUESTERS: List<String> = listOf("local-guest-3", "local-guest-4")
@@ -657,8 +678,10 @@ class RoomViewModel(
         userId: String? = null,
         vipLevel: Int = 0,
         fullScreen: Boolean = VipCatalog.entryFullScreenForVipLevel(vipLevel),
+        videoKey: String = entryVideoKeyFor(null, null, vipLevel),
+        bannerKey: String = VipCatalog.entryBannerKeyForVipLevel(vipLevel),
     ) {
-        if (vehicleEmoji.isBlank()) return
+        if (vehicleEmoji.isBlank() && videoKey.isBlank() && bannerKey.isBlank()) return
         val state = _uiState.value
         if (state.blockEntryEffects || state.blockVehicleEffects) return
         val effect = EntryEffect(
@@ -668,6 +691,8 @@ class RoomViewModel(
             userId = userId,
             vipLevel = vipLevel,
             fullScreen = fullScreen,
+            videoKey = videoKey,
+            bannerKey = bannerKey,
         )
         // One at a time: a second arrival queues, never overwrites.
         if (_lastEntryEffect.value == null) _lastEntryEffect.value = effect
@@ -2624,6 +2649,11 @@ class RoomViewModel(
                                     vehicleEmoji = emoji,
                                     userId = userId,
                                     vipLevel = cosmetics.vipLevel,
+                                    videoKey = entryVideoKeyFor(
+                                        cosmetics.entryVideoKey,
+                                        cosmetics.vehicleVideoKey,
+                                        cosmetics.vipLevel,
+                                    ),
                                 )
                             }
                         }
@@ -3431,6 +3461,8 @@ internal fun RoomUiState.withMembersApplied(
                 vehicleId = member.activeVehicleId?.takeIf { it.isNotBlank() },
                 entryId = member.activeEntryId?.takeIf { it.isNotBlank() },
                 bubbleId = member.activeBubbleId?.takeIf { it.isNotBlank() },
+                vehicleVideoKey = member.activeVehicleVideoKey?.takeIf { it.isNotBlank() },
+                entryVideoKey = member.activeEntryVideoKey?.takeIf { it.isNotBlank() },
             )
         },
         memberNames = response.members.mapNotNull { member ->

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -15,17 +16,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.vybed.app.data.videoUrlForKey
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -42,8 +49,11 @@ import kotlin.math.roundToInt
  * blocked (Basic Tools -> Block effects) — the ViewModel never sets
  * the effect in that case.
  *
- * The full-screen server video stays in the full app; this native
- * animation is what the phone shows offline.
+ * Server video wired (2026-12-13): VIP5-18 ka vehicle MP4 asset
+ * store se seedha chalta hai (VideoGiftView/ExoPlayer), VIP1-4 ka
+ * entry banner image dikhta hai, aur emoji sirf fallback hai jab
+ * video/banner load na ho. VIP16-18 full-screen, VIP5-15 neeche
+ * 40% hissa, VIP1-4 banner neeche.
  */
 @Composable
 fun EntryEffectOverlay(effect: EntryEffect?, onClear: () -> Unit) {
@@ -52,9 +62,9 @@ fun EntryEffectOverlay(effect: EntryEffect?, onClear: () -> Unit) {
     val alpha = remember(current.id) { Animatable(1f) }
 
     LaunchedEffect(current.id) {
-        // Ride in from the left, hold ~900ms, then fade out.
+        // Video ko chalne ka time, banner/emoji chhota.
         launch { offsetX.animateTo(0f, tween(durationMillis = 700)) }
-        delay(1600)
+        delay(if (current.videoKey.isNotBlank()) 5000 else 1600)
         launch { alpha.animateTo(0f, tween(durationMillis = 400)) }
         delay(400)
         onClear()
@@ -74,10 +84,7 @@ fun EntryEffectOverlay(effect: EntryEffect?, onClear: () -> Unit) {
                 .padding(horizontal = 24.dp)
                 .padding(bottom = if (current.fullScreen) 0.dp else 96.dp),
         ) {
-            Text(
-                text = current.vehicleEmoji,
-                fontSize = if (current.fullScreen) 120.sp else 72.sp,
-            )
+            EntryVisual(current)
             if (current.vipLevel >= 1) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -104,5 +111,41 @@ fun EntryEffectOverlay(effect: EntryEffect?, onClear: () -> Unit) {
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             )
         }
+    }
+}
+
+
+/** Server video > entry banner > emoji fallback. */
+@Composable
+private fun EntryVisual(current: EntryEffect) {
+    var videoFailed by remember(current.id) { mutableStateOf(false) }
+    var bannerFailed by remember(current.id) { mutableStateOf(false) }
+    val videoUrl = remember(current.id) { videoUrlForKey(current.videoKey) }
+    val bannerUrl = remember(current.id) { videoUrlForKey(current.bannerKey) }
+    when {
+        current.videoKey.isNotBlank() && !videoFailed && videoUrl.isNotBlank() -> {
+            androidx.compose.runtime.key(current.id) {
+                VideoGiftView(
+                    url = videoUrl,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(if (current.fullScreen) 1f else 0.4f),
+                    onLoadFailed = { videoFailed = true },
+                )
+            }
+        }
+        current.bannerKey.isNotBlank() && !bannerFailed && bannerUrl.isNotBlank() -> {
+            AsyncImage(
+                model = bannerUrl,
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier.fillMaxWidth(),
+                onError = { bannerFailed = true },
+            )
+        }
+        else -> Text(
+            text = current.vehicleEmoji,
+            fontSize = if (current.fullScreen) 120.sp else 72.sp,
+        )
     }
 }
