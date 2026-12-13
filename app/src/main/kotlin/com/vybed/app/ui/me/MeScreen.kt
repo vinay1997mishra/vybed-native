@@ -53,6 +53,7 @@ import com.vybed.app.data.api.ProfileTrendRow
 import com.vybed.app.data.api.SocialStatsResponse
 import com.vybed.app.data.state.AppState
 import com.vybed.app.ui.components.AnimatedVipFrame
+import com.vybed.app.ui.components.RoleTagImage
 import com.vybed.app.ui.components.UserAvatar
 import com.vybed.app.ui.components.vipFrameIsAnimated
 import com.vybed.app.ui.h5.H5Pages
@@ -118,6 +119,7 @@ fun MeScreen(
     val coins by appState.coins.collectAsState()
     val diamonds by appState.diamonds.collectAsState()
     val vipLevel by appState.vipLevel.collectAsState()
+    val roleTag by appState.roleTag.collectAsState()
 
     // Server stats (Batch 1e wiring): null = disconnected / no
     // answer — the stats row keeps its 0 placeholders.
@@ -358,6 +360,7 @@ fun MeScreen(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                         )
+                        RoleTagImage(roleTag = roleTag, height = 27.dp)
                         Spacer(modifier = Modifier.width(6.dp))
                         // Local placeholder flag (TODO: real flag from AppState country).
                         Text(

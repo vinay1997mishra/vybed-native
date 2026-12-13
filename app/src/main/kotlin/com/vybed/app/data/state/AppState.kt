@@ -67,6 +67,7 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
         private const val KEY_COINS = "coins"
         private const val KEY_DIAMONDS = "diamonds"
         private const val KEY_VIP_LEVEL = "vip_level"
+        private const val KEY_ROLE_TAG = "role_tag"
         private const val KEY_BGM_VOLUME = "bgm_volume"
         private const val KEY_BGM_MUTED = "bgm_muted"
         private const val KEY_ROOM_THEME_PREFIX = "room_theme_"
@@ -252,6 +253,12 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
     )
     val vipLevel: StateFlow<Int> = _vipLevel.asStateFlow()
 
+    // Role tag on the ID (coin-seller / merchant / ...), server-set.
+    private val _roleTag = MutableStateFlow(
+        prefs.getString(KEY_ROLE_TAG, null)?.takeIf { it.isNotBlank() },
+    )
+    val roleTag: StateFlow<String?> = _roleTag.asStateFlow()
+
     // Phase 8: the app language IS a flow now (Settings showed a
     // placeholder before — AppState stored it in prefs but exposed
     // nothing). Default "English", like the Flutter app.
@@ -404,6 +411,8 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
         user.language?.takeIf { it.isNotBlank() }?.let { _language.value = it }
         setServerBalances(user.coins, user.diamonds)
         user.vipLevel?.let { setVipLevel(it) }
+        _roleTag.value = user.roleTag?.takeIf { it.isNotBlank() }
+        prefs.edit().putString(KEY_ROLE_TAG, _roleTag.value).apply()
         return true
     }
 
@@ -568,6 +577,7 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
         _transactions.value = emptyList()
         _diamonds.value = FRESH_DIAMONDS
         _vipLevel.value = 0
+        _roleTag.value = null
         _avatarKey.value = null
     }
 }
