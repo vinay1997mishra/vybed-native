@@ -349,6 +349,18 @@ class FakeBackendApi : BackendApi {
         return null
     }
 
+    override suspend fun setRoomLock(roomId: String, locked: Boolean): RoomLockResponse? {
+        return null
+    }
+
+    override suspend fun roomLockStatus(roomId: String): RoomLockResponse? {
+        return null
+    }
+
+    override suspend fun checkRoomLock(roomId: String, password: String?): RoomLockResponse? {
+        return null
+    }
+
     override suspend fun roomJoinMode(roomId: String): RoomJoinModeResponse? {
         return null
     }

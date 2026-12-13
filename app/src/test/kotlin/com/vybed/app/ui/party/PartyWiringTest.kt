@@ -7,6 +7,7 @@ import com.vybed.app.data.api.CreateRoomResponse
 import com.vybed.app.data.api.FamilyListResponse
 import com.vybed.app.data.api.FamilyListRow
 import com.vybed.app.data.api.RoomListResponse
+import com.vybed.app.data.api.RoomLockResponse
 import com.vybed.app.data.api.RoomSummary
 import com.vybed.app.data.api.SearchResponse
 import com.vybed.app.data.api.SetRoomAvatarResponse
@@ -740,6 +741,9 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun unblockRoomMember(roomId: String, targetUserId: String): OkResponse? = null
 
+    override suspend fun setRoomLock(roomId: String, locked: Boolean): RoomLockResponse? = null
+    override suspend fun roomLockStatus(roomId: String): RoomLockResponse? = null
+    override suspend fun checkRoomLock(roomId: String, password: String?): RoomLockResponse? = null
     override suspend fun roomJoinMode(roomId: String): RoomJoinModeResponse? = null
 
     override suspend fun setRoomJoinMode(roomId: String, joinMode: String): OkResponse? = null
