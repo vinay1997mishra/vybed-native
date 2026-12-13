@@ -1192,3 +1192,35 @@ data class SendGameRoomMessageResponse(
     @SerialName("error")
     val error: String? = null,
 )
+
+// ---------------------------------------------------------------------------
+// Aviator (2026-12-13) — crash game, coins, bet from 5,000 (amounts are
+// server config in the round response; the client never hard-codes them).
+// Responses are passed through to the H5 page as raw JSON (see
+// BackendApi.aviatorRound etc.), so only the request shapes live here.
+// ---------------------------------------------------------------------------
+
+/** `POST /api/games/aviator/bet` request: `{amount, request_id, auto_cashout}`. */
+@Serializable
+data class AviatorBetRequest(
+    @SerialName("amount")
+    val amount: Long,
+    /** Dedup key: a retry of the same attempt MUST reuse the same id. */
+    @SerialName("request_id")
+    val requestId: String,
+    /**
+     * Auto cash-out multiplier (e.g. 2.0), or null for manual only.
+     * Required (no default) so a set value is always sent; null is
+     * omitted by [VybeDJson] (`explicitNulls = false`).
+     */
+    @SerialName("auto_cashout")
+    val autoCashout: Double?,
+)
+
+/** `POST /api/games/aviator/cashout` request: `{request_id}`. */
+@Serializable
+data class AviatorCashoutRequest(
+    /** The bet's request_id — cashes out exactly that bet. */
+    @SerialName("request_id")
+    val requestId: String,
+)

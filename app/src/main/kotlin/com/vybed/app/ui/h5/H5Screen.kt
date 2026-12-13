@@ -163,6 +163,7 @@ object H5Pages {
         "uno" to "uno.html",
         "girls-party" to "girls-party.html",
         "greedy-girl" to "greedy-girl.html",
+        "aviator" to "aviator.html",
         "cp" to "cp.html",
         "family-home" to "family-detail.html",
         "family-members" to "family-members.html",
@@ -228,6 +229,7 @@ object H5Pages {
         "uno" to "Uno",
         "girls-party" to "Girls Party",
         "greedy-girl" to "Greedy Girl",
+        "aviator" to "Aviator",
         "cp" to "CP",
         "wishing-well" to "Wishing Well",
         "family-home" to "Family",
@@ -392,6 +394,13 @@ fun H5Screen(
      * every other page (no bridge).
      */
     onOpenRoomById: ((String) -> Unit)? = null,
+    /**
+     * Aviator game bridge (2026-12-13): when non-null, registered
+     * as the `window.a` JavascriptInterface the aviator H5 page
+     * posts `{action: ...}` messages to; answers come back through
+     * `window.__dvxGameResult(...)`. Null for every other page.
+     */
+    aviatorBridge: AviatorGameBridge? = null,
 ) {
     var isLoading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -653,6 +662,14 @@ fun H5Screen(
                             // lobby button gets the honest unavailable
                             // answer instead of doing nothing.
                             addJavascriptInterface(OfferBridge { this }, "VybeD")
+                            // Aviator bridge: only when the caller
+                            // opened the aviator page (window.a).
+                            val gameBridge = aviatorBridge
+                            if (gameBridge != null) {
+                                val self = this
+                                gameBridge.attach { self }
+                                addJavascriptInterface(gameBridge, "a")
+                            }
                             // Room events page close bridge (2026-12-10):
                             // only when the caller asked for it — the
                             // events page posts {action:'close'} from its

@@ -45,6 +45,7 @@ import com.vybed.app.ui.games.GirlsPartyScreen
 import com.vybed.app.ui.games.GreedyGirlScreen
 import com.vybed.app.ui.games.LocalLudoScreen
 import com.vybed.app.ui.games.LudoPlayerChooser
+import com.vybed.app.ui.h5.AviatorGameBridge
 import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.h5.H5WebViewWarmUp
@@ -67,6 +68,8 @@ private enum class GameOpen {
     H5_GIRLS_PARTY, H5_GREEDY_GIRL,
     /** GCloud live games (2026-12-11) — shared H5 + live API. */
     H5_CHESS, H5_LUDO, H5_UNO,
+    /** Aviator (2026-12-13) — shared H5 + window.a game bridge. */
+    H5_AVIATOR,
 }
 
 private val RoomGames: List<RoomGame> = listOf(
@@ -76,6 +79,7 @@ private val RoomGames: List<RoomGame> = listOf(
     RoomGame("Uno", "Live — 2–4 players", "\uD83C\uDCCF", GameOpen.H5_UNO),
     RoomGame("Girls Party", "Pick the winning girl — 35s rounds", "\uD83D\uDC83", GameOpen.GIRLS_PARTY),
     RoomGame("Greedy Girl", "Greedy girl rounds — 35s rounds", "\uD83D\uDC83", GameOpen.GREEDY_GIRL),
+    RoomGame("Aviator", "Crash game — bet from 5,000 coins", "\u2708\uFE0F", GameOpen.H5_AVIATOR),
     RoomGame("Fruit Party", "Spin the fruits — 30s rounds", "\uD83C\uDF52", GameOpen.FRUIT_PARTY),
     RoomGame("Lucky Number", "777 — 10 seats, 60s to join", "7\uFE0F\u20E3", GameOpen.LUCKY_NUMBER),
     RoomGame("Lucky Pouch", "Red pocket for the room", "\uD83E\uDDE7", GameOpen.LUCKY_POUCH),
@@ -143,6 +147,10 @@ fun GamesScreen(
     // Local user id for the live game URLs (null = page without user).
     val userId by appState.userId.collectAsState()
 
+    // Aviator bridge (window.a): one per hub, rides AppState's
+    // backend client + wallet. Only handed to the aviator page.
+    val aviatorBridge = remember(appState) { AviatorGameBridge(appState) }
+
     val fullGame = h5Full
     if (fullGame != null) {
         H5Screen(
@@ -153,6 +161,11 @@ fun GamesScreen(
             // Banner bridge only on the Ludo pages (board + lobby).
             onOpenRoomById = if (fullGame.first.startsWith("ludo")) {
                 onOpenRoomById
+            } else {
+                null
+            },
+            aviatorBridge = if (fullGame.first == "aviator") {
+                aviatorBridge
             } else {
                 null
             },
@@ -265,6 +278,15 @@ fun GamesScreen(
                                             "user" to (userId ?: ""),
                                         )
                                         GameOpen.H5_UNO -> h5Full = "uno-lobby" to mapOf(
+                                            "user" to (userId ?: ""),
+                                        )
+                                        // Aviator (2026-12-13): full-screen
+                                        // H5 over the room, same hub as
+                                        // Greedy Girl / Girls Party; bets
+                                        // ride the window.a bridge (app
+                                        // auth), never a page token.
+                                        GameOpen.H5_AVIATOR -> h5Full = "aviator" to mapOf(
+                                            "room" to roomId,
                                             "user" to (userId ?: ""),
                                         )
                                         else -> open = game.open
