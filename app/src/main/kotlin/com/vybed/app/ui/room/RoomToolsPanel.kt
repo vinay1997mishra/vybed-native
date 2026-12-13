@@ -71,6 +71,9 @@ enum class RoomTool(val label: String) {
     LUCKY_NUMBER_GAME("Lucky Number Game"),
     RED_POCKET("Red Pocket (LP)"),
     SOUND("Sound"),
+    // BGM upar, Sound ke baad (Mr. Wrong, 2026-12-14: BGM option
+    // kaha gaya — pehle ye grid ke aakhir me daba tha, dikhta nahi tha).
+    BGM("BGM"),
     ROOM_MODE("Room mode"),
     ROOM_THEME("Room theme"),
     BLOCK_EFFECTS("Block effects"),
@@ -95,7 +98,6 @@ enum class RoomTool(val label: String) {
     // here, owner-only — a non-owner never sees this tile (filtered
     // out below when `viewModel.isRoomOwner` is false).
     OWNER_PANEL("Owner panel"),
-    BGM("BGM"),
     PHOTO("Photo"),
 }
 
