@@ -53,6 +53,26 @@ object ApiOrigin {
      * equivalent (`wss://`/`ws://`) for [com.vybed.app.data.live.LiveSocket].
      * Mirrors the Dart live-socket conversion.
      */
+    /**
+     * Backend file URL for a stored key (DP / frame / bubble asset):
+     * private user keys go through /api/user-files, everything else
+     * through /api/files — same rule as the Flutter fileUrl. Returns
+     * the key itself when it is already an http(s) URL, "" when blank.
+     */
+    fun fileUrlForKey(key: String?, origin: String = this.origin): String {
+        val clean = key?.trim().orEmpty()
+        if (clean.isEmpty()) return ""
+        if (clean.startsWith("http://") || clean.startsWith("https://")) return clean
+        val encoded = clean.split("/").joinToString("/") {
+            java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20")
+        }
+        val route = if (PRIVATE_USER_KEY.matches(clean)) "user-files" else "files"
+        return origin.trimEnd('/') + "/api/" + route + "?key=" + encoded
+    }
+
+    private val PRIVATE_USER_KEY =
+        Regex("^users/[^/]+/(id-number|dp|sms|misc)/[^/]+$")
+
     fun toWebSocketOrigin(origin: String): String = when {
         origin.startsWith("https://") -> origin.replaceFirst("https://", "wss://")
         origin.startsWith("http://") -> origin.replaceFirst("http://", "ws://")

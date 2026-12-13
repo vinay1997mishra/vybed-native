@@ -60,9 +60,10 @@ fun EntryEffectOverlay(effect: EntryEffect?, onClear: () -> Unit) {
         onClear()
     }
 
+    // VIP16-18 full-screen (centre, bada); VIP1-15 neeche ke hisse me.
     Box(
         modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
+        contentAlignment = if (current.fullScreen) Alignment.Center else Alignment.BottomCenter,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -70,9 +71,26 @@ fun EntryEffectOverlay(effect: EntryEffect?, onClear: () -> Unit) {
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .alpha(alpha.value)
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp),
+                .padding(horizontal = 24.dp)
+                .padding(bottom = if (current.fullScreen) 0.dp else 96.dp),
         ) {
-            Text(text = current.vehicleEmoji, fontSize = 72.sp)
+            Text(
+                text = current.vehicleEmoji,
+                fontSize = if (current.fullScreen) 120.sp else 72.sp,
+            )
+            if (current.vipLevel >= 1) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "VIP ${current.vipLevel}",
+                    color = Color.Black,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(VybeDColors.GoldBright)
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+            }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "${current.userName} entered the room",

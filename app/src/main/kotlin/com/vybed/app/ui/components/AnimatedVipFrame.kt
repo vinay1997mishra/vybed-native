@@ -57,17 +57,10 @@ fun AnimatedVipFrame(
     content: @Composable () -> Unit,
 ) {
     val transition = rememberInfiniteTransition(label = "vip-frame")
-    // One slow full turn (~12s) for the petals; the shimmer sweeps
-    // the other way, twice as fast.
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "petal-rotation",
-    )
+    // Frame FIXED rahega, pura frame kabhi nahi hilega (Mr. Wrong
+    // 2026-12-02): petals apni jagah still, sirf gems chamkenge aur
+    // shine sweep chalega. VIP1-4 still frame — koi animation nahi.
+    val animated = vipFrameIsAnimated(vipLevel)
     val shimmer by transition.animateFloat(
         initialValue = 0f,
         targetValue = -360f,
@@ -98,7 +91,7 @@ fun AnimatedVipFrame(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        VybeDColors.Gold.copy(alpha = glow),
+                        VybeDColors.Gold.copy(alpha = if (animated) glow else 0.45f),
                         VybeDColors.PurpleMid.copy(alpha = 0.25f * glow),
                         Color.Transparent,
                     ),
@@ -108,23 +101,21 @@ fun AnimatedVipFrame(
                 radius = radius,
                 center = centre,
             )
-            // 12 gold petals, rotating slowly around the ring.
-            rotate(degrees = rotation, pivot = centre) {
-                for (i in 0 until 12) {
-                    rotate(degrees = i * 30f, pivot = centre) {
-                        drawOval(
-                            color = VybeDColors.Gold.copy(alpha = 0.9f),
+            // 12 gold petals, FIXED in place — frame kabhi nahi hilta.
+            for (i in 0 until 12) {
+                rotate(degrees = i * 30f, pivot = centre) {
+                    drawOval(
+                        color = VybeDColors.Gold.copy(alpha = 0.9f),
                             topLeft = Offset(
                                 centre.x - 3.dp.toPx(),
                                 centre.y - radius + 2.dp.toPx(),
                             ),
-                            size = Size(6.dp.toPx(), 14.dp.toPx()),
-                        )
-                    }
+                        size = Size(6.dp.toPx(), 14.dp.toPx()),
+                    )
                 }
             }
-            // Shimmer sweep: a bright gold arc going the other way.
-            rotate(degrees = shimmer, pivot = centre) {
+            // Shimmer sweep (sirf VIP5+): shine ghumegi, frame nahi.
+            if (animated) rotate(degrees = shimmer, pivot = centre) {
                 drawArc(
                     color = VybeDColors.GoldBright.copy(alpha = 0.85f),
                     startAngle = -20f,

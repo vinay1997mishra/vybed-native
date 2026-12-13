@@ -148,7 +148,7 @@ private fun GiftVisual(effect: GiftEffect, size: androidx.compose.ui.unit.Dp, em
         var loadFailed by remember(effect.id) { mutableStateOf(false) }
         val url = remember(effect.id) { svgaUrlForKey(effect.gift.svgaKey) }
         if (loadFailed || url.isBlank()) {
-            GiftEmojiCircle(emoji = effect.gift.emoji, size = size, emojiSize = emojiSize)
+            GiftBlankBox(size = size)
         } else {
             androidx.compose.runtime.key(effect.id) {
                 SvgaGiftView(
@@ -164,7 +164,7 @@ private fun GiftVisual(effect: GiftEffect, size: androidx.compose.ui.unit.Dp, em
         var loadFailed by remember(effect.id) { mutableStateOf(false) }
         val url = remember(effect.id) { videoUrlForKey(effect.gift.videoKey) }
         if (loadFailed || url.isBlank()) {
-            GiftEmojiCircle(emoji = effect.gift.emoji, size = size, emojiSize = emojiSize)
+            GiftBlankBox(size = size)
         } else {
             androidx.compose.runtime.key(effect.id) {
                 VideoGiftView(
@@ -176,29 +176,17 @@ private fun GiftVisual(effect: GiftEffect, size: androidx.compose.ui.unit.Dp, em
         }
         return
     }
-    GiftEmojiCircle(emoji = effect.gift.emoji, size = size, emojiSize = emojiSize)
+    GiftBlankBox(size = size)
 }
 
-/** The old emoji-in-a-gold-ring visual — now the SVGA fallback. */
+/**
+ * No-image gift visual: BLANK (Mr. Wrong — gift image ya blank,
+ * emoji fallback kabhi nahi). SVGA/video load fail ho ya gift ke
+ * paas koi visual na ho to ye khali jagah dikhti hai.
+ */
 @Composable
-private fun GiftEmojiCircle(emoji: String, size: androidx.compose.ui.unit.Dp, emojiSize: Int) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        VybeDColors.GoldBright.copy(alpha = 0.55f),
-                        VybeDColors.PurpleMid.copy(alpha = 0.85f),
-                    ),
-                ),
-            )
-            .border(3.dp, VybeDColors.Gold, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text = emoji, fontSize = emojiSize.sp)
-    }
+private fun GiftBlankBox(size: androidx.compose.ui.unit.Dp) {
+    Box(modifier = Modifier.size(size))
 }
 
 /**
