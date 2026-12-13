@@ -793,7 +793,13 @@ fun RoomScreen(
                     mutedUserIds = uiState.mutedUserIds,
                     lockedSeats = uiState.lockedSeats,
                     seatReactions = seatReactions,
-                    speakingUserIds = speakingUserIds,
+                    // Song baj raha ho to apni DP ke bahar sound
+                    // rings (Flutter parity).
+                    speakingUserIds = if (uiState.bgmPlaying) {
+                        speakingUserIds + viewModel.myUserId
+                    } else {
+                        speakingUserIds
+                    },
                     vipLevelFor = { userId ->
                         uiState.vipLevelByUserId[userId]
                             ?: if (userId == viewModel.myUserId) myVipLevel else 0
