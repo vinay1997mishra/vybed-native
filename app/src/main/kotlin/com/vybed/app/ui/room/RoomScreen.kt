@@ -104,7 +104,10 @@ import com.vybed.app.ui.h5.H5EventBannersCarousel
 import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.me.SharingScreen
+import com.vybed.app.ui.components.AnimatedVipFrame
+import com.vybed.app.ui.components.vipFrameIsAnimated
 import com.vybed.app.ui.me.VipCatalog
+import com.vybed.app.ui.me.VipData
 import com.vybed.app.ui.message.isSeen
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.party.RoomItem
@@ -374,11 +377,12 @@ fun RoomScreen(
     }
 
     /**
-     * Placeholder guests have no VIP data locally, so their entry
-     * rides the first vehicle (VIP5 deer) — a placeholder, like the
-     * guest seats themselves; the backend will send the real vehicle.
+     * A guest's entry vehicle comes from that guest's own VIP level
+     * (server member data) — no vehicle below VIP5, never a free
+     * placeholder vehicle for a user who has no VIP.
      */
-    fun guestVehicleEmoji(): String = VipCatalog.vehicleEmojiForVipLevel(5)
+    fun guestVehicleEmoji(guestId: String): String =
+        VipCatalog.vehicleEmojiForVipLevel(uiState.vipLevelByUserId[guestId] ?: 0)
 
     // F1 fix (2026-12-09): the popup opens for the user ID rendered
     // in the tapped tile — NEVER a position in [seatedList]. The grid
@@ -819,6 +823,10 @@ fun RoomScreen(
                     ownerName = room.ownerName,
                     ownerId = room.ownerUserId,
                     adminUserIds = uiState.adminUserIds,
+                    vipLevelFor = { userId ->
+                        uiState.vipLevelByUserId[userId]
+                            ?: if (userId == viewModel.myUserId) myVipLevel else 0
+                    },
                     onMessageOptions = { optionsMessage = it },
                     modifier = Modifier
                         .weight(1f)
@@ -1239,6 +1247,8 @@ fun RoomScreen(
                                     userId = targetId,
                                     userName = seatName(targetId),
                                     isOwner = targetId == room.ownerUserId,
+                                    vipLevel = uiState.vipLevelByUserId[targetId]
+                                        ?: if (targetId == viewModel.myUserId) myVipLevel else 0,
                                     viewModel = viewModel,
                                     onSendGift = {
                                         giftInitialTab = GiftCategory.POPULAR
@@ -1271,7 +1281,7 @@ fun RoomScreen(
                             onUserSeated = { guestId ->
                                 viewModel.showEntryEffect(
                                     seatName(guestId),
-                                    guestVehicleEmoji(),
+                                    guestVehicleEmoji(guestId),
                                     guestId,
                                 )
                             },
@@ -1501,6 +1511,7 @@ private fun RoomChatList(
     ownerName: String,
     ownerId: String,
     adminUserIds: Set<String>,
+    vipLevelFor: (String) -> Int = { 0 },
     onMessageOptions: (LocalChatMessage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1543,6 +1554,7 @@ private fun RoomChatList(
                 ChatBubble(
                     message = message,
                     role = role,
+                    vipLevel = message.senderId?.let { vipLevelFor(it) } ?: 0,
                     onLongPress = { onMessageOptions(message) },
                 )
             }
@@ -1569,13 +1581,17 @@ private fun RoomChatList(
 private fun ChatBubble(
     message: LocalChatMessage,
     role: SeatRole,
+    vipLevel: Int = 0,
     onLongPress: () -> Unit,
 ) {
     val isMine = message.isMine
-    val bubbleColor = if (isMine) {
-        VybeDColors.Gold.copy(alpha = 0.22f)
-    } else {
-        VybeDColors.PurpleCard
+    // Chat bubble privilege (VIP2+): gold-tinted bubble for the VIP
+    // sender, richer at higher levels; plain bubble below VIP2.
+    val bubbleColor = when {
+        vipLevel >= 5 -> VybeDColors.Gold.copy(alpha = 0.38f)
+        vipLevel >= 2 -> VybeDColors.Gold.copy(alpha = 0.26f)
+        isMine -> VybeDColors.Gold.copy(alpha = 0.22f)
+        else -> VybeDColors.PurpleCard
     }
     Column(
         modifier = Modifier
@@ -1599,11 +1615,13 @@ private fun ChatBubble(
             }
             Text(
                 text = message.senderName,
-                color = if (isMine) {
-                    VybeDColors.Gold
-                } else {
-                    VybeDColors.MutedDark
-                },
+                color = VipData.nameColourArgbForLevel(vipLevel)?.let { Color(it) }
+                    ?: VipData.nameGradientArgbForLevel(vipLevel)?.firstOrNull()?.let { Color(it) }
+                    ?: if (isMine) {
+                        VybeDColors.Gold
+                    } else {
+                        VybeDColors.MutedDark
+                    },
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -1757,6 +1775,16 @@ private fun SeatTile(
                     modifier = Modifier.size(size + 24.dp),
                 )
             }
+        // VIP frame animation behind the seat DP (VIP5-18 animated,
+        // VIP1-4 still gold ring on the circle): petals peek out
+        // around the DP, seat size and layout never change.
+        if (occupantName != null && vipFrameIsAnimated(vipLevel)) {
+            AnimatedVipFrame(
+                vipLevel = vipLevel,
+                size = size + 12.dp,
+                modifier = Modifier.align(Alignment.Center),
+            ) {}
+        }
         Box(
             modifier = Modifier
                 .size(size)
@@ -1769,8 +1797,8 @@ private fun SeatTile(
                     },
                 )
                 .border(
-                    width = if (isMine) 2.dp else 1.dp,
-                    color = if (isMine) {
+                    width = if (isMine || vipLevel > 0) 2.dp else 1.dp,
+                    color = if (isMine || vipLevel > 0) {
                         VybeDColors.Gold
                     } else if (occupantName != null) {
                         VybeDColors.Gold.copy(alpha = 0.35f)
@@ -1870,7 +1898,9 @@ private fun SeatTile(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = occupantName ?: if (isLocked) "Locked" else "Empty",
-            color = if (isMine) VybeDColors.Gold else VybeDColors.Muted,
+            color = VipData.nameColourArgbForLevel(vipLevel)?.let { Color(it) }
+                ?: VipData.nameGradientArgbForLevel(vipLevel)?.firstOrNull()?.let { Color(it) }
+                ?: if (isMine) VybeDColors.Gold else VybeDColors.Muted,
             fontSize = 10.sp,
             fontWeight = if (isMine) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,

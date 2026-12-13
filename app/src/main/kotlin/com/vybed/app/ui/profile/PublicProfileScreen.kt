@@ -37,7 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,7 +51,11 @@ import androidx.compose.ui.platform.LocalContext
 import com.vybed.app.data.api.BackendApi
 import com.vybed.app.data.api.UserProfile
 import kotlinx.coroutines.launch
+import com.vybed.app.ui.components.AnimatedVipFrame
 import com.vybed.app.ui.components.UserAvatar
+import com.vybed.app.ui.components.vipFrameIsAnimated
+import com.vybed.app.ui.me.VipCatalog
+import com.vybed.app.ui.me.VipData
 import com.vybed.app.ui.cp.cpProgress
 import com.vybed.app.ui.cp.cpTargetForLevel
 import com.vybed.app.ui.me.FriendsStore
@@ -234,23 +241,62 @@ fun PublicProfileScreen(
                         .padding(horizontal = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    // Profile-card animation on the real ID: the VIP
+                    // frame rides the avatar automatically with the
+                    // level (animated VIP5-18, still gold ring VIP1-4).
+                    val vipLevel = (profile.vipLevel ?: 0).coerceIn(0, VipData.MAX_LEVEL)
                     Box(modifier = Modifier.padding(top = 0.dp)) {
-                        UserAvatar(
-                            imageUrl = data.avatarImageUrl,
-                            displayName = name,
-                            modifier = Modifier.size(96.dp),
-                            background = VybeDColors.PurpleFallback,
-                            textColor = Color(0xFFB1A6FF),
-                            fontSize = 36.sp,
-                            shape = CircleShape,
-                        )
+                        if (vipFrameIsAnimated(vipLevel)) {
+                            AnimatedVipFrame(vipLevel = vipLevel, size = 112.dp) {
+                                UserAvatar(
+                                    imageUrl = data.avatarImageUrl,
+                                    displayName = name,
+                                    modifier = Modifier.size(88.dp),
+                                    background = VybeDColors.PurpleFallback,
+                                    textColor = Color(0xFFB1A6FF),
+                                    fontSize = 34.sp,
+                                    shape = CircleShape,
+                                )
+                            }
+                        } else {
+                            UserAvatar(
+                                imageUrl = data.avatarImageUrl,
+                                displayName = name,
+                                modifier = Modifier
+                                    .size(96.dp)
+                                    .then(
+                                        if (vipLevel > 0) {
+                                            Modifier.border(2.dp, VybeDColors.Gold, CircleShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                                background = VybeDColors.PurpleFallback,
+                                textColor = Color(0xFFB1A6FF),
+                                fontSize = 36.sp,
+                                shape = CircleShape,
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
+                    // Name colour comes with the level (VIP5-17 solid,
+                    // VIP18 gold-to-red gradient); white below VIP5.
+                    val nameGradient = VipData.nameGradientArgbForLevel(vipLevel)
+                    val nameColour = VipData.nameColourArgbForLevel(vipLevel)
                     Text(
                         text = name,
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Black,
+                        style = TextStyle(
+                            brush = nameGradient?.let { stops ->
+                                Brush.horizontalGradient(stops.map { Color(it) })
+                            },
+                            color = if (nameGradient == null) {
+                                nameColour?.let { Color(it) } ?: Color.White
+                            } else {
+                                Color.Unspecified
+                            },
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Black,
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -266,10 +312,11 @@ fun PublicProfileScreen(
                             },
                         )
                     }
-                    if ((profile.vipLevel ?: 0) > 0) {
+                    if (vipLevel > 0) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "VIP ${profile.vipLevel}",
+                            text = "VIP $vipLevel · ${VipData.levelName(vipLevel)} · " +
+                                VipCatalog.animalForLevel(vipLevel),
                             color = VybeDColors.Gold,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,

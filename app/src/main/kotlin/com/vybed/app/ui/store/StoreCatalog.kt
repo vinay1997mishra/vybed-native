@@ -153,7 +153,7 @@ object StoreCatalog {
         "Ring" to KIND_RING,
         "Entrance" to KIND_ENTRY,
         "Vehicles" to KIND_VEHICLE,
-        "VIP Banner" to "vip_banner",
+        "Banner" to "vip_banner",
         "Chat Box" to KIND_BUBBLE,
         "Profile Background" to KIND_PROFILE_BACKGROUND,
         "Frame" to KIND_FRAME,
