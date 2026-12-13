@@ -1368,6 +1368,12 @@ fun RoomScreen(
                                     seatName(guestId),
                                     guestVehicleEmoji(guestId),
                                     guestId,
+                                    vipLevel = uiState.vipLevelByUserId[guestId] ?: 0,
+                                    videoKey = entryVideoKeyFor(
+                                        uiState.memberCosmetics[guestId]?.entryVideoKey,
+                                        uiState.memberCosmetics[guestId]?.vehicleVideoKey,
+                                        uiState.vipLevelByUserId[guestId] ?: 0,
+                                    ),
                                 )
                             },
                         )
