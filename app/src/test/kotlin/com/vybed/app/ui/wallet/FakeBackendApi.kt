@@ -1,6 +1,7 @@
 package com.vybed.app.ui.wallet
 
 import com.vybed.app.data.api.*
+import kotlinx.serialization.json.JsonElement
 
 /**
  * Test fake for [BackendApi] (Batch 1e wiring tests).
@@ -718,6 +719,26 @@ class FakeBackendApi : BackendApi {
     }
 
     override suspend fun greedyGirlBet(userId: String, foodKey: String, amount: Long, requestId: String): GreedyGirlBetResponse? {
+        return null
+    }
+
+    override suspend fun aviatorRound(): JsonElement? {
+        return null
+    }
+
+    override suspend fun aviatorMyBets(): JsonElement? {
+        return null
+    }
+
+    override suspend fun aviatorHistory(): JsonElement? {
+        return null
+    }
+
+    override suspend fun aviatorBet(amount: Long, requestId: String, autoCashout: Double?): JsonElement? {
+        return null
+    }
+
+    override suspend fun aviatorCashout(requestId: String): JsonElement? {
         return null
     }
 

@@ -41,7 +41,7 @@ class AviatorGameBridge(private val appState: AppState) {
         val request = parseAviatorBridgeRequest(json) ?: return
         scope.launch {
             val result = runCatching { handle(request) }.getOrElse {
-                aviatorErrorJson(request.action, request.requestId, "network")
+                aviatorErrorJson(request.action, request.requestId, "network", request.req)
             }
             val webView = webViewProvider() ?: return@launch
             webView.post {
@@ -57,17 +57,17 @@ class AviatorGameBridge(private val appState: AppState) {
         if (request.action == "balance") {
             // Server truth first; offline keeps the last-known coins.
             appState.refreshWallet()
-            return aviatorBalanceJson(appState.coins.value)
+            return aviatorBalanceJson(appState.coins.value, request.req)
         }
         val api = appState.backendApi()
-            ?: return aviatorErrorJson(request.action, request.requestId, "unavailable")
+            ?: return aviatorErrorJson(request.action, request.requestId, "unavailable", request.req)
         return when (request.action) {
-            "round" -> aviatorResultJson("round", request.requestId, api.aviatorRound())
-            "my_bets" -> aviatorResultJson("my_bets", request.requestId, api.aviatorMyBets())
-            "history" -> aviatorResultJson("history", request.requestId, api.aviatorHistory())
+            "round" -> aviatorResultJson("round", request.requestId, api.aviatorRound(), request.req)
+            "my_bets" -> aviatorResultJson("my_bets", request.requestId, api.aviatorMyBets(), request.req)
+            "history" -> aviatorResultJson("history", request.requestId, api.aviatorHistory(), request.req)
             "bet" -> {
                 if (request.amount <= 0L) {
-                    aviatorErrorJson("bet", request.requestId, "bad_amount")
+                    aviatorErrorJson("bet", request.requestId, "bad_amount", request.req)
                 } else {
                     // request_id is the dedup key: the page's id is
                     // used as-is (a retry reuses it); only a missing
@@ -81,19 +81,19 @@ class AviatorGameBridge(private val appState: AppState) {
                         autoCashout = request.autoCashout,
                     )
                     if (aviatorServerOk(server)) appState.refreshWallet()
-                    aviatorResultJson("bet", requestId, server)
+                    aviatorResultJson("bet", requestId, server, request.req)
                 }
             }
             "cashout" -> {
                 if (request.requestId.isBlank()) {
-                    aviatorErrorJson("cashout", request.requestId, "bad_request")
+                    aviatorErrorJson("cashout", request.requestId, "bad_request", request.req)
                 } else {
                     val server = api.aviatorCashout(request.requestId)
                     if (aviatorServerOk(server)) appState.refreshWallet()
-                    aviatorResultJson("cashout", request.requestId, server)
+                    aviatorResultJson("cashout", request.requestId, server, request.req)
                 }
             }
-            else -> aviatorErrorJson(request.action, request.requestId, "unknown_action")
+            else -> aviatorErrorJson(request.action, request.requestId, "unknown_action", request.req)
         }
     }
 }

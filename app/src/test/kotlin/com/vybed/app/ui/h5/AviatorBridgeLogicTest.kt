@@ -14,9 +14,10 @@ class AviatorBridgeLogicTest {
     @Test
     fun parse_bet_withAutoCashout() {
         val request = parseAviatorBridgeRequest(
-            """{"action":"bet","amount":5000,"request_id":"abc-123","auto_cashout":2.5}""",
+            """{"req":"g1","action":"bet","amount":5000,"request_id":"abc-123","auto_cashout":2.5}""",
         )
         assertEquals("bet", request?.action)
+        assertEquals("g1", request?.req)
         assertEquals(5000L, request?.amount)
         assertEquals("abc-123", request?.requestId)
         assertEquals(2.5, request?.autoCashout)
@@ -39,11 +40,12 @@ class AviatorBridgeLogicTest {
             """{"ok":true,"round":{"round_id":7},"config":{"bet_amounts":[5000]}}""",
         )
         val result = Json.parseToJsonElement(
-            aviatorResultJson("round", "req-1", server),
+            aviatorResultJson("round", "req-1", server, req = "g9"),
         ).jsonObject
         assertEquals("true", result["ok"]?.jsonPrimitive?.content)
         assertEquals("round", result["action"]?.jsonPrimitive?.content)
         assertEquals("req-1", result["request_id"]?.jsonPrimitive?.content)
+        assertEquals("g9", result["req"]?.jsonPrimitive?.content)
         assertTrue(result.containsKey("round"))
         assertTrue(result.containsKey("data"))
         assertTrue(aviatorServerOk(server))

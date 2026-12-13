@@ -13,9 +13,11 @@ import kotlinx.serialization.json.put
  * building, no Android classes, unit-tested.
  *
  * The page posts one JSON string through `window.a.postMessage(...)`:
- * `{action:'round'|'my_bets'|'history'|'bet'|'cashout'|'balance',
+ * `{req, action:'round'|'my_bets'|'history'|'bet'|'cashout'|'balance',
  *   amount?, request_id?, auto_cashout?}` — bet amounts come from the
- * server config in the round response (coins, from 5,000).
+ * server config in the round response (coins, from 5,000). `req` is
+ * the page's correlation id and MUST come back in the reply, or the
+ * page drops it (same pattern as the Greedy Girl page).
  *
  * The app answers through `window.__dvxGameResult({...})` with the
  * server body spread at the top level (so `result.round`,
@@ -27,6 +29,8 @@ import kotlinx.serialization.json.put
 /** One parsed bridge message. [action] is normalised (see below). */
 data class AviatorBridgeRequest(
     val action: String,
+    /** Page correlation id (`req`), echoed in every reply. */
+    val req: String = "",
     val amount: Long = 0L,
     val requestId: String = "",
     val autoCashout: Double? = null,
@@ -56,6 +60,7 @@ fun parseAviatorBridgeRequest(json: String): AviatorBridgeRequest? {
     if (action.isEmpty()) return null
     return AviatorBridgeRequest(
         action = action,
+        req = jsonStringField(json, "req").orEmpty().trim(),
         amount = jsonLongField(json, "amount"),
         requestId = (jsonStringField(json, "request_id")
             ?: jsonStringField(json, "requestId")).orEmpty().trim(),
@@ -80,6 +85,7 @@ fun aviatorResultJson(
     action: String,
     requestId: String,
     server: JsonElement?,
+    req: String = "",
 ): String = buildJsonObject {
     if (server is JsonObject) {
         for ((key, value) in server) put(key, value)
@@ -91,23 +97,31 @@ fun aviatorResultJson(
         put("ok", true)
     }
     put("action", action)
+    if (req.isNotBlank()) put("req", req)
     if (server != null) put("data", server)
     if (requestId.isNotBlank()) put("request_id", requestId)
 }.toString()
 
 /** Client-side failure answer (no server call was made). */
-fun aviatorErrorJson(action: String, requestId: String, error: String): String =
+fun aviatorErrorJson(
+    action: String,
+    requestId: String,
+    error: String,
+    req: String = "",
+): String =
     buildJsonObject {
         put("ok", false)
         put("error", error)
         put("action", action)
+        if (req.isNotBlank()) put("req", req)
         if (requestId.isNotBlank()) put("request_id", requestId)
     }.toString()
 
 /** `balance` answer: the server-refreshed coin balance. */
-fun aviatorBalanceJson(coins: Long): String = buildJsonObject {
+fun aviatorBalanceJson(coins: Long, req: String = ""): String = buildJsonObject {
     put("ok", true)
     put("action", "balance")
+    if (req.isNotBlank()) put("req", req)
     put("coins", coins)
     put("balance", coins)
     put("wallet_balance", coins)
