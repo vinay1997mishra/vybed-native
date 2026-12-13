@@ -80,9 +80,11 @@ import androidx.activity.compose.BackHandler
  * (`coinsHistory`: sent gifts + seller receipts, shown as a
  * "Server history" section above the local list). The role-wallet
  * rows are gated by the server role (`userProfile`: "merchant"
- * shows only the Merchant row, "coin_seller" only the Coin Seller
- * row); an unknown role or a failed fetch shows both rows, as
- * before. A null/not-ok answer keeps the local state — the server
+ * shows only the Merchant row, "coin_seller"/"coinseller" only
+ * the Coin Seller row); a normal user, an unknown role, or a
+ * failed fetch shows NEITHER row — a role wallet appears only
+ * when that position was actually given. A null/not-ok answer
+ * keeps the local state — the server
  * section simply stays hidden.
  */
 @Composable
@@ -344,12 +346,10 @@ fun WalletScreen(
                     navGuard.tryNavigate { subScreen = "diamonds" }
                 },
             )
-            // ---- Role wallets (Phase 8 follow-up): credential/PIN is local,
-            // balances + transfers need the backend. Flutter gates these
-            // rows by the user's server role; with no server role known
-            // yet, both rows show (as before). With a server role, only
-            // the matching row shows. ----
-            if (serverRole != "coin_seller") {
+            // ---- Role wallets: a row shows ONLY when the server
+            // role proves that position was given. Normal user /
+            // unknown role / failed fetch = neither row. ----
+            if (showMerchantWalletRow(serverRole)) {
                 WalletRow(
                     title = "Merchant Wallet",
                     subtitle = "Separate merchant coins, USD and permanent ledger",
@@ -358,7 +358,7 @@ fun WalletScreen(
                     },
                 )
             }
-            if (serverRole != "merchant") {
+            if (showCoinSellerWalletRow(serverRole)) {
                 WalletRow(
                     title = "Coin Seller Wallet",
                     subtitle = "Separate seller coins, USD, PIN and permanent ledger",
@@ -626,7 +626,7 @@ suspend fun fetchCoinsHistory(api: BackendApi?, userId: String?): CoinsHistoryRe
 /**
  * The user's server role (`GET /api/users/{id}`, no visit recorded),
  * or null when there is no client, no answer, or no role on the row.
- * Used to gate the role-wallet rows; null shows both rows, as before.
+ * Used to gate the role-wallet rows; null shows neither row.
  */
 suspend fun fetchProfileRole(api: BackendApi?, userId: String?): String? {
     if (api == null || userId.isNullOrBlank()) return null
@@ -634,3 +634,11 @@ suspend fun fetchProfileRole(api: BackendApi?, userId: String?): String? {
     if (response?.ok != true) return null
     return response.user?.role?.trim()?.takeIf { it.isNotEmpty() }
 }
+
+/** Merchant row only for a user actually given the merchant position. */
+fun showMerchantWalletRow(serverRole: String?): Boolean =
+    serverRole?.trim()?.lowercase() == "merchant"
+
+/** Coin Seller row only for a user actually given that position. */
+fun showCoinSellerWalletRow(serverRole: String?): Boolean =
+    serverRole?.trim()?.lowercase() in setOf("coin_seller", "coinseller")
