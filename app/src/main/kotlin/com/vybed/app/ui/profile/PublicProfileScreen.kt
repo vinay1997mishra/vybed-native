@@ -49,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.vybed.app.data.api.BackendApi
+import com.vybed.app.data.api.CurrentRoom
 import com.vybed.app.data.api.UserProfile
 import kotlinx.coroutines.launch
 import com.vybed.app.ui.components.AnimatedVipFrame
@@ -114,6 +115,27 @@ fun followButtonLabel(isFollowing: Boolean): String =
 fun publicIdDisplay(publicId: String?, isIdHidden: Boolean, isSelf: Boolean): String {
     if (isIdHidden && !isSelf) return "Hidden"
     return publicId?.trim().orEmpty()
+}
+
+/**
+ * Presence TTL for the Room chip — same 30s window the backend uses
+ * to decide who counts as online in a room (`ROOM_PRESENCE_TTL_MS`).
+ * The member heartbeat (`updated_at`) refreshes every few seconds
+ * while the user is actually in the room, so anything older means
+ * they left or closed the app: the chip must NOT show.
+ */
+const val ROOM_CHIP_PRESENCE_TTL_MS: Long = 30_000L
+
+/**
+ * The current room only when its heartbeat is fresh; null for a
+ * missing room, a blank id, a missing/zero heartbeat, or a stale
+ * membership row. Fail closed: no proof of presence, no chip.
+ */
+fun freshCurrentRoom(room: CurrentRoom?, nowMs: Long): CurrentRoom? {
+    if (room == null || room.roomId.isNullOrBlank()) return null
+    if (room.updatedAt <= 0L) return null
+    if (nowMs - room.updatedAt > ROOM_CHIP_PRESENCE_TTL_MS) return null
+    return room
 }
 
 /** Everything the public profile shows, filled in by the coordinator. */
@@ -673,10 +695,14 @@ fun PublicProfileHost(
             runCatching { store.refreshFromServer(backendApi, uid) }
             blocked = store.isBlocked(userId)
         }
-        val fetched = backendApi?.let {
+        val response = backendApi?.let {
             runCatching { it.userProfile(userId) }.getOrNull()
-                ?.takeIf { r -> r.ok }?.user
+                ?.takeIf { r -> r.ok }
         }
+        val fetched = response?.user
+        // Room chip only on fresh presence: a stale membership row
+        // (left the room / app closed) must never show the chip.
+        val room = freshCurrentRoom(response?.currentRoom, System.currentTimeMillis())
         data = PublicProfileData(
             profile = fetched ?: UserProfile(
                 id = userId,
@@ -686,6 +712,8 @@ fun PublicProfileHost(
             ),
             isFollowing = following,
             isBlocked = blocked,
+            currentRoomId = room?.roomId,
+            currentRoomName = room?.roomName,
         )
     }
 
