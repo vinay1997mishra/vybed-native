@@ -71,6 +71,10 @@ class VoiceController(
     /** Abhi bolne walon ki identities. */
     val speakingIdentities: StateFlow<Set<String>> = _speakingIdentities.asStateFlow()
 
+    private val _singingGrade = MutableStateFlow<SingingGradeState?>(null)
+    /** Singing grade (sirf apni voice par), null = grade nahi dikhana. */
+    val singingGrade: StateFlow<SingingGradeState?> = _singingGrade.asStateFlow()
+
     private val _voiceError = MutableStateFlow<String?>(null)
     /** Aakhri join fail ka message, ya null. */
     val voiceError: StateFlow<String?> = _voiceError.asStateFlow()
@@ -93,6 +97,7 @@ class VoiceController(
         client.onStateChanged = { _connectionState.value = it }
         client.onRemoteParticipantsChanged = { _remoteIdentities.value = it }
         client.onSpeakingIdentities = { _speakingIdentities.value = it }
+        client.onSingingGrade = { _singingGrade.value = it }
         // Mic publish retry ke baad bhi fail: sirf generic chhota
         // message. Publish safal hote hi wahi error saaf ho jata hai.
         client.onMicPublishFailed = { _voiceError.value = MIC_PUBLISH_FAILED_MESSAGE }
@@ -153,6 +158,7 @@ class VoiceController(
 
     /** Room chhodo — IDLE ho to kuch nahi hota. */
     fun leave() {
+        _singingGrade.value = null
         if (client.state == VoiceConnectionState.IDLE) return
         _voiceError.value = null
         client.leave()
@@ -171,6 +177,11 @@ class VoiceController(
     /** Speakerphone on / off — engine ko forward. */
     fun setSpeakerphoneOn(enabled: Boolean) {
         client.setSpeakerphoneOn(enabled)
+    }
+
+    /** Singing effects (bass / treble / echo) — engine ko forward. */
+    fun setSingingEffects(bass: Float, treble: Float, echo: Float) {
+        client.setSingingEffects(bass, treble, echo)
     }
 
     /** Seat lene / chhodne par mic publish / unpublish — engine ko forward. */

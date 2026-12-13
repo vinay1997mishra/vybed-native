@@ -3,7 +3,10 @@ package com.vybed.app.data.voice
 import android.content.Context
 import android.media.AudioManager
 import com.vybed.app.data.api.VybeDJson
+import io.livekit.android.AudioOptions
 import io.livekit.android.LiveKit
+import io.livekit.android.LiveKitOverrides
+import io.livekit.android.audio.AudioProcessorOptions
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.room.Room
 import kotlinx.coroutines.CoroutineScope
@@ -198,6 +201,17 @@ class LiveKitVoiceClient(
     /** Fires jab mic publish safal ho jaye (purana error saaf karne ke liye). */
     var onMicPublishSucceeded: (() -> Unit)? = null
 
+    /**
+     * Singing grade (sirf apni voice par — mic capture stream se,
+     * music/BGM stream analysis me nahi aati). Null = grade nahi.
+     */
+    var onSingingGrade: ((SingingGradeState?) -> Unit)? = null
+
+    private val singingProcessor = SingingCaptureProcessor { grade ->
+        // Grade sirf tab jab mic asal me publish ho raha ho.
+        if (grade == null || (publishMic && !micMuted)) onSingingGrade?.invoke(grade)
+    }
+
     private var room: Room? = null
     private var publishMic: Boolean = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -309,7 +323,18 @@ class LiveKitVoiceClient(
         }
         this.publishMic = publishMic
         move(VoiceEvent.JOIN_REQUESTED)
-        val liveRoom = runCatching { LiveKit.create(appContext.applicationContext) }.getOrNull()
+        val liveRoom = runCatching {
+            LiveKit.create(
+                appContext.applicationContext,
+                overrides = LiveKitOverrides(
+                    audioOptions = AudioOptions(
+                        audioProcessorOptions = AudioProcessorOptions(
+                            capturePostProcessor = singingProcessor,
+                        ),
+                    ),
+                ),
+            )
+        }.getOrNull()
             ?: run {
                 move(VoiceEvent.JOIN_FAILED)
                 return LiveKitJoinResult.NotReady
@@ -330,11 +355,14 @@ class LiveKitVoiceClient(
         applySpeakerphone()
         // Mic: publish sirf jab publishMic true AUR mute nahi.
         applyMicEnabled(liveRoom, publishMic && !micMuted)
+        updateSingingGate()
         return LiveKitJoinResult.Joining
     }
 
     /** Room chhodta hai (client dobara join ke liye ready rehta hai). */
     fun leave() {
+        singingProcessor.enabled = false
+        singingProcessor.resetGrade()
         move(VoiceEvent.LEAVE_REQUESTED)
         val liveRoom = room
         room = null
@@ -349,6 +377,7 @@ class LiveKitVoiceClient(
     /** Mute / unmute — mute = mic track disable (LiveKit me mute hi publish-off hai). */
     fun setMicMuted(muted: Boolean) {
         micMuted = muted
+        updateSingingGate()
         val liveRoom = room ?: return
         scope.launch {
             applyMicEnabled(liveRoom, publishMic && !muted)
@@ -367,6 +396,7 @@ class LiveKitVoiceClient(
      */
     fun setPublishingMic(publishing: Boolean) {
         publishMic = publishing
+        updateSingingGate()
         val liveRoom = room ?: return
         scope.launch {
             applyMicEnabled(liveRoom, publishing && !micMuted)
@@ -404,6 +434,20 @@ class LiveKitVoiceClient(
         }
     }
 
+    /** Singing effects: bass / treble / echo (0..1, 0 = band). */
+    fun setSingingEffects(bass: Float, treble: Float, echo: Float) {
+        singingProcessor.bassBoost = bass.coerceIn(0f, 1f)
+        singingProcessor.trebleBoost = treble.coerceIn(0f, 1f)
+        singingProcessor.echoMix = echo.coerceIn(0f, 1f)
+    }
+
+    /** Singing analysis sirf publish + unmuted mic par chalega. */
+    private fun updateSingingGate() {
+        val active = publishMic && !micMuted
+        singingProcessor.enabled = active
+        if (!active) singingProcessor.resetGrade()
+    }
+
     private fun applySpeakerphone() {
         runCatching {
             val audioManager =
@@ -415,6 +459,8 @@ class LiveKitVoiceClient(
 
     /** Disconnect + scope cancel (sign-out / app shutdown). */
     fun release() {
+        singingProcessor.enabled = false
+        singingProcessor.resetGrade()
         scope.launch { runCatching { room?.disconnect() } }
         room = null
         roomName = null

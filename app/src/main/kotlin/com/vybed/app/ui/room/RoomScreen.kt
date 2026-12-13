@@ -222,6 +222,10 @@ fun RoomScreen(
     val voiceErrorFlow = voiceController?.voiceError
         ?: remember { MutableStateFlow<String?>(null) }
     val voiceError by voiceErrorFlow.collectAsState()
+    // Singing grade (sirf apni voice par — music par nahi lagta).
+    val singingGradeFlow = voiceController?.singingGrade
+        ?: remember { MutableStateFlow<com.vybed.app.data.voice.SingingGradeState?>(null) }
+    val singingGrade by singingGradeFlow.collectAsState()
     // Batch 2 part 4: seat reactions + generic top-banner queue.
     val seatReactions by viewModel.seatReactions.collectAsState()
     val currentTopBanner by viewModel.currentTopBanner.collectAsState()
@@ -301,6 +305,8 @@ fun RoomScreen(
     var settingsSection by remember { mutableStateOf(RoomSettingsSection.GENERAL) }
     var adminUserId by remember { mutableStateOf<String?>(null) }
     var showRanking by remember { mutableStateOf(false) }
+    // Stage mode (singing stage — 1 se 2 singer, music + lyrics).
+    var stageMode by remember { mutableStateOf(false) }
     var showGames by remember { mutableStateOf(false) }
     // Local NavGuard for the H5 games (same guard as the other
     // sub-screens — one tap = one page).
@@ -906,6 +912,51 @@ fun RoomScreen(
                     }
                 }
 
+                // Stage button — stage mode on/off. Stage par sirf
+                // 1 se 2 singer; niche comments area waisa hi rehta hai.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 4.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (stageMode) VybeDColors.Gold else VybeDColors.PurpleMid,
+                            )
+                            .clickable { stageMode = !stageMode }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = if (stageMode) Color.Black else VybeDColors.GoldBright,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Stage",
+                            color = if (stageMode) Color.Black else Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                }
+                if (stageMode) {
+                    StageView(
+                        singers = stageSingers(seatedList, viewModel.myUserId),
+                        singerName = ::seatName,
+                        myUserId = viewModel.myUserId,
+                        singingGrade = if (isSeated && !uiState.muted) singingGrade else null,
+                        onCloseStage = { stageMode = false },
+                        onEffectsChanged = { bass, treble, echo ->
+                            voiceController?.setSingingEffects(bass, treble, echo)
+                        },
+                    )
+                } else {
                 // ---- (b) Seats grid ----
                 // Extracted (SeatGrid): its params are plain data, so a
                 // chat-line or mic change does not re-run the grid items —
@@ -936,6 +987,65 @@ fun RoomScreen(
                     receivedCoinsFor = { userId -> receivedCoinsByUser[userId] ?: 0L },
                     onSeatTap = ::onSeatTap,
                 )
+                }
+
+                // Singing grade pill (StarMaker jaisa S/A/B/C) — sirf
+                // apni voice par banta hai, music par nahi. Seat par
+                // unmuted hote hue lagatar gaane par dikhta hai; BGM
+                // chal raha ho to jaldi, warna sustained singing par.
+                val gradeState = singingGrade
+                AnimatedVisibility(
+                    visible = !stageMode && gradeState != null && isSeated && !uiState.muted &&
+                        (uiState.bgmPlaying || (gradeState?.voicedMs ?: 0L) >= 1600L),
+                    enter = fadeIn(animationSpec = tween(200)),
+                    exit = fadeOut(animationSpec = tween(200)),
+                ) {
+                    if (gradeState != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0xFF1A1206).copy(alpha = 0.88f))
+                                    .border(
+                                        1.dp,
+                                        Color(0xFFFFC94D).copy(alpha = 0.85f),
+                                        RoundedCornerShape(999.dp),
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = gradeState.grade,
+                                    color = Color(0xFFFFC94D),
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "Singing ${gradeState.score}",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    if (gradeState.note.isNotBlank()) {
+                                        Text(
+                                            text = gradeState.note,
+                                            color = Color(0xFFFFE3A3),
+                                            fontSize = 11.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 // Announcement bar (Tinni jaisa): dark bar, tap =
                 // room settings jahan announcement set hota hai.
