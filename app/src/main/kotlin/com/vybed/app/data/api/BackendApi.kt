@@ -326,6 +326,15 @@ interface BackendApi {
     /** `POST /api/rooms/:id/blacklist` — unblock (delete the ban). */
     suspend fun unblockRoomMember(roomId: String, targetUserId: String): OkResponse?
 
+    /** `POST /api/rooms/:id/lock` — owner lock/unlock; lock par automatic 4-digit password sirf owner ko. */
+    suspend fun setRoomLock(roomId: String, locked: Boolean): RoomLockResponse?
+
+    /** `POST /api/rooms/:id/lock/status` — lock state; password sirf owner ko. */
+    suspend fun roomLockStatus(roomId: String): RoomLockResponse?
+
+    /** `POST /api/rooms/:id/lock/check` — entry password check (galat par `wrong_room_password`). */
+    suspend fun checkRoomLock(roomId: String, password: String?): RoomLockResponse?
+
     /** `GET /api/rooms/:id/join-mode` — join mode (`direct` / `approval` / `prohibit`). */
     suspend fun roomJoinMode(roomId: String): RoomJoinModeResponse?
 
@@ -1330,6 +1339,15 @@ internal interface BackendService {
     @POST("/api/rooms/{id}/blacklist")
     suspend fun unblockRoomMember(@Path("id") roomId: String, @Body body: UnblockRoomMemberRequest): Response<OkResponse>
 
+    @POST("/api/rooms/{id}/lock")
+    suspend fun setRoomLock(@Path("id") roomId: String, @Body body: SetRoomLockRequest): Response<RoomLockResponse>
+
+    @POST("/api/rooms/{id}/lock/status")
+    suspend fun roomLockStatus(@Path("id") roomId: String): Response<RoomLockResponse>
+
+    @POST("/api/rooms/{id}/lock/check")
+    suspend fun checkRoomLock(@Path("id") roomId: String, @Body body: CheckRoomLockRequest): Response<RoomLockResponse>
+
     @GET("/api/rooms/{id}/join-mode")
     suspend fun roomJoinMode(@Path("id") roomId: String): Response<RoomJoinModeResponse>
 
@@ -2166,6 +2184,15 @@ internal class BackendApiImpl(
 
     override suspend fun unblockRoomMember(roomId: String, targetUserId: String): OkResponse? =
         safeCall { service.unblockRoomMember(roomId, UnblockRoomMemberRequest(targetUserId)) }
+
+    override suspend fun setRoomLock(roomId: String, locked: Boolean): RoomLockResponse? =
+        safeCall { service.setRoomLock(roomId, SetRoomLockRequest(locked)) }
+
+    override suspend fun roomLockStatus(roomId: String): RoomLockResponse? =
+        safeCall { service.roomLockStatus(roomId) }
+
+    override suspend fun checkRoomLock(roomId: String, password: String?): RoomLockResponse? =
+        safeCall { service.checkRoomLock(roomId, CheckRoomLockRequest(password)) }
 
     override suspend fun roomJoinMode(roomId: String): RoomJoinModeResponse? =
         safeCall { service.roomJoinMode(roomId) }

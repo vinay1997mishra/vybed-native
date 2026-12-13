@@ -767,6 +767,39 @@ data class RoomJoinModeResponse(
     val error: String? = null,
 )
 
+/** `POST /api/rooms/:id/lock` request — owner lock/unlock. */
+@Serializable
+data class SetRoomLockRequest(
+    @SerialName("locked")
+    val locked: Boolean,
+)
+
+/** `POST /api/rooms/:id/lock/check` request — entry password. */
+@Serializable
+data class CheckRoomLockRequest(
+    @SerialName("password")
+    val password: String? = null,
+)
+
+/**
+ * Room lock response: `{ok, room_id, locked, password}`.
+ * `password` (automatic 4-digit) sirf owner ko milta hai,
+ * dusre user ko hamesha null.
+ */
+@Serializable
+data class RoomLockResponse(
+    @SerialName("ok")
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val ok: Boolean = false,
+    @SerialName("locked")
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val locked: Boolean = false,
+    @SerialName("password")
+    val password: String? = null,
+    @SerialName("error")
+    val error: String? = null,
+)
+
 /** `POST /api/rooms/:id/join-mode` request. */
 @Serializable
 data class SetRoomJoinModeRequest(

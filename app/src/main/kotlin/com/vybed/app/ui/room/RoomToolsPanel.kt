@@ -27,7 +27,8 @@ import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.MarkChatUnread
@@ -72,7 +73,7 @@ enum class RoomTool(val label: String) {
     ROOM_THEME("Room theme"),
     BLOCK_EFFECTS("Block effects"),
     SEAT("Seat"),
-    PRIVATE_ROOM("Private room"),
+    PRIVATE_ROOM("Password Room"),
     COUNTER("Counter"),
     PUBLIC_SCREEN("Public Screen"),
     SETTING("Setting"),
@@ -117,7 +118,7 @@ fun RoomToolsPanel(
         RoomTool.ROOM_THEME -> Icons.Default.Image
         RoomTool.BLOCK_EFFECTS -> Icons.Default.Shield
         RoomTool.SEAT -> Icons.Default.EventSeat
-        RoomTool.PRIVATE_ROOM -> Icons.Default.Home
+        RoomTool.PRIVATE_ROOM -> if (uiState.isPrivate) Icons.Default.Lock else Icons.Default.LockOpen
         RoomTool.COUNTER -> Icons.Default.Calculate
         RoomTool.PUBLIC_SCREEN -> Icons.Default.Settings
         RoomTool.SETTING -> Icons.Default.Settings
@@ -138,7 +139,13 @@ fun RoomToolsPanel(
 
     fun subtextFor(tool: RoomTool): String? = when (tool) {
         RoomTool.SOUND -> if (uiState.soundMuted) "Muted" else "On"
-        RoomTool.PRIVATE_ROOM -> if (uiState.isPrivate) "Private" else "Public"
+        // Lock hone par niche chhota "Password####" (bina space),
+        // sirf owner ko — dusre user ko password kabhi nahi.
+        RoomTool.PRIVATE_ROOM -> if (uiState.isPrivate && viewModel.isRoomOwner) {
+            uiState.roomPassword?.let { "Password" + it }
+        } else {
+            null
+        }
         RoomTool.COUNTER -> if (uiState.counterEnabled) "On: ${uiState.counterValue}" else "Off"
         RoomTool.PUBLIC_SCREEN -> if (uiState.publicScreenEnabled) "On" else "Admins only"
         RoomTool.LUCKY_NUMBER -> if (uiState.luckyPrice == 0) "Free" else "${uiState.luckyPrice} coins"

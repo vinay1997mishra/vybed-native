@@ -414,6 +414,24 @@ class FakeBackendApi : BackendApi {
         return handlers["unblockRoomMember"]?.invoke(listOf(roomId, targetUserId)) as OkResponse?
     }
 
+    override suspend fun setRoomLock(roomId: String, locked: Boolean): RoomLockResponse? {
+        record("setRoomLock", roomId, locked)
+        @Suppress("UNCHECKED_CAST")
+        return handlers["setRoomLock"]?.invoke(listOf(roomId, locked)) as RoomLockResponse?
+    }
+
+    override suspend fun roomLockStatus(roomId: String): RoomLockResponse? {
+        record("roomLockStatus", roomId)
+        @Suppress("UNCHECKED_CAST")
+        return handlers["roomLockStatus"]?.invoke(listOf(roomId)) as RoomLockResponse?
+    }
+
+    override suspend fun checkRoomLock(roomId: String, password: String?): RoomLockResponse? {
+        record("checkRoomLock", roomId, password)
+        @Suppress("UNCHECKED_CAST")
+        return handlers["checkRoomLock"]?.invoke(listOf(roomId, password)) as RoomLockResponse?
+    }
+
     override suspend fun roomJoinMode(roomId: String): RoomJoinModeResponse? {
         record("roomJoinMode", roomId)
         @Suppress("UNCHECKED_CAST")

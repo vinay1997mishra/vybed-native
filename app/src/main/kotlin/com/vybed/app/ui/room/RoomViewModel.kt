@@ -255,6 +255,10 @@ data class RoomUiState(
     val vipLevelByUserId: Map<String, Int> = emptyMap(),
     /** Equipped cosmetics + DP per member (server member row) — frame / bubble / entry / vehicle. */
     val memberCosmetics: Map<String, MemberCosmetics> = emptyMap(),
+    /** Automatic 4-digit room password — SIRF owner ko, dusre ko kabhi nahi. */
+    val roomPassword: String? = null,
+    /** Owner lock popup: true = lock popup, false = unlock popup, null = band. */
+    val lockPopupLocked: Boolean? = null,
 )
 
 /** One member's equipped look from the server member row. */
@@ -560,6 +564,7 @@ class RoomViewModel(
         // client is attached. Disconnected (null) this is a no-op —
         // refreshRoom() returns immediately, local state untouched.
         refreshRoom()
+        loadRoomLockStatus()
         // Welcome-owner row is applied in the _uiState initializer
         // (RoomUiState.withWelcomeOwnerApplied): it must NOT run here —
         // _uiState is declared below this init block, so calling it
@@ -1745,8 +1750,60 @@ class RoomViewModel(
         _uiState.update { it.copy(announcement = text) }
     }
 
+    /**
+     * Password Room lock/unlock — sirf room owner. Server automatic
+     * 4-digit password banata hai aur sirf owner ko deta hai; popup
+     * (2 second, owner-only) RoomScreen dikhata hai. Disconnected
+     * (koi client nahi) local toggle + popup, password nahi.
+     */
     fun togglePrivate() {
-        _uiState.update { it.copy(isPrivate = !it.isPrivate) }
+        if (!isRoomOwner) return
+        val target = !_uiState.value.isPrivate
+        val api = backendApi
+        if (api == null) {
+            _uiState.update {
+                it.copy(isPrivate = target, lockPopupLocked = target)
+            }
+            return
+        }
+        launchServer { client ->
+            val resp = client.setRoomLock(room.id, target)
+            if (resp != null && resp.ok) {
+                _uiState.update {
+                    it.copy(
+                        isPrivate = resp.locked,
+                        roomPassword = if (resp.locked) resp.password else null,
+                        lockPopupLocked = resp.locked,
+                    )
+                }
+            } else {
+                setServerError(resp?.error)
+            }
+        }
+    }
+
+    /** Room khulte hi asal lock state server se (password sirf owner ko). */
+    private fun loadRoomLockStatus() {
+        launchServer { api ->
+            val resp = api.roomLockStatus(room.id)
+            if (resp != null && resp.ok) {
+                _uiState.update {
+                    it.copy(
+                        isPrivate = resp.locked,
+                        roomPassword = if (resp.locked && isRoomOwner) {
+                            resp.password
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    /** Owner lock popup band karo (2 second baad RoomScreen bulata hai). */
+    fun dismissLockPopup() {
+        _uiState.update { it.copy(lockPopupLocked = null) }
     }
 
     fun togglePublicScreen() {
