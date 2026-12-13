@@ -906,6 +906,16 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun greedyGirlBet(userId: String, foodKey: String, amount: Long, requestId: String): GreedyGirlBetResponse? = null
 
+    override suspend fun aviatorRound(): kotlinx.serialization.json.JsonElement? = null
+
+    override suspend fun aviatorMyBets(): kotlinx.serialization.json.JsonElement? = null
+
+    override suspend fun aviatorHistory(): kotlinx.serialization.json.JsonElement? = null
+
+    override suspend fun aviatorBet(amount: Long, requestId: String, autoCashout: Double?): kotlinx.serialization.json.JsonElement? = null
+
+    override suspend fun aviatorCashout(requestId: String): kotlinx.serialization.json.JsonElement? = null
+
     override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? = null
 
     override suspend fun ludoRoll(roomId: String): LudoStateResponse? = null

@@ -3,6 +3,7 @@ package com.vybed.app.data.api
 import com.vybed.app.data.AppContext
 import com.vybed.app.data.MoneyRequestGuard
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import okio.Buffer
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -738,6 +739,34 @@ interface BackendApi {
         amount: Long,
         requestId: String = ApiClient.newIdempotencyKey(),
     ): GreedyGirlBetResponse?
+
+    // -- Aviator (2026-12-13): crash game, coins from 5,000. The H5
+    // page renders the server shapes directly, so these return the
+    // raw JSON body (null = transport failure, same rule as above);
+    // an HTTP error body is decoded and returned the same way.
+
+    /** `GET /api/games/aviator/round` — live round + config. */
+    suspend fun aviatorRound(): JsonElement?
+
+    /** `GET /api/games/aviator/my-bets` — own bets this round. */
+    suspend fun aviatorMyBets(): JsonElement?
+
+    /** `GET /api/games/aviator/history` — settled crash history. */
+    suspend fun aviatorHistory(): JsonElement?
+
+    /**
+     * `POST /api/games/aviator/bet` — `{amount, request_id,
+     * auto_cashout}`. Money call: [requestId] is the dedup key, a
+     * retry of the same attempt must reuse it.
+     */
+    suspend fun aviatorBet(
+        amount: Long,
+        requestId: String = ApiClient.newIdempotencyKey(),
+        autoCashout: Double? = null,
+    ): JsonElement?
+
+    /** `POST /api/games/aviator/cashout` — `{request_id}` of the bet. */
+    suspend fun aviatorCashout(requestId: String): JsonElement?
 
     /**
      * `GET /api/rooms/:id/ludo` — Ludo state; also JOINS the table.
@@ -1640,6 +1669,21 @@ internal interface BackendService {
     @POST("/api/games/greedy-girl/bet")
     suspend fun greedyGirlBet(@Body body: GreedyGirlBetRequest): Response<GreedyGirlBetResponse>
 
+    @GET("/api/games/aviator/round")
+    suspend fun aviatorRound(): Response<JsonElement>
+
+    @GET("/api/games/aviator/my-bets")
+    suspend fun aviatorMyBets(): Response<JsonElement>
+
+    @GET("/api/games/aviator/history")
+    suspend fun aviatorHistory(): Response<JsonElement>
+
+    @POST("/api/games/aviator/bet")
+    suspend fun aviatorBet(@Body body: AviatorBetRequest): Response<JsonElement>
+
+    @POST("/api/games/aviator/cashout")
+    suspend fun aviatorCashout(@Body body: AviatorCashoutRequest): Response<JsonElement>
+
     @GET("/api/rooms/{id}/ludo")
     suspend fun ludoState(
         @Path("id") roomId: String,
@@ -2510,6 +2554,26 @@ internal class BackendApiImpl(
     ): GreedyGirlBetResponse? = safeCall {
         service.greedyGirlBet(GreedyGirlBetRequest(userId, foodKey, amount, requestId, true))
     }
+
+    override suspend fun aviatorRound(): JsonElement? =
+        safeCall { service.aviatorRound() }
+
+    override suspend fun aviatorMyBets(): JsonElement? =
+        safeCall { service.aviatorMyBets() }
+
+    override suspend fun aviatorHistory(): JsonElement? =
+        safeCall { service.aviatorHistory() }
+
+    override suspend fun aviatorBet(
+        amount: Long,
+        requestId: String,
+        autoCashout: Double?,
+    ): JsonElement? = safeCall {
+        service.aviatorBet(AviatorBetRequest(amount, requestId, autoCashout))
+    }
+
+    override suspend fun aviatorCashout(requestId: String): JsonElement? =
+        safeCall { service.aviatorCashout(AviatorCashoutRequest(requestId)) }
 
     override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? =
         safeCall { service.ludoState(roomId, playerCount, colorPair) }

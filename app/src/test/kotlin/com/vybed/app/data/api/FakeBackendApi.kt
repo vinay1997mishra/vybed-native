@@ -1,5 +1,7 @@
 package com.vybed.app.data.api
 
+import kotlinx.serialization.json.JsonElement
+
 /**
  * Test fake for [BackendApi] (217 methods, generated from the
  * interface — regenerate from `interface BackendApi` if the
@@ -922,6 +924,36 @@ class FakeBackendApi : BackendApi {
         record("greedyGirlBet", userId, foodKey, amount, requestId)
         @Suppress("UNCHECKED_CAST")
         return handlers["greedyGirlBet"]?.invoke(listOf(userId, foodKey, amount, requestId)) as GreedyGirlBetResponse?
+    }
+
+    override suspend fun aviatorRound(): JsonElement? {
+        record("aviatorRound")
+        @Suppress("UNCHECKED_CAST")
+        return handlers["aviatorRound"]?.invoke(emptyList()) as JsonElement?
+    }
+
+    override suspend fun aviatorMyBets(): JsonElement? {
+        record("aviatorMyBets")
+        @Suppress("UNCHECKED_CAST")
+        return handlers["aviatorMyBets"]?.invoke(emptyList()) as JsonElement?
+    }
+
+    override suspend fun aviatorHistory(): JsonElement? {
+        record("aviatorHistory")
+        @Suppress("UNCHECKED_CAST")
+        return handlers["aviatorHistory"]?.invoke(emptyList()) as JsonElement?
+    }
+
+    override suspend fun aviatorBet(amount: Long, requestId: String, autoCashout: Double?): JsonElement? {
+        record("aviatorBet", amount, requestId, autoCashout)
+        @Suppress("UNCHECKED_CAST")
+        return handlers["aviatorBet"]?.invoke(listOf(amount, requestId, autoCashout)) as JsonElement?
+    }
+
+    override suspend fun aviatorCashout(requestId: String): JsonElement? {
+        record("aviatorCashout", requestId)
+        @Suppress("UNCHECKED_CAST")
+        return handlers["aviatorCashout"]?.invoke(listOf(requestId)) as JsonElement?
     }
 
     override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? {
