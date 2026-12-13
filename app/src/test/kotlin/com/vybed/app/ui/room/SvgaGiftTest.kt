@@ -87,6 +87,17 @@ class SvgaGiftTest {
     }
 
     @Test
+    fun svgaCacheFileName_isStableAndDistinctPerUrl() {
+        val a = svgaCacheFileName("https://example.invalid/gifts/svga/rose.svga")
+        val b = svgaCacheFileName("https://example.invalid/gifts/svga/rose.svga")
+        val c = svgaCacheFileName("https://example.invalid/gifts/svga/crown.svga")
+        assertEquals(a, b)
+        assertTrue(a != c)
+        assertTrue(a.endsWith(".svga"))
+        assertEquals(69, a.length) // 64 hex chars + ".svga"
+    }
+
+    @Test
     fun svgaUrlForKey_buildsFullUrlOrEmpty() {
         val url = svgaUrlForKey("gifts/svga/rose.svga")
         assertTrue(url.startsWith("https://"))

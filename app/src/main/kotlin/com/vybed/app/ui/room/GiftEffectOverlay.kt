@@ -143,11 +143,17 @@ internal fun isBigGift(coinCost: Long): Boolean = coinCost > BIG_GIFT_COIN_THRES
  * until the server sends one at connect time.)
  */
 @Composable
-private fun GiftVisual(effect: GiftEffect, size: androidx.compose.ui.unit.Dp, emojiSize: Int) {
+private fun GiftVisual(
+    effect: GiftEffect,
+    size: androidx.compose.ui.unit.Dp,
+    emojiSize: Int,
+    onReady: () -> Unit = {},
+) {
     if (shouldPlaySvga(effect.gift.svgaKey, effect.gift.coinCost)) {
         var loadFailed by remember(effect.id) { mutableStateOf(false) }
         val url = remember(effect.id) { svgaUrlForKey(effect.gift.svgaKey) }
         if (loadFailed || url.isBlank()) {
+            LaunchedEffect(effect.id) { onReady() }
             GiftBlankBox(size = size)
         } else {
             androidx.compose.runtime.key(effect.id) {
@@ -155,6 +161,7 @@ private fun GiftVisual(effect: GiftEffect, size: androidx.compose.ui.unit.Dp, em
                     url = url,
                     modifier = Modifier.size(size),
                     onLoadFailed = { loadFailed = true },
+                    onReady = onReady,
                 )
             }
         }
@@ -164,6 +171,7 @@ private fun GiftVisual(effect: GiftEffect, size: androidx.compose.ui.unit.Dp, em
         var loadFailed by remember(effect.id) { mutableStateOf(false) }
         val url = remember(effect.id) { videoUrlForKey(effect.gift.videoKey) }
         if (loadFailed || url.isBlank()) {
+            LaunchedEffect(effect.id) { onReady() }
             GiftBlankBox(size = size)
         } else {
             androidx.compose.runtime.key(effect.id) {
@@ -171,11 +179,13 @@ private fun GiftVisual(effect: GiftEffect, size: androidx.compose.ui.unit.Dp, em
                     url = url,
                     modifier = Modifier.size(size),
                     onLoadFailed = { loadFailed = true },
+                    onReady = onReady,
                 )
             }
         }
         return
     }
+    LaunchedEffect(effect.id) { onReady() }
     GiftBlankBox(size = size)
 }
 
@@ -269,6 +279,19 @@ fun GiftEffectOverlay(effect: GiftEffect?, combo: Int, onClear: () -> Unit) {
 }
 
 /**
+ * Waits until the gift visual is actually on screen (cache hit =
+ * same frame) so load/parse time never eats the display time.
+ * Capped at 1.5s: a failed/slow load still clears on schedule.
+ */
+private suspend fun awaitVisualReady(isReady: () -> Boolean) {
+    var waitedMs = 0
+    while (!isReady() && waitedMs < 1_500) {
+        delay(50)
+        waitedMs += 50
+    }
+}
+
+/**
  * SMALL gift (<= 200,000 coins): the glyph pops in big at the centre
  * with a gold ring + glow, pauses ~600ms, then flies up-right toward
  * the receiver DP area and fades (~900ms total), then clears.
@@ -297,8 +320,10 @@ private fun SmallGiftEffect(
     // Offset.VectorConverter import (unresolved in this Compose version).
     val offsetX = remember(effect.id) { Animatable(0f) }
     val offsetY = remember(effect.id) { Animatable(0f) }
+    var visualReady by remember(effect.id) { mutableStateOf(false) }
 
     LaunchedEffect(effect.id) {
+        awaitVisualReady { visualReady }
         // Pop in with a gold glow, hold ~600ms, then fly up-right + fade.
         scale.animateTo(1.15f * displayScale, tween(durationMillis = 250))
         scale.animateTo(displayScale, tween(durationMillis = 100))
@@ -326,7 +351,7 @@ private fun SmallGiftEffect(
         ) {
             BigSentCount(combo = combo, fontSize = 72.sp)
             Spacer(modifier = Modifier.height(4.dp))
-            GiftVisual(effect = effect, size = SENT_GIFT_BASE_SIZE, emojiSize = SENT_GIFT_BASE_EMOJI)
+            GiftVisual(effect = effect, size = SENT_GIFT_BASE_SIZE, emojiSize = SENT_GIFT_BASE_EMOJI, onReady = { visualReady = true })
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = effect.gift.name,
@@ -378,8 +403,10 @@ private fun BigGiftEffect(
     val displayScale = giftDisplayScale(effect.gift.coinCost, effect.gift.svgaKey)
     val scale = remember(effect.id) { Animatable(0.7f * displayScale) }
     val glow = remember(effect.id) { Animatable(0f) }
+    var visualReady by remember(effect.id) { mutableStateOf(false) }
 
     LaunchedEffect(effect.id) {
+        awaitVisualReady { visualReady }
         launch { scale.animateTo(displayScale, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
         launch { glow.animateTo(1f, tween(durationMillis = 400)) }
         delay(2000)
@@ -408,7 +435,7 @@ private fun BigGiftEffect(
         ) {
             BigSentCount(combo = combo, fontSize = 84.sp)
             Spacer(modifier = Modifier.height(8.dp))
-            GiftVisual(effect = effect, size = SENT_GIFT_BASE_SIZE, emojiSize = SENT_GIFT_BASE_EMOJI)
+            GiftVisual(effect = effect, size = SENT_GIFT_BASE_SIZE, emojiSize = SENT_GIFT_BASE_EMOJI, onReady = { visualReady = true })
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = effect.gift.name,

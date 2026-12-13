@@ -323,6 +323,31 @@ object H5Pages {
 }
 
 /**
+ * WebView warm-up (perf 2026-12-13): the FIRST WebView creation in a
+ * process pays Chromium init (the game-open lag). Creating one
+ * throwaway WebView early — on the games list, before the user taps
+ * a game — pays that cost up front, so the real game WebView opens
+ * fast. Once per process; never attached, never loads a page.
+ */
+object H5WebViewWarmUp {
+    @Volatile
+    private var warmed = false
+    private var holder: WebView? = null
+
+    fun warm(context: android.content.Context) {
+        if (warmed) return
+        warmed = true
+        runCatching {
+            holder = WebView(context.applicationContext).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                loadUrl("about:blank")
+            }
+        }
+    }
+}
+
+/**
  * Generic H5 screen — a header (back + title) over an Android WebView.
  *
  * - JavaScript enabled (the Dart H5 pages need it).
@@ -478,6 +503,16 @@ fun H5Screen(
                         WebView(context).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            // Perf: reuse cached page assets on
+                            // repeat opens (HTTP cache), load images
+                            // eagerly, and let game audio start
+                            // without an extra tap. LOAD_DEFAULT
+                            // keeps fresh HTML when the server says
+                            // so — no stale game pages.
+                            settings.cacheMode =
+                                android.webkit.WebSettings.LOAD_DEFAULT
+                            settings.loadsImagesAutomatically = true
+                            settings.mediaPlaybackRequiresUserGesture = false
                             // Honour the page's viewport meta, like the
                             // Flutter WebView does — without this the page
                             // renders at the 980px default viewport.
@@ -666,10 +701,11 @@ fun H5Screen(
                 )
 
                 if (isLoading && !loadFailed) {
+                    // Small spinner only — the page shows as soon as
+                    // it paints instead of hiding behind a white box
+                    // until onPageFinished.
                     Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.White),
+                        modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
                         CircularProgressIndicator(color = VybeDColors.Gold)

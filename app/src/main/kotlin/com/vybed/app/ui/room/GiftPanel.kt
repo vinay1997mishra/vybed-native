@@ -55,8 +55,11 @@ import com.vybed.app.ui.gifts.giftById
 import com.vybed.app.ui.gifts.giftItemForOwned
 import com.vybed.app.ui.gifts.resolveCategoryGifts
 import com.vybed.app.ui.gifts.searchGifts
+import com.vybed.app.data.svgaUrlForKey
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** One gift as shown in the panel grid (backpack gifts carry a count). */
 private data class PanelGift(
@@ -87,7 +90,11 @@ fun GiftPanel(
     val customStore = remember { CustomGiftStore.get(context) }
     val favorites = remember { GiftFavorites.get(context) }
 
-    val uiState by viewModel.uiState.collectAsState()
+    // Perf: collect only the combo slice — the whole room uiState
+    // used to recompose the entire panel on every room change.
+    val giftCombo by remember(viewModel) {
+        viewModel.uiState.map { it.giftCombo }.distinctUntilChanged()
+    }.collectAsState(initial = 0)
     val coins by viewModel.coins.collectAsState()
     // Real-time Lucky prize pool (local only, grows 10% per Lucky send).
     val luckyPrizePool by viewModel.luckyPrizePool.collectAsState()
@@ -105,7 +112,6 @@ fun GiftPanel(
     // deadline the ring drains towards, the millis left on it, and
     // the coins spent in this combo run (shown in the combo chip).
     var comboDeadlineMs by remember { mutableLongStateOf(0L) }
-    var comboRemainingMs by remember { mutableLongStateOf(0L) }
     var comboRunTotal by remember { mutableLongStateOf(0L) }
     // null = "All in room" (every seated user). Tapping a person
     // switches to just that person; tapping more adds them.
@@ -172,23 +178,17 @@ fun GiftPanel(
     // price x count x recipients once) — no per-copy loop, no cap.
     val tapCost = totalCost
 
-    // Combo ring: while a deadline is set, tick the millis left; on
-    // expiry hide the combo (Flutter _hideGiftCombo) and clear the
-    // run total. A new send restarts the ring (new deadline below).
-    LaunchedEffect(comboDeadlineMs) {
-        if (comboDeadlineMs <= 0L) return@LaunchedEffect
-        while (true) {
-            val remaining = comboDeadlineMs - System.currentTimeMillis()
-            if (remaining <= 0L) {
-                viewModel.resetGiftCombo()
-                comboRunTotal = 0L
-                comboDeadlineMs = 0L
-                comboRemainingMs = 0L
-                break
-            }
-            comboRemainingMs = remaining
-            delay(100L)
-        }
+    // Prefetch visible SVGA gifts into permanent disk + memory
+    // cache while the panel is open, so the first send shows
+    // instantly instead of downloading + parsing on tap.
+    LaunchedEffect(visibleGifts) {
+        prefetchSvgaGifts(
+            context,
+            visibleGifts.map { it.item }
+                .filter { shouldPlaySvga(it.svgaKey, it.coinCost) }
+                .take(24)
+                .map { svgaUrlForKey(it.svgaKey) },
+        )
     }
 
     Column(
@@ -213,19 +213,12 @@ fun GiftPanel(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
             )
-            if (uiState.giftCombo > 0) {
+            if (giftCombo > 0) {
                 Spacer(modifier = Modifier.width(8.dp))
                 // Combo chip: count + seconds left on the 5s ring +
                 // the run's coin total (Flutter: count + total state).
-                val comboLabel = buildString {
-                    append("Combo x${uiState.giftCombo}")
-                    if (comboDeadlineMs > 0L) {
-                        append(" · ${comboSecondsRemaining(GIFT_COMBO_WINDOW_MS - comboRemainingMs)}s")
-                    }
-                    if (comboRunTotal > 0L) append(" · $comboRunTotal coins")
-                }
                 Text(
-                    text = comboLabel,
+                    text = comboChipLabel(giftCombo, comboDeadlineMs, comboRunTotal),
                     color = Color.Black,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -238,16 +231,15 @@ fun GiftPanel(
         }
         // 5s combo ring (Flutter _startGiftComboTimer): drains while
         // the combo is alive; expiry hides the combo (effect above).
-        if (uiState.giftCombo > 0 && comboDeadlineMs > 0L) {
+        if (giftCombo > 0 && comboDeadlineMs > 0L) {
             Spacer(modifier = Modifier.height(6.dp))
-            LinearProgressIndicator(
-                progress = { comboRingFraction(GIFT_COMBO_WINDOW_MS - comboRemainingMs) },
-                color = VybeDColors.Gold,
-                trackColor = VybeDColors.PurpleCard,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp)),
+            ComboRing(
+                deadlineMs = comboDeadlineMs,
+                onExpire = {
+                    viewModel.resetGiftCombo()
+                    comboRunTotal = 0L
+                    comboDeadlineMs = 0L
+                },
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
@@ -273,7 +265,7 @@ fun GiftPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            items(GiftCategory.entries) { cat ->
+            items(GiftCategory.entries, key = { it.name }) { cat ->
                 val isSelected = cat == category
                 Text(
                     text = cat.label,
@@ -334,7 +326,7 @@ fun GiftPanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                items(favoriteGifts) { gift ->
+                items(favoriteGifts, key = { it.id }) { gift ->
                     val isSelected = gift == selected
                     Column(
                         modifier = Modifier
@@ -396,7 +388,7 @@ fun GiftPanel(
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                 )
             }
-            items(recipients) { recipient ->
+            items(recipients, key = { it.id }) { recipient ->
                 val isSelected = recipient.id in (selectedRecipientIds ?: emptySet())
                 Text(
                     text = recipient.displayName,
@@ -473,7 +465,7 @@ fun GiftPanel(
                     .fillMaxWidth()
                     .height(260.dp),
             ) {
-                items(visibleGifts) { panelGift ->
+                items(visibleGifts, key = { it.item.id }) { panelGift ->
                     val gift = panelGift.item
                     val isSelected = gift == selected
                     val isFavorite = gift.id in favoriteIds
@@ -641,7 +633,6 @@ fun GiftPanel(
                         }
                         repeat(selectedCount * ids.size) { backpackStore.useGift(gift.id) }
                         comboDeadlineMs = System.currentTimeMillis() + GIFT_COMBO_WINDOW_MS
-                        comboRemainingMs = GIFT_COMBO_WINDOW_MS
                         onNotice("${gift.name} x$selectedCount sent from backpack to ${ids.size} $people (local only)")
                         selectedCount = 1
                     } else {
@@ -658,7 +649,6 @@ fun GiftPanel(
                         }
                         comboRunTotal += tapCost
                         comboDeadlineMs = System.currentTimeMillis() + GIFT_COMBO_WINDOW_MS
-                        comboRemainingMs = GIFT_COMBO_WINDOW_MS
                         onNotice("${gift.name} x$selectedCount sent to ${ids.size} $people ($tapCost coins, local only)")
                         selectedCount = 1
                     }
@@ -753,4 +743,59 @@ private fun CustomGiftCreator(
             Text("Create gift", fontWeight = FontWeight.ExtraBold)
         }
     }
+}
+
+/**
+ * Combo chip label with its own 100ms tick — only this text
+ * recomposes while the ring drains, never the whole panel/grid.
+ */
+@Composable
+private fun comboChipLabel(combo: Int, deadlineMs: Long, runTotal: Long): String {
+    var remainingMs by remember(deadlineMs) { mutableLongStateOf(0L) }
+    LaunchedEffect(deadlineMs) {
+        if (deadlineMs <= 0L) return@LaunchedEffect
+        while (true) {
+            val remaining = deadlineMs - System.currentTimeMillis()
+            remainingMs = remaining.coerceAtLeast(0L)
+            if (remaining <= 0L) break
+            delay(100L)
+        }
+    }
+    return buildString {
+        append("Combo x$combo")
+        if (deadlineMs > 0L) {
+            append(" \u00B7 ${comboSecondsRemaining(GIFT_COMBO_WINDOW_MS - remainingMs)}s")
+        }
+        if (runTotal > 0L) append(" \u00B7 $runTotal coins")
+    }
+}
+
+/**
+ * 5s combo ring with its own 100ms tick; on expiry hides the combo
+ * (Flutter _hideGiftCombo) via [onExpire]. Only the ring recomposes.
+ */
+@Composable
+private fun ComboRing(deadlineMs: Long, onExpire: () -> Unit) {
+    var remainingMs by remember(deadlineMs) { mutableLongStateOf(GIFT_COMBO_WINDOW_MS) }
+    LaunchedEffect(deadlineMs) {
+        if (deadlineMs <= 0L) return@LaunchedEffect
+        while (true) {
+            val remaining = deadlineMs - System.currentTimeMillis()
+            if (remaining <= 0L) {
+                onExpire()
+                break
+            }
+            remainingMs = remaining
+            delay(100L)
+        }
+    }
+    LinearProgressIndicator(
+        progress = { comboRingFraction(GIFT_COMBO_WINDOW_MS - remainingMs) },
+        color = VybeDColors.Gold,
+        trackColor = VybeDColors.PurpleCard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp)),
+    )
 }
