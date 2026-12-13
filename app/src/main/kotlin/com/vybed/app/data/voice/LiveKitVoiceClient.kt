@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import io.livekit.android.events.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -142,6 +143,9 @@ class LiveKitTokenClient(
     }
 }
 
+/** Mic publish fail hone par ek retry se pehle ki der. */
+internal const val MIC_PUBLISH_RETRY_DELAY_MILLIS: Long = 600L
+
 /** [LiveKitVoiceClient.join] ka result. */
 sealed interface LiveKitJoinResult {
     /** Token nahi mila / backend configured nahi / connect fail. */
@@ -183,6 +187,16 @@ class LiveKitVoiceClient(
 
     /** Fires jab remote participants aayein/jaayein: identity set. */
     var onRemoteParticipantsChanged: ((Set<String>) -> Unit)? = null
+
+    /**
+     * Fires jab mic publish retry ke baad bhi fail ho jaye. Koi
+     * technical detail nahi jati — UI sirf chhota generic message
+     * dikhayegi, server/engine ka naam kabhi nahi.
+     */
+    var onMicPublishFailed: (() -> Unit)? = null
+
+    /** Fires jab mic publish safal ho jaye (purana error saaf karne ke liye). */
+    var onMicPublishSucceeded: (() -> Unit)? = null
 
     private var room: Room? = null
     private var publishMic: Boolean = false
@@ -315,9 +329,7 @@ class LiveKitVoiceClient(
         move(VoiceEvent.JOIN_SUCCEEDED)
         applySpeakerphone()
         // Mic: publish sirf jab publishMic true AUR mute nahi.
-        runCatching {
-            liveRoom.localParticipant?.setMicrophoneEnabled(publishMic && !micMuted)
-        }
+        applyMicEnabled(liveRoom, publishMic && !micMuted)
         return LiveKitJoinResult.Joining
     }
 
@@ -337,10 +349,9 @@ class LiveKitVoiceClient(
     /** Mute / unmute — mute = mic track disable (LiveKit me mute hi publish-off hai). */
     fun setMicMuted(muted: Boolean) {
         micMuted = muted
+        val liveRoom = room ?: return
         scope.launch {
-            runCatching {
-                room?.localParticipant?.setMicrophoneEnabled(publishMic && !muted)
-            }
+            applyMicEnabled(liveRoom, publishMic && !muted)
         }
     }
 
@@ -356,10 +367,40 @@ class LiveKitVoiceClient(
      */
     fun setPublishingMic(publishing: Boolean) {
         publishMic = publishing
+        val liveRoom = room ?: return
         scope.launch {
-            runCatching {
-                room?.localParticipant?.setMicrophoneEnabled(publishing && !micMuted)
-            }
+            applyMicEnabled(liveRoom, publishing && !micMuted)
+        }
+    }
+
+    /**
+     * Mic on/off engine ko lagata hai. ON (publish) fail ho jaye to
+     * thodi der ruk kar EK baar aur try hota hai — publish fail par
+     * mic chup-chaap muted reh jana hi "automatic mute" lagta tha.
+     * Retry bhi fail ho to [onMicPublishFailed] (UI generic chhota
+     * message dikhayegi, technical naam kabhi nahi). OFF fail hone
+     * par koi error nahi — user ne khud band kiya hai.
+     */
+    private suspend fun applyMicEnabled(liveRoom: Room, enabled: Boolean) {
+        val first = runCatching {
+            liveRoom.localParticipant?.setMicrophoneEnabled(enabled)
+        }
+        if (first.isSuccess) {
+            if (enabled) onMicPublishSucceeded?.invoke()
+            return
+        }
+        if (!enabled) return
+        delay(MIC_PUBLISH_RETRY_DELAY_MILLIS)
+        // Retry sirf tab jab user abhi bhi mic ON chahta hai — beech
+        // me mute / seat chhoda ho to purana retry mic nahi kholega.
+        if (!publishMic || micMuted || room !== liveRoom) return
+        val second = runCatching {
+            liveRoom.localParticipant?.setMicrophoneEnabled(true)
+        }
+        if (second.isSuccess) {
+            onMicPublishSucceeded?.invoke()
+        } else {
+            onMicPublishFailed?.invoke()
         }
     }
 

@@ -217,6 +217,11 @@ fun RoomScreen(
     val speakingFlow = voiceController?.speakingIdentities
         ?: remember { MutableStateFlow(emptySet<String>()) }
     val speakingUserIds by speakingFlow.collectAsState()
+    // Mic/voice error (generic chhota message hi aata hai —
+    // VoiceController technical detail kabhi nahi bhejta).
+    val voiceErrorFlow = voiceController?.voiceError
+        ?: remember { MutableStateFlow<String?>(null) }
+    val voiceError by voiceErrorFlow.collectAsState()
     // Batch 2 part 4: seat reactions + generic top-banner queue.
     val seatReactions by viewModel.seatReactions.collectAsState()
     val currentTopBanner by viewModel.currentTopBanner.collectAsState()
@@ -569,6 +574,16 @@ fun RoomScreen(
         if (serverError != null) {
             notice(serverError)
             viewModel.dismissServerError()
+        }
+    }
+
+    // Mic publish fail (retry ke baad bhi) ek baar chhote generic
+    // notice me dikhta hai — bada technical error kabhi nahi.
+    val micError = voiceError
+    LaunchedEffect(micError) {
+        if (micError != null) {
+            notice(micError)
+            voiceController?.dismissVoiceError()
         }
     }
 

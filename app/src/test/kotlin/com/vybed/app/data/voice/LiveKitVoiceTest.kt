@@ -73,4 +73,14 @@ class LiveKitVoiceTest {
     fun configDefaults_backendNotConfiguredYet() {
         assertNull(LiveKitVoiceConfig.backendBaseUrl)
     }
+
+    @Test
+    fun micPublishFailedMessage_isSmallAndGeneric() {
+        // User ko sirf chhota generic message — server/engine ka
+        // naam ya technical detail kabhi nahi.
+        assertEquals("Mic could not turn on, try again", MIC_PUBLISH_FAILED_MESSAGE)
+        assertFalse(MIC_PUBLISH_FAILED_MESSAGE.contains("LiveKit", ignoreCase = true))
+        assertFalse(MIC_PUBLISH_FAILED_MESSAGE.contains("publish", ignoreCase = true))
+        assertFalse(MIC_PUBLISH_FAILED_MESSAGE.contains("track", ignoreCase = true))
+    }
 }
