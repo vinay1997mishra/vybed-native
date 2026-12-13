@@ -997,7 +997,7 @@ fun RoomScreen(
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 12.dp, bottom = 200.dp),
+                        .padding(end = 12.dp, bottom = 180.dp),
                     horizontalAlignment = Alignment.End,
                 ) {
                     // Room events banner (2026-12-10): shared H5
