@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -166,18 +167,33 @@ fun BettingGameContent(
         }
     }
 
-    val roundNumber = roundNumberFor(nowMillis, config.roundSeconds)
-    val (phase, secondsLeft) = phaseFor(nowMillis, config.roundSeconds, config.betSeconds)
-    val winnerIndex = winnerIndexFor(roundNumber, config.choices.size)
-    val winner = config.choices[winnerIndex]
-    val elapsedInResult = if (phase == GamePhase.RESULT) RESULT_SECONDS - secondsLeft else 0
-    val litIndex = if (phase == GamePhase.RESULT) {
-        spinningLightIndex(elapsedInResult, winnerIndex, config.choices.size)
-    } else if (phase == GamePhase.POPUP) {
-        winnerIndex
-    } else {
-        -1
+    // Perf: the 250ms clock tick only recomposes when a DISPLAYED
+    // value actually changes (round / phase / seconds / lit light,
+    // ~1x per second) — the whole game board used to recompose 4x
+    // per second, which made bet taps feel slow. Bet placement,
+    // settle timing and phase rules are unchanged.
+    val clock by remember(config) {
+        derivedStateOf {
+            val round = roundNumberFor(nowMillis, config.roundSeconds)
+            val (ph, secs) = phaseFor(nowMillis, config.roundSeconds, config.betSeconds)
+            val winIdx = winnerIndexFor(round, config.choices.size)
+            val elapsed = if (ph == GamePhase.RESULT) RESULT_SECONDS - secs else 0
+            val lit = if (ph == GamePhase.RESULT) {
+                spinningLightIndex(elapsed, winIdx, config.choices.size)
+            } else if (ph == GamePhase.POPUP) {
+                winIdx
+            } else {
+                -1
+            }
+            listOf(round, secs, winIdx, lit) to ph
+        }
     }
+    val (clockValues, phase) = clock
+    val roundNumber = clockValues[0]
+    val secondsLeft = clockValues[1]
+    val winnerIndex = clockValues[2]
+    val litIndex = clockValues[3]
+    val winner = config.choices[winnerIndex]
 
     // Settle the round the moment betting closes (RESULT phase starts):
     // the winner is fixed for this round, wins credit now, the result
@@ -457,7 +473,7 @@ fun BettingGameContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            items(config.betAmounts) { amount ->
+            items(config.betAmounts, key = { it }) { amount ->
                 val selected = amount == selectedBet
                 Text(
                     text = if (amount >= 1_000_000) "${amount / 1_000_000}M" else "${amount / 1000}k",

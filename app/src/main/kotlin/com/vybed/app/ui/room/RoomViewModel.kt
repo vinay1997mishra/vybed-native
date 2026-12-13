@@ -38,6 +38,8 @@ import com.vybed.app.ui.party.withOwnerId
 import com.vybed.app.ui.me.VipCatalog
 import com.vybed.app.ui.settings.BlocklistStore
 import com.vybed.app.ui.store.StoreCatalog
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -3879,91 +3881,115 @@ internal suspend fun syncRoomFromServer(
     giftEventsAfter: Int = 0,
 ): RoomSyncResult {
     if (api == null) return RoomSyncResult(state, failed = false, error = null, giftEventsAfter)
-    var current = state
-    var failed = false
-    var firstError: String? = null
-    fun note(code: String?) {
-        if (!failed) {
-            failed = true
-            firstError = code
+    // Perf (2026-12-13): all 15 calls run IN PARALLEL (room open used
+    // to wait for 15 sequential round trips); results are applied
+    // below in the exact same order as before, so state transitions
+    // and first-error semantics are unchanged.
+    return coroutineScope {
+        val membersD = async { fetchRoomCall(api) { it.roomMembers(roomId) } }
+        val controlsD = async { fetchRoomCall(api) { it.roomControls(roomId) } }
+        val settingsD = async { fetchRoomCall(api) { it.roomSettings(roomId) } }
+        val messagesD = async { fetchRoomCall(api) { it.roomMessagesState(roomId) } }
+        val rankingD = async { fetchRoomCall(api) { it.roomGiftRanking(roomId) } }
+        val giftEventsD = async { fetchRoomCall(api) { it.roomGiftEvents(roomId, giftEventsAfter) } }
+        val activeBannersD = async { fetchRoomCall(api) { it.activeBanners() } }
+        val globalBannersD = async { fetchRoomCall(api) { it.globalBanners() } }
+        val joinModeD = async { fetchRoomCall(api) { it.roomJoinMode(roomId) } }
+        val joinRequestsD = async { fetchRoomCall(api) { it.roomJoinRequests(roomId) } }
+        val bgmD = async { fetchRoomCall(api) { it.getRoomBgm(roomId) } }
+        val blacklistD = async { fetchRoomCall(api) { it.roomBlacklist(roomId) } }
+        val luckyGameD = async { fetchRoomCall(api) { it.getLuckyGame(roomId) } }
+        val pouchD = async { fetchRoomCall(api) { it.roomLuckyPouch(roomId) } }
+        val rocketD = async {
+            fetchRoomCall(api) { it.roomRocketRewardStatus(roomId, state.rocketLevel) }
         }
+
+        var current = state
+        var failed = false
+        var firstError: String? = null
+        fun note(code: String?) {
+            if (!failed) {
+                failed = true
+                firstError = code
+            }
+        }
+
+        val members = membersD.await()
+        if (members == null) note(null)
+        else if (!members.ok) note(members.error)
+        else current = current.withMembersApplied(members, userId)
+
+        val controls = controlsD.await()
+        if (controls == null) note(null)
+        else if (!controls.ok) note(controls.error)
+        else current = current.withControlsApplied(controls)
+
+        val settings = settingsD.await()
+        if (settings == null) note(null)
+        else if (!settings.ok) note(settings.error)
+        else current = current.withSettingsApplied(settings)
+
+        val messagesState = messagesD.await()
+        if (messagesState == null) note(null)
+        else if (!messagesState.ok) note(messagesState.error)
+        else current = current.withMessagesApplied(messagesState, userId)
+
+        val ranking = rankingD.await()
+        if (ranking == null) note(null)
+        else if (!ranking.ok) note(ranking.error)
+        else current = current.withGiftRankingApplied(ranking)
+
+        val giftEvents = giftEventsD.await()
+        var nextAfter = giftEventsAfter
+        if (giftEvents == null) note(null)
+        else if (!giftEvents.ok) note(giftEvents.error)
+        else {
+            current = current.withGiftEventsApplied(giftEvents, userId)
+            nextAfter = giftEventsAfter + giftEvents.events.size
+        }
+
+        val activeBanners = activeBannersD.await()
+        val globalBanners = globalBannersD.await()
+        if (activeBanners == null && globalBanners == null) note(null)
+        if (activeBanners != null && !activeBanners.ok) note(activeBanners.error)
+        if (globalBanners != null && !globalBanners.ok) note(globalBanners.error)
+        current = current.withBannersApplied(activeBanners, globalBanners)
+
+        val joinMode = joinModeD.await()
+        if (joinMode == null) note(null)
+        else if (!joinMode.ok) note(joinMode.error)
+        else current = current.withJoinModeApplied(joinMode)
+
+        val joinRequests = joinRequestsD.await()
+        if (joinRequests == null) note(null)
+        else if (!joinRequests.ok) note(joinRequests.error)
+        else current = current.withJoinRequestsApplied(joinRequests)
+
+        val bgm = bgmD.await()
+        if (bgm == null) note(null)
+        else if (!bgm.ok) note(bgm.error)
+        else current = current.withBgmApplied(bgm)
+
+        val blacklist = blacklistD.await()
+        if (blacklist == null) note(null)
+        else if (!blacklist.ok) note(blacklist.error)
+        else current = current.withBlacklistApplied(blacklist)
+
+        val luckyGame = luckyGameD.await()
+        if (luckyGame == null) note(null)
+        else if (!luckyGame.ok) note(luckyGame.error)
+        else current = current.withLuckyGameApplied(luckyGame)
+
+        val pouch = pouchD.await()
+        if (pouch == null) note(null)
+        else if (!pouch.ok) note(pouch.error)
+        else current = current.withPouchApplied(pouch)
+
+        val rocket = rocketD.await()
+        if (rocket == null) note(null)
+        else if (!rocket.ok) note(rocket.error)
+        else current = current.withRocketRewardApplied(rocket)
+
+        RoomSyncResult(current, failed, firstError, nextAfter)
     }
-
-    val members = fetchRoomCall(api) { it.roomMembers(roomId) }
-    if (members == null) note(null)
-    else if (!members.ok) note(members.error)
-    else current = current.withMembersApplied(members, userId)
-
-    val controls = fetchRoomCall(api) { it.roomControls(roomId) }
-    if (controls == null) note(null)
-    else if (!controls.ok) note(controls.error)
-    else current = current.withControlsApplied(controls)
-
-    val settings = fetchRoomCall(api) { it.roomSettings(roomId) }
-    if (settings == null) note(null)
-    else if (!settings.ok) note(settings.error)
-    else current = current.withSettingsApplied(settings)
-
-    val messagesState = fetchRoomCall(api) { it.roomMessagesState(roomId) }
-    if (messagesState == null) note(null)
-    else if (!messagesState.ok) note(messagesState.error)
-    else current = current.withMessagesApplied(messagesState, userId)
-
-    val ranking = fetchRoomCall(api) { it.roomGiftRanking(roomId) }
-    if (ranking == null) note(null)
-    else if (!ranking.ok) note(ranking.error)
-    else current = current.withGiftRankingApplied(ranking)
-
-    val giftEvents = fetchRoomCall(api) { it.roomGiftEvents(roomId, giftEventsAfter) }
-    var nextAfter = giftEventsAfter
-    if (giftEvents == null) note(null)
-    else if (!giftEvents.ok) note(giftEvents.error)
-    else {
-        current = current.withGiftEventsApplied(giftEvents, userId)
-        nextAfter = giftEventsAfter + giftEvents.events.size
-    }
-
-    val activeBanners = fetchRoomCall(api) { it.activeBanners() }
-    val globalBanners = fetchRoomCall(api) { it.globalBanners() }
-    if (activeBanners == null && globalBanners == null) note(null)
-    if (activeBanners != null && !activeBanners.ok) note(activeBanners.error)
-    if (globalBanners != null && !globalBanners.ok) note(globalBanners.error)
-    current = current.withBannersApplied(activeBanners, globalBanners)
-
-    val joinMode = fetchRoomCall(api) { it.roomJoinMode(roomId) }
-    if (joinMode == null) note(null)
-    else if (!joinMode.ok) note(joinMode.error)
-    else current = current.withJoinModeApplied(joinMode)
-
-    val joinRequests = fetchRoomCall(api) { it.roomJoinRequests(roomId) }
-    if (joinRequests == null) note(null)
-    else if (!joinRequests.ok) note(joinRequests.error)
-    else current = current.withJoinRequestsApplied(joinRequests)
-
-    val bgm = fetchRoomCall(api) { it.getRoomBgm(roomId) }
-    if (bgm == null) note(null)
-    else if (!bgm.ok) note(bgm.error)
-    else current = current.withBgmApplied(bgm)
-
-    val blacklist = fetchRoomCall(api) { it.roomBlacklist(roomId) }
-    if (blacklist == null) note(null)
-    else if (!blacklist.ok) note(blacklist.error)
-    else current = current.withBlacklistApplied(blacklist)
-
-    val luckyGame = fetchRoomCall(api) { it.getLuckyGame(roomId) }
-    if (luckyGame == null) note(null)
-    else if (!luckyGame.ok) note(luckyGame.error)
-    else current = current.withLuckyGameApplied(luckyGame)
-
-    val pouch = fetchRoomCall(api) { it.roomLuckyPouch(roomId) }
-    if (pouch == null) note(null)
-    else if (!pouch.ok) note(pouch.error)
-    else current = current.withPouchApplied(pouch)
-
-    val rocket = fetchRoomCall(api) { it.roomRocketRewardStatus(roomId, current.rocketLevel) }
-    if (rocket == null) note(null)
-    else if (!rocket.ok) note(rocket.error)
-    else current = current.withRocketRewardApplied(rocket)
-
-    return RoomSyncResult(current, failed, firstError, nextAfter)
 }

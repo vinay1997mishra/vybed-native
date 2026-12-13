@@ -24,12 +24,14 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -45,6 +47,7 @@ import com.vybed.app.ui.games.LocalLudoScreen
 import com.vybed.app.ui.games.LudoPlayerChooser
 import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
+import com.vybed.app.ui.h5.H5WebViewWarmUp
 import com.vybed.app.ui.navigation.NavGuard
 import com.vybed.app.ui.theme.VybeDColors
 import androidx.activity.compose.BackHandler
@@ -122,6 +125,10 @@ fun GamesScreen(
     onOpenRoomById: ((String) -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf<GameOpen?>(null) }
+    // Warm the WebView engine now (games list), so tapping an H5
+    // game does not pay first-WebView Chromium init on open.
+    val warmContext = LocalContext.current
+    LaunchedEffect(Unit) { H5WebViewWarmUp.warm(warmContext) }
     var ludoPlayers by remember { mutableStateOf<Int?>(null) }
     // H5 game overlay (Batch 2 part 4): the web version of a game
     // plays in the 75% bottom overlay over the room (Flutter

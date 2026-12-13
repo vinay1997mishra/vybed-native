@@ -45,6 +45,7 @@ fun VideoGiftView(
     url: String,
     modifier: Modifier = Modifier,
     onLoadFailed: () -> Unit = {},
+    onReady: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val player = remember {
@@ -55,10 +56,16 @@ fun VideoGiftView(
     }
 
     val currentOnLoadFailed by rememberUpdatedState(onLoadFailed)
+    val currentOnReady by rememberUpdatedState(onReady)
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 currentOnLoadFailed()
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                // Visual actually on screen: overlay timer starts now.
+                if (playbackState == Player.STATE_READY) currentOnReady()
             }
         }
         player.addListener(listener)
