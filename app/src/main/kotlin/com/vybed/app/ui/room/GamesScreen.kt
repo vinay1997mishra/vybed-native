@@ -46,6 +46,8 @@ import com.vybed.app.ui.games.GreedyGirlScreen
 import com.vybed.app.ui.games.LocalLudoScreen
 import com.vybed.app.ui.games.LudoPlayerChooser
 import com.vybed.app.ui.h5.AviatorGameBridge
+import com.vybed.app.ui.h5.Lucky777GameBridge
+import com.vybed.app.ui.wallet.RechargeBottomSheet
 import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.h5.H5WebViewWarmUp
@@ -70,6 +72,8 @@ private enum class GameOpen {
     H5_CHESS, H5_LUDO, H5_UNO,
     /** Aviator (2026-12-13) — shared H5 + window.a game bridge. */
     H5_AVIATOR,
+    /** Lucky 777 (2026-12-14) — shared H5 + window.a game bridge. */
+    H5_LUCKY777,
 }
 
 private val RoomGames: List<RoomGame> = listOf(
@@ -80,6 +84,7 @@ private val RoomGames: List<RoomGame> = listOf(
     RoomGame("Girls Party", "Pick the winning girl — 35s rounds", "\uD83D\uDC83", GameOpen.GIRLS_PARTY),
     RoomGame("Greedy Girl", "Greedy girl rounds — 35s rounds", "\uD83D\uDC83", GameOpen.GREEDY_GIRL),
     RoomGame("Aviator", "Crash game — bet from 5,000 coins", "\u2708\uFE0F", GameOpen.H5_AVIATOR),
+    RoomGame("Lucky 777", "Slot game — spin and win coins", "\uD83C\uDFA0", GameOpen.H5_LUCKY777),
     RoomGame("Fruit Party", "Spin the fruits — 30s rounds", "\uD83C\uDF52", GameOpen.FRUIT_PARTY),
     RoomGame("Lucky Number", "777 — 10 seats, 60s to join", "7\uFE0F\u20E3", GameOpen.LUCKY_NUMBER),
     RoomGame("Lucky Pouch", "Red pocket for the room", "\uD83E\uDDE7", GameOpen.LUCKY_POUCH),
@@ -151,13 +156,26 @@ fun GamesScreen(
     // backend client + wallet. Only handed to the aviator page.
     val aviatorBridge = remember(appState) { AviatorGameBridge(appState) }
 
+    // Lucky 777 bridge (window.a): same pattern. `open_recharge`
+    // flips this state and the recharge bottom sheet slides up
+    // DIRECTLY over the game — no full page, no confirm popup
+    // in between (Mr. Wrong, 2026-12-14).
+    val showRechargeSheet = remember { mutableStateOf(false) }
+    val lucky777Bridge = remember(appState) {
+        Lucky777GameBridge(appState) { showRechargeSheet.value = true }
+    }
+
     val fullGame = h5Full
     if (fullGame != null) {
-        H5Screen(
+        Box(modifier = Modifier.fillMaxSize()) {
+            H5Screen(
             title = H5Pages.titleFor(fullGame.first),
             url = H5Pages.urlFor(fullGame.first, fullGame.second),
             navGuard = navGuard,
-            onBack = { h5Full = null },
+            onBack = {
+                showRechargeSheet.value = false
+                h5Full = null
+            },
             // Banner bridge only on the Ludo pages (board + lobby).
             onOpenRoomById = if (fullGame.first.startsWith("ludo")) {
                 onOpenRoomById
@@ -169,7 +187,21 @@ fun GamesScreen(
             } else {
                 null
             },
+            lucky777Bridge = if (fullGame.first == "lucky777") {
+                lucky777Bridge
+            } else {
+                null
+            },
         )
+        // Recharge bottom sheet over the game (open_recharge):
+        // slides up from the bottom, swipe/scrim/back closes just
+        // the sheet and the game stays right there.
+        if (showRechargeSheet.value) {
+            RechargeBottomSheet(
+                onDismiss = { showRechargeSheet.value = false },
+            )
+        }
+        }
         return
     }
 
@@ -286,6 +318,13 @@ fun GamesScreen(
                                         // ride the window.a bridge (app
                                         // auth), never a page token.
                                         GameOpen.H5_AVIATOR -> h5Full = "aviator" to mapOf(
+                                            "room" to roomId,
+                                            "user" to (userId ?: ""),
+                                        )
+                                        // Lucky 777 (2026-12-14): same
+                                        // full-screen H5 + bridge as
+                                        // Aviator, right after it.
+                                        GameOpen.H5_LUCKY777 -> h5Full = "lucky777" to mapOf(
                                             "room" to roomId,
                                             "user" to (userId ?: ""),
                                         )

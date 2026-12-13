@@ -742,6 +742,18 @@ class FakeBackendApi : BackendApi {
         return null
     }
 
+    override suspend fun lucky777State(): JsonElement? {
+        return null
+    }
+
+    override suspend fun lucky777Spin(amount: Long, requestId: String): JsonElement? {
+        return null
+    }
+
+    override suspend fun lucky777MySpins(): JsonElement? {
+        return null
+    }
+
     override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? {
         return null
     }

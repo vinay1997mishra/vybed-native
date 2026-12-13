@@ -1224,3 +1224,19 @@ data class AviatorCashoutRequest(
     @SerialName("request_id")
     val requestId: String,
 )
+
+// ---------------------------------------------------------------------------
+// Lucky 777 (2026-12-14) — slot game, coins. Responses are passed
+// through to the H5 page as raw JSON (see BackendApi.lucky777State
+// etc.), so only the request shape lives here.
+// ---------------------------------------------------------------------------
+
+/** `POST /api/games/lucky777/spin` request: `{amount, request_id}`. */
+@Serializable
+data class Lucky777SpinRequest(
+    @SerialName("amount")
+    val amount: Long,
+    /** Dedup key: a retry of the same attempt MUST reuse the same id. */
+    @SerialName("request_id")
+    val requestId: String,
+)

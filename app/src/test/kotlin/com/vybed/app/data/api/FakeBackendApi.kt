@@ -956,6 +956,24 @@ class FakeBackendApi : BackendApi {
         return handlers["aviatorCashout"]?.invoke(listOf(requestId)) as JsonElement?
     }
 
+    override suspend fun lucky777State(): JsonElement? {
+        record("lucky777State")
+        @Suppress("UNCHECKED_CAST")
+        return handlers["lucky777State"]?.invoke(emptyList()) as JsonElement?
+    }
+
+    override suspend fun lucky777Spin(amount: Long, requestId: String): JsonElement? {
+        record("lucky777Spin", amount, requestId)
+        @Suppress("UNCHECKED_CAST")
+        return handlers["lucky777Spin"]?.invoke(listOf(amount, requestId)) as JsonElement?
+    }
+
+    override suspend fun lucky777MySpins(): JsonElement? {
+        record("lucky777MySpins")
+        @Suppress("UNCHECKED_CAST")
+        return handlers["lucky777MySpins"]?.invoke(emptyList()) as JsonElement?
+    }
+
     override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? {
         record("ludoState", roomId, playerCount, colorPair)
         @Suppress("UNCHECKED_CAST")
