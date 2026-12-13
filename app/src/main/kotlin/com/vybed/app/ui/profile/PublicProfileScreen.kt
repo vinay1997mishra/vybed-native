@@ -283,23 +283,29 @@ fun PublicProfileScreen(
                     // VIP18 gold-to-red gradient); white below VIP5.
                     val nameGradient = VipData.nameGradientArgbForLevel(vipLevel)
                     val nameColour = VipData.nameColourArgbForLevel(vipLevel)
-                    Text(
-                        text = name,
-                        style = TextStyle(
-                            brush = nameGradient?.let { stops ->
-                                Brush.horizontalGradient(stops.map { Color(it) })
-                            },
-                            color = if (nameGradient == null) {
-                                nameColour?.let { Color(it) } ?: Color.White
-                            } else {
-                                Color.Unspecified
-                            },
+                    if (nameGradient != null) {
+                        Text(
+                            text = name,
+                            style = TextStyle(
+                                brush = Brush.horizontalGradient(
+                                    nameGradient.map { Color(it) },
+                                ),
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Black,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        Text(
+                            text = name,
+                            color = nameColour?.let { Color(it) } ?: Color.White,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Black,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     val publicId = publicIdDisplay(profile.publicId, data.isIdHidden, data.isSelf)
                     if (publicId.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(2.dp))
