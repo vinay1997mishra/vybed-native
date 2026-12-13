@@ -254,27 +254,55 @@ object H5Pages {
     )
 
     /**
+     * Hourly cache bucket `yyyyMMddHH` (UTC). H5 pages used to open
+     * on a FIXED URL with `LOAD_DEFAULT`, so a bucket object served
+     * with a long `Expires` could keep the WebView on a stale copy
+     * (Greedy purana design, 2026-12-14). Appending `&t=<bucket>`
+     * keeps the HTTP cache fast inside the same hour (same URL) and
+     * forces a fresh fetch at most one hour after an H5 update.
+     */
+    fun hourlyBucket(nowMs: Long = System.currentTimeMillis()): String =
+        java.text.SimpleDateFormat("yyyyMMddHH", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(java.util.Date(nowMs))
+
+    /** [url] with `t=<hourly bucket>` appended (never duplicated). */
+    fun withHourlyBucket(url: String, bucket: String = hourlyBucket()): String {
+        if (Regex("[?&]t=").containsMatchIn(url)) return url
+        val sep = if (url.contains("?")) "&" else "?"
+        return "$url${sep}t=$bucket"
+    }
+
+    /**
      * Shared-bucket URL for a [gcloudPages] path:
      * bucket + path + `?app=native&api=<encoded GCloud API base>`,
-     * plus [extraParams] (URL-encoded, e.g. `room` / `user`).
+     * plus [extraParams] (URL-encoded, e.g. `room` / `user`) and the
+     * hourly cache bucket `&t=` (see [hourlyBucket]).
      * Pure string building — no Android class, unit-tested.
      */
-    fun gcloudUrl(pagePath: String, extraParams: Map<String, String> = emptyMap()): String {
+    fun gcloudUrl(
+        pagePath: String,
+        extraParams: Map<String, String> = emptyMap(),
+        bucket: String = hourlyBucket(),
+    ): String {
         val base = H5_BUCKET_BASE + pagePath.removePrefix("/") +
             "?app=native&api=" + GCLOUD_API_ENCODED
-        if (extraParams.isEmpty()) return base
+        if (extraParams.isEmpty()) return withHourlyBucket(base, bucket)
         val extra = extraParams.entries.joinToString("&") { (key, value) ->
             java.net.URLEncoder.encode(key, Charsets.UTF_8).replace("+", "%20") + "=" +
                 java.net.URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
         }
-        return "$base&$extra"
+        return withHourlyBucket("$base&$extra", bucket)
     }
 
     /** Real H5 URL for [key]; unknown keys fall back to the H5 root. */
-    fun urlFor(key: String): String =
-        gcloudPages[key]?.let { gcloudUrl(it) }
-            ?: urls[key]?.let { AppContext.withNativeAppParam(it) }
-            ?: AppContext.withNativeAppParam(H5_BUCKET_BASE + "room-events.html")
+    fun urlFor(key: String, bucket: String = hourlyBucket()): String =
+        gcloudPages[key]?.let { gcloudUrl(it, bucket = bucket) }
+            ?: withHourlyBucket(
+                urls[key]?.let { AppContext.withNativeAppParam(it) }
+                    ?: AppContext.withNativeAppParam(H5_BUCKET_BASE + "room-events.html"),
+                bucket,
+            )
 
     /**
      * Real H5 URL for [key] with extra query params (the game
@@ -283,19 +311,23 @@ object H5Pages {
      * comment). Blank values are skipped; unknown keys fall back
      * to the H5 root with the params still appended.
      */
-    fun urlFor(key: String, params: Map<String, String>): String {
+    fun urlFor(
+        key: String,
+        params: Map<String, String>,
+        bucket: String = hourlyBucket(),
+    ): String {
         val clean = params.filter { it.key.isNotBlank() && it.value.isNotBlank() }
         val pagePath = gcloudPages[key]
-        if (pagePath != null) return gcloudUrl(pagePath, clean)
+        if (pagePath != null) return gcloudUrl(pagePath, clean, bucket)
         val base = urls[key]?.let { AppContext.withNativeAppParam(it) }
             ?: AppContext.withNativeAppParam(H5_BUCKET_BASE + "room-events.html")
-        if (clean.isEmpty()) return base
+        if (clean.isEmpty()) return withHourlyBucket(base, bucket)
         val sep = if (base.contains("?")) "&" else "?"
         val extra = clean.entries.joinToString("&") { (k, v) ->
             java.net.URLEncoder.encode(k, Charsets.UTF_8).replace("+", "%20") + "=" +
                 java.net.URLEncoder.encode(v, Charsets.UTF_8).replace("+", "%20")
         }
-        return "$base$sep$extra"
+        return withHourlyBucket("$base$sep$extra", bucket)
     }
 
     /**
@@ -307,7 +339,11 @@ object H5Pages {
      * carousel sent no page (or a bare slug), the URL is built from
      * the target slug instead.
      */
-    fun roomEventsUrl(target: String, eventPage: String?): String {
+    fun roomEventsUrl(
+        target: String,
+        eventPage: String?,
+        bucket: String = hourlyBucket(),
+    ): String {
         val base = "https://storage.googleapis.com/darkvibex-h5/"
         val raw = eventPage?.trim().orEmpty()
         if (raw.isNotEmpty()) {
@@ -315,12 +351,18 @@ object H5Pages {
             // missing/invalid/other-app `?app=` is forced to this
             // app before it can load or make any request.
             if (raw.startsWith("http://") || raw.startsWith("https://")) {
-                return AppContext.withNativeAppParam(raw)
+                return withHourlyBucket(AppContext.withNativeAppParam(raw), bucket)
             }
-            return AppContext.withNativeAppParam(base + raw.removePrefix("/"))
+            return withHourlyBucket(
+                AppContext.withNativeAppParam(base + raw.removePrefix("/")),
+                bucket,
+            )
         }
-        return base + "room-events.html?event=" +
-            android.net.Uri.encode(target.trim()) + "&app=native"
+        return withHourlyBucket(
+            base + "room-events.html?event=" +
+                android.net.Uri.encode(target.trim()) + "&app=native",
+            bucket,
+        )
     }
 
     /** Header title for [key]; unknown keys show the key itself. */
@@ -519,8 +561,12 @@ fun H5Screen(
                             // repeat opens (HTTP cache), load images
                             // eagerly, and let game audio start
                             // without an extra tap. LOAD_DEFAULT
-                            // keeps fresh HTML when the server says
-                            // so — no stale game pages.
+                            // alone can hold a stale page when the
+                            // bucket sends a long Expires — the
+                            // hourly `&t=` bucket in the URL (see
+                            // H5Pages.hourlyBucket) is what bounds
+                            // staleness to at most one hour while
+                            // same-hour opens stay cached/fast.
                             settings.cacheMode =
                                 android.webkit.WebSettings.LOAD_DEFAULT
                             settings.loadsImagesAutomatically = true
