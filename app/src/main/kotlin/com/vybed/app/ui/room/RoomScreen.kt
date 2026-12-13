@@ -579,9 +579,10 @@ fun RoomScreen(
 
     // Mic publish fail (retry ke baad bhi) ek baar chhote generic
     // notice me dikhta hai — bada technical error kabhi nahi.
-    LaunchedEffect(voiceError) {
-        if (voiceError != null) {
-            notice(voiceError)
+    val micError = voiceError
+    LaunchedEffect(micError) {
+        if (micError != null) {
+            notice(micError)
             voiceController?.dismissVoiceError()
         }
     }
