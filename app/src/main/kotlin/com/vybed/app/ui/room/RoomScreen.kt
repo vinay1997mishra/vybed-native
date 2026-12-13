@@ -45,8 +45,10 @@ import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
@@ -59,7 +61,11 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -82,6 +88,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
@@ -529,6 +536,8 @@ fun RoomScreen(
             // Room Owner Panel — the tile itself is owner-only (filtered
             // in RoomToolsPanel); the panel re-checks ownership too.
             RoomTool.OWNER_PANEL -> sheet = RoomSheet.OWNER_PANEL
+            RoomTool.BGM -> sheet = RoomSheet.BGM
+            RoomTool.PHOTO -> imagePicker.launch("image/*")
         }
     }
 
@@ -603,9 +612,9 @@ fun RoomScreen(
                                 imageUrl = ApiOrigin.fileUrlForKey(room.avatarKey)
                                     .takeIf { it.isNotBlank() },
                                 displayName = uiState.roomName,
-                                modifier = Modifier.size(40.dp),
+                                modifier = Modifier.size(44.dp),
                                 fontSize = 17.sp,
-                                shape = RoundedCornerShape(10.dp),
+                                shape = CircleShape,
                                 contentDescription = "Room picture",
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -620,21 +629,16 @@ fun RoomScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    // Heart-wings tag (screenshot jaisa).
-                                    Text(text = "💖", fontSize = 16.sp, maxLines = 1)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.Home,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.65f),
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
                                     Text(
-                                        text = "UID:" + room.roomNumber
-                                            .trimStart('0').ifEmpty { "0" },
+                                        text = "ID " + room.roomNumber
+                                            .trimStart('0').ifEmpty { "0" } +
+                                            " \u2022 " + when {
+                                                uiState.roomMode.contains("game", true) -> "Game Room"
+                                                uiState.roomMode.contains("live", true) -> "Live Room"
+                                                else -> "Voice Room"
+                                            },
                                         color = Color.White.copy(alpha = 0.65f),
                                         fontSize = 12.sp,
                                         maxLines = 1,
@@ -664,20 +668,23 @@ fun RoomScreen(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         HeaderCircleButton(
-                            icon = Icons.Default.Flag,
-                            description = "Report room",
-                            onClick = { sheet = RoomSheet.REPORT },
+                            icon = if (uiState.soundMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                            description = "Room sound",
+                            tint = Color(0xFF9B7BFF),
+                            onClick = { viewModel.toggleSound() },
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         HeaderCircleButton(
                             icon = Icons.Default.IosShare,
                             description = "Share room",
+                            tint = Color(0xFF9B7BFF),
                             onClick = { showSharing = true },
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         HeaderCircleButton(
                             icon = Icons.Default.PowerSettingsNew,
                             description = "Leave room",
+                            tint = Color(0xFF9B7BFF),
                             onClick = onClose,
                         )
                     }
@@ -694,60 +701,67 @@ fun RoomScreen(
                             onClick = { onMinimize?.invoke() },
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        HeaderCircleButton(
-                            icon = Icons.Default.EmojiEvents,
-                            description = "Gift ranking",
-                            size = 34.dp,
-                            iconSize = 19.dp,
-                            tint = VybeDColors.Gold,
-                            onClick = { showRanking = true },
-                        )
-                        if (uiState.announcement.isNotBlank()) {
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = uiState.announcement,
-                                color = VybeDColors.Gold,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                        // Online count pill: owner avatar + person + number.
-                        UserAvatar(
-                            imageUrl = ApiOrigin.fileUrlForKey(
-                                uiState.memberCosmetics[room.ownerUserId]?.avatarKey,
-                            ).takeIf { it.isNotBlank() },
-                            displayName = room.ownerName,
-                            modifier = Modifier.size(30.dp),
-                            fontSize = 13.sp,
-                            shape = CircleShape,
-                            contentDescription = "Room owner",
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        // Ranking pills (Tinni jaisa): trophy total,
+                        // fire, daily ranking — tap = gift ranking.
+                        val roomGiftTotal = receivedCoinsByUser.values.sum()
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(Color.White.copy(alpha = 0.92f))
-                                .padding(start = 7.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                                .background(Color(0xFF1B1038).copy(alpha = 0.9f))
+                                .border(1.dp, Color(0xFF5B439E), RoundedCornerShape(50))
+                                .clickable { showRanking = true }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = "Online",
-                                tint = Color(0xFF555555),
-                                modifier = Modifier.size(17.dp),
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = VybeDColors.Gold, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(formatReceivedCoins(roomGiftTotal), color = Color(0xFFB79CFF), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF1B1038).copy(alpha = 0.9f))
+                                .border(1.dp, Color(0xFF5B439E), RoundedCornerShape(50))
+                                .clickable { showRanking = true }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("\uD83D\uDD25", fontSize = 12.sp, maxLines = 1)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(formatReceivedCoins(roomGiftTotal), color = Color(0xFFB79CFF), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF1B1038).copy(alpha = 0.9f))
+                                .border(1.dp, Color(0xFF5B439E), RoundedCornerShape(50))
+                                .clickable { showRanking = true }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = Color(0xFF9B7BFF), modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = room.online.toString(),
-                                color = Color(0xFF333333),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
+                                if (roomGiftTotal > 0L) "Daily ranking" else "No ranking yet",
+                                color = Color(0xFFB79CFF), fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold, maxLines = 1,
                             )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        // Online count pill (dark, Tinni jaisa).
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF1B1038).copy(alpha = 0.9f))
+                                .border(1.dp, Color(0xFF5B439E), RoundedCornerShape(50))
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.Person, contentDescription = "Online", tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(room.online.toString(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                         }
                     }
                 }
@@ -908,6 +922,34 @@ fun RoomScreen(
                     onSeatTap = ::onSeatTap,
                 )
 
+                // Announcement bar (Tinni jaisa): dark bar, tap =
+                // room settings jahan announcement set hota hai.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 6.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF2A1F12).copy(alpha = 0.92f))
+                        .clickable { openSettings(RoomSettingsSection.GENERAL) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = uiState.announcement.ifBlank {
+                            "Set room announcements of \u2265 20 words"
+                        },
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (uiState.announcement.isBlank()) {
+                        Text("+16200", color = Color(0xFF35D6FF), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    }
+                }
+
                 // ---- (c) Chat area: placeholder messages + typing box ----
                 // Extracted (RoomChatList): keyed by message id, so a new
                 // line appends without re-laying out the old ones, and a
@@ -978,88 +1020,62 @@ fun RoomScreen(
                         }
                     }
                 }
+                // ---- Bottom bar (Tinni jaisa): Type a message pill
+                // + emoji / mic / gift / mail / grid, ek hi row me.
+                // Photo, BGM aur baaki sab grid (tools) me milte hain;
+                // draft likha ho to mail ki jagah send dikhta hai.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                        .background(VybeDColors.PurpleMid.copy(alpha = 0.92f))
+                        .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { imagePicker.launch("image/*") }) {
-                        Icon(
-                            imageVector = Icons.Default.Image,
-                            contentDescription = "Send a photo",
-                            tint = VybeDColors.Gold,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
-                        placeholder = { Text("Type a message…", color = VybeDColors.Muted) },
+                        placeholder = { Text("Type a message", color = VybeDColors.Muted) },
                         singleLine = true,
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .weight(1f)
                             .onFocusChanged { chatInputFocused = it.isFocused },
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(onClick = ::sendDraft) {
+                    IconButton(onClick = { sheet = RoomSheet.EMOJI }) {
+                        Icon(Icons.Default.EmojiEmotions, contentDescription = "Emoji", tint = Color.White, modifier = Modifier.size(26.dp))
+                    }
+                    IconButton(onClick = { viewModel.toggleMute() }) {
                         Icon(
-                            imageVector = Icons.Default.Send,
-                            contentDescription = "Send message",
-                            tint = VybeDColors.Gold,
+                            if (uiState.muted) Icons.Default.MicOff else Icons.Default.Mic,
+                            contentDescription = if (uiState.muted) "Unmute" else "Mute",
+                            tint = if (uiState.muted) VybeDColors.Danger else Color.White,
                             modifier = Modifier.size(26.dp),
                         )
                     }
+                    IconButton(onClick = {
+                        giftInitialTab = GiftCategory.POPULAR
+                        sheet = RoomSheet.GIFT
+                    }) {
+                        Icon(Icons.Default.CardGiftcard, contentDescription = "Gift", tint = VybeDColors.GoldBright, modifier = Modifier.size(28.dp))
+                    }
+                    if (draft.isNotBlank()) {
+                        IconButton(onClick = ::sendDraft) {
+                            Icon(Icons.Default.Send, contentDescription = "Send message", tint = Color.White, modifier = Modifier.size(25.dp))
+                        }
+                    } else {
+                        IconButton(onClick = { sheet = RoomSheet.MESSAGES }) {
+                            Icon(Icons.Default.Email, contentDescription = "Messages", tint = Color.White, modifier = Modifier.size(25.dp))
+                        }
+                    }
+                    IconButton(onClick = { sheet = RoomSheet.TOOLS }) {
+                        Icon(Icons.Default.GridView, contentDescription = "More tools", tint = Color.White, modifier = Modifier.size(25.dp))
+                    }
                 }
-
-                // ---- BGM mini player bar (Batch 2 part 3, Flutter
-                // `room_screen.dart:14967`) — shows only while a BGM
-                // track is loaded; tap opens the BGM panel.
+                // BGM mini player bar (gaana bajte hi dikhta hai).
                 BgmMiniPlayerBar(
                     viewModel = viewModel,
                     onOpenPanel = { sheet = RoomSheet.BGM },
                 )
-
-                // ---- (d) Bottom bar: mic / gift / emoji / BGM / more ----
-                // All five buttons open real panels (local only).
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(VybeDColors.PurpleMid)
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RoomBottomButton(
-                        label = if (uiState.muted) "Muted" else "Mic",
-                        icon = if (uiState.muted) Icons.Default.MicOff else Icons.Default.Mic,
-                        tint = if (uiState.muted) VybeDColors.Danger else VybeDColors.Gold,
-                        onClick = { viewModel.toggleMute() },
-                    )
-                    RoomBottomButton(
-                        label = "Gift",
-                        icon = Icons.Default.CardGiftcard,
-                        onClick = {
-                            giftInitialTab = GiftCategory.POPULAR
-                            sheet = RoomSheet.GIFT
-                        },
-                    )
-                    RoomBottomButton(
-                        label = "Emoji",
-                        icon = Icons.Default.EmojiEmotions,
-                        onClick = { sheet = RoomSheet.EMOJI },
-                    )
-                    RoomBottomButton(
-                        label = "BGM",
-                        icon = Icons.Default.MusicNote,
-                        onClick = { sheet = RoomSheet.BGM },
-                    )
-                    RoomBottomButton(
-                        label = "More",
-                        icon = Icons.Default.MoreHoriz,
-                        onClick = { sheet = RoomSheet.TOOLS },
-                    )
-                }
             }
 
             // ---- (e) Floating Games button (F7): NOT mid-screen any
@@ -1100,19 +1116,35 @@ fun RoomScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                     }
+                    // Rocket (Tinni jaisa, right side): tap = rocket.
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(VybeDColors.Gold)
+                            .size(48.dp)
+                            .clickable { sheet = RoomSheet.ROCKET },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RocketLaunch,
+                            contentDescription = "Rocket",
+                            tint = Color(0xFF35D6FF),
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    // Gamepad (Tinni jaisa): safed gamepad, gold dice nahi.
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White)
                             .clickable { showGames = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Casino,
+                            imageVector = Icons.Default.SportsEsports,
                             contentDescription = "Games",
-                            tint = Color.Black,
-                            modifier = Modifier.size(28.dp),
+                            tint = Color(0xFF2A2140),
+                            modifier = Modifier.size(36.dp),
                         )
                     }
                 }
@@ -1654,7 +1686,8 @@ private fun HeaderCircleButton(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.42f))
+            .background(Color(0xFF241447).copy(alpha = 0.85f))
+            .border(1.5.dp, Color(0xFF7B5CFF), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1695,6 +1728,7 @@ private fun SeatGrid(
         items((0 until seatCount).toList(), key = { it }) { index ->
             val occupantId = seatedList.getOrNull(index)
             SeatTile(
+                seatNumber = index + 1,
                 size = seatSize,
                 occupantName = occupantId?.let { seatName(it) },
                 isMine = index == mySeatIndex,
@@ -1971,6 +2005,7 @@ fun seatSizeDp(seatCount: Int): Dp = when {
  */
 @Composable
 private fun SeatTile(
+    seatNumber: Int = 1,
     size: Dp,
     occupantName: String?,
     isMine: Boolean,
@@ -2041,6 +2076,7 @@ private fun SeatTile(
         Box(
             modifier = Modifier
                 .size(size)
+                .alpha(if (isLocked) 0.4f else 1f)
                 .clip(CircleShape)
                 .background(
                     if (occupantName != null) {
@@ -2050,13 +2086,13 @@ private fun SeatTile(
                     },
                 )
                 .border(
-                    width = if (isMine || vipLevel > 0) 2.dp else 1.dp,
-                    color = if (isMine || vipLevel > 0) {
+                    // Cyan glow ring (Tinni jaisa) har seat par;
+                    // VIP seat par gold ring rehta hai.
+                    width = if (isMine || vipLevel > 0) 2.dp else 1.5.dp,
+                    color = if (vipLevel > 0) {
                         VybeDColors.Gold
-                    } else if (occupantName != null) {
-                        VybeDColors.Gold.copy(alpha = 0.35f)
                     } else {
-                        VybeDColors.Gold.copy(alpha = 0.25f)
+                        Color(0xFF35D6FF)
                     },
                     shape = CircleShape,
                 ),
@@ -2141,8 +2177,8 @@ private fun SeatTile(
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = "Empty seat — tap to sit",
-                    tint = VybeDColors.Gold,
-                    modifier = Modifier.size(22.dp),
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
                 )
             }
         }
@@ -2178,11 +2214,11 @@ private fun SeatTile(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = occupantName ?: if (isLocked) "Locked" else "Empty",
+            text = occupantName ?: "No.$seatNumber",
             color = VipData.nameColourArgbForLevel(vipLevel)?.let { Color(it) }
                 ?: VipData.nameGradientArgbForLevel(vipLevel)?.firstOrNull()?.let { Color(it) }
-                ?: if (isMine) VybeDColors.Gold else VybeDColors.Muted,
-            fontSize = 10.sp,
+                ?: if (isMine) VybeDColors.Gold else Color.White,
+            fontSize = 11.sp,
             fontWeight = if (isMine) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

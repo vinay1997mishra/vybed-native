@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MarkChatUnread
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Settings
@@ -94,6 +95,8 @@ enum class RoomTool(val label: String) {
     // here, owner-only — a non-owner never sees this tile (filtered
     // out below when `viewModel.isRoomOwner` is false).
     OWNER_PANEL("Owner panel"),
+    BGM("BGM"),
+    PHOTO("Photo"),
 }
 
 /**
@@ -136,6 +139,8 @@ fun RoomToolsPanel(
         // Never rendered (the tile shows a crown, like Red Pocket's
         // envelope) — the branch only keeps the `when` exhaustive.
         RoomTool.OWNER_PANEL -> Icons.Default.Shield
+        RoomTool.BGM -> Icons.Default.MusicNote
+        RoomTool.PHOTO -> Icons.Default.Image
     }
 
     fun subtextFor(tool: RoomTool): String? = when (tool) {
