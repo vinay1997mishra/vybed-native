@@ -31,6 +31,13 @@ class BgmPlayer(context: Context) {
     /** Fires when the playlist ends (repeat OFF). */
     var onEnded: (() -> Unit)? = null
 
+    /**
+     * Fires with embedded lyrics (ID3 USLT) when the song file carries
+     * them — stage lyrics ke liye. Gaane me lyrics na hon to kabhi
+     * fire nahi hota.
+     */
+    var onLyrics: ((String) -> Unit)? = null
+
     private var loadedSongs: List<BgmSong> = emptyList()
     private var loadedIndex: Int = -1
 
@@ -41,6 +48,32 @@ class BgmPlayer(context: Context) {
                 if (index >= 0 && index != loadedIndex) {
                     loadedIndex = index
                     onTrackChanged?.invoke(index)
+                }
+            }
+
+            override fun onMetadata(metadata: androidx.media3.common.Metadata) {
+                // USLT (embedded lyrics) reflection se padhte hain —
+                // frame class par compile-time bandhan nahi.
+                runCatching {
+                    for (i in 0 until metadata.length()) {
+                        val entry = metadata.get(i)
+                        val id = runCatching {
+                            entry.javaClass.getMethod("getId").invoke(entry) as? String
+                        }.getOrNull()
+                        if (id != "USLT") continue
+                        val values = runCatching {
+                            entry.javaClass.getMethod("getValues").invoke(entry)
+                        }.getOrNull()
+                        val text = when (values) {
+                            is List<*> -> values.filterIsInstance<String>()
+                                .maxByOrNull { it.length }
+                            else -> runCatching {
+                                entry.javaClass.getMethod("getText")
+                                    .invoke(entry) as? String
+                            }.getOrNull()
+                        }
+                        if (!text.isNullOrBlank()) onLyrics?.invoke(text)
+                    }
                 }
             }
 
@@ -97,6 +130,13 @@ class BgmPlayer(context: Context) {
             BgmRepeat.ONE -> Player.REPEAT_MODE_ONE
         }
     }
+
+    /** Abhi ki position (ms) — stage lyrics timing ke liye. */
+    fun currentPositionMs(): Long = player.currentPosition.coerceAtLeast(0L)
+
+    /** Gaane ki lambai (ms), na pata ho to 0. */
+    fun durationMs(): Long =
+        player.duration.takeIf { it > 0 } ?: 0L
 
     fun release() {
         player.release()
