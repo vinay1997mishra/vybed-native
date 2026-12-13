@@ -18,6 +18,9 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -489,48 +492,97 @@ private fun RechargeSheet(onPackTap: () -> Unit, onDismiss: () -> Unit) {
                 fontWeight = FontWeight.Bold,
             )
         },
-        text = {
-            Column {
-                Text(
-                    text = "Coming Soon — Play Billing comes later. No purchase is possible yet.",
-                    color = VybeDColors.Gold,
-                    fontSize = 13.sp,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                RECHARGE_PACKS.forEach { (price, coins) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(VybeDColors.PurpleMid)
-                            .clickable(onClick = onPackTap)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = price,
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Black,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = coins,
-                            color = VybeDColors.Gold,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-            }
-        },
+        text = { RechargePacksContent(onPackTap) },
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Close", color = VybeDColors.Gold, fontWeight = FontWeight.Bold)
             }
         },
     )
+}
+
+/** The recharge packs list shared by the dialog and the bottom sheet. */
+@Composable
+private fun RechargePacksContent(onPackTap: () -> Unit) {
+    Column {
+        Text(
+            text = "Coming Soon — Play Billing comes later. No purchase is possible yet.",
+            color = VybeDColors.Gold,
+            fontSize = 13.sp,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        RECHARGE_PACKS.forEach { (price, coins) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(VybeDColors.PurpleMid)
+                    .clickable(onClick = onPackTap)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = price,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = coins,
+                    color = VybeDColors.Gold,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+/**
+ * Recharge as a bottom sheet (2026-12-14, Lucky 777 `open_recharge`):
+ * the recharge page slides up DIRECTLY from the bottom over the game
+ * — no full page, no popup/confirm in between. Swipe-down, scrim tap
+ * and system back close just the sheet. Same packs + Coming Soon
+ * notice as the wallet dialog; no billing call anywhere.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RechargeBottomSheet(onDismiss: () -> Unit) {
+    var notice by remember { mutableStateOf<String?>(null) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = VybeDColors.PurpleMid,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
+            Text(
+                "Recharge Gift Pack",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            RechargePacksContent(
+                onPackTap = { notice = "Coming soon — Play Billing comes later." },
+            )
+            notice?.let { text ->
+                Text(
+                    text = text,
+                    color = VybeDColors.Gold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
 }
 
 @Composable

@@ -164,6 +164,7 @@ object H5Pages {
         "girls-party" to "girls-party.html",
         "greedy-girl" to "greedy-girl.html",
         "aviator" to "aviator.html",
+        "lucky777" to "lucky777.html",
         "cp" to "cp.html",
         "family-home" to "family-detail.html",
         "family-members" to "family-members.html",
@@ -230,6 +231,7 @@ object H5Pages {
         "girls-party" to "Girls Party",
         "greedy-girl" to "Greedy Girl",
         "aviator" to "Aviator",
+        "lucky777" to "Lucky 777",
         "cp" to "CP",
         "wishing-well" to "Wishing Well",
         "family-home" to "Family",
@@ -443,6 +445,11 @@ fun H5Screen(
      * `window.__dvxGameResult(...)`. Null for every other page.
      */
     aviatorBridge: AviatorGameBridge? = null,
+    /**
+     * Lucky 777 game bridge (2026-12-14): same `window.a` channel
+     * as Aviator, only on the lucky777 page. Null elsewhere.
+     */
+    lucky777Bridge: Lucky777GameBridge? = null,
 ) {
     var isLoading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -715,6 +722,15 @@ fun H5Screen(
                                 val self = this
                                 gameBridge.attach { self }
                                 addJavascriptInterface(gameBridge, "a")
+                            }
+                            // Lucky 777 bridge: same window.a
+                            // channel, only on the lucky777 page
+                            // (never both bridges at once).
+                            val luckyBridge = lucky777Bridge
+                            if (luckyBridge != null) {
+                                val self = this
+                                luckyBridge.attach { self }
+                                addJavascriptInterface(luckyBridge, "a")
                             }
                             // Room events page close bridge (2026-12-10):
                             // only when the caller asked for it — the

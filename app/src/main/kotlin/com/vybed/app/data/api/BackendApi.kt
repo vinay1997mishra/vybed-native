@@ -768,6 +768,25 @@ interface BackendApi {
     /** `POST /api/games/aviator/cashout` — `{request_id}` of the bet. */
     suspend fun aviatorCashout(requestId: String): JsonElement?
 
+    // -- Lucky 777 (2026-12-14): slot game, coins. Same raw-JSON
+    // pass-through rule as Aviator above.
+
+    /** `GET /api/games/lucky777/state` — game state + config. */
+    suspend fun lucky777State(): JsonElement?
+
+    /**
+     * `POST /api/games/lucky777/spin` — `{amount, request_id}`.
+     * Money call: [requestId] is the dedup key, a retry of the
+     * same attempt must reuse it.
+     */
+    suspend fun lucky777Spin(
+        amount: Long,
+        requestId: String = ApiClient.newIdempotencyKey(),
+    ): JsonElement?
+
+    /** `GET /api/games/lucky777/my-spins` — own recent spins. */
+    suspend fun lucky777MySpins(): JsonElement?
+
     /**
      * `GET /api/rooms/:id/ludo` — Ludo state; also JOINS the table.
      * The first joiner sets the mode (`playerCount` 2/4,
@@ -1684,6 +1703,15 @@ internal interface BackendService {
     @POST("/api/games/aviator/cashout")
     suspend fun aviatorCashout(@Body body: AviatorCashoutRequest): Response<JsonElement>
 
+    @GET("/api/games/lucky777/state")
+    suspend fun lucky777State(): Response<JsonElement>
+
+    @POST("/api/games/lucky777/spin")
+    suspend fun lucky777Spin(@Body body: Lucky777SpinRequest): Response<JsonElement>
+
+    @GET("/api/games/lucky777/my-spins")
+    suspend fun lucky777MySpins(): Response<JsonElement>
+
     @GET("/api/rooms/{id}/ludo")
     suspend fun ludoState(
         @Path("id") roomId: String,
@@ -2574,6 +2602,19 @@ internal class BackendApiImpl(
 
     override suspend fun aviatorCashout(requestId: String): JsonElement? =
         safeCall { service.aviatorCashout(AviatorCashoutRequest(requestId)) }
+
+    override suspend fun lucky777State(): JsonElement? =
+        safeCall { service.lucky777State() }
+
+    override suspend fun lucky777Spin(
+        amount: Long,
+        requestId: String,
+    ): JsonElement? = safeCall {
+        service.lucky777Spin(Lucky777SpinRequest(amount, requestId))
+    }
+
+    override suspend fun lucky777MySpins(): JsonElement? =
+        safeCall { service.lucky777MySpins() }
 
     override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? =
         safeCall { service.ludoState(roomId, playerCount, colorPair) }

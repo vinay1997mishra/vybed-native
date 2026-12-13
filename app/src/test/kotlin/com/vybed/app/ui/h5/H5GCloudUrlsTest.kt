@@ -175,6 +175,16 @@ class H5GCloudUrlsTest {
     }
 
     @Test
+    fun lucky777_isBucketUrl_withTitle() {
+        assertTrue(
+            H5Pages.urlFor("lucky777").startsWith(
+                "https://storage.googleapis.com/darkvibex-h5/lucky777.html?app=native&api=",
+            ),
+        )
+        assertEquals("Lucky 777", H5Pages.titleFor("lucky777"))
+    }
+
+    @Test
     fun titles_coverNewKeys() {
         assertEquals("Chess", H5Pages.titleFor("chess-lobby"))
         assertEquals("Ludo", H5Pages.titleFor("ludo-lobby"))
