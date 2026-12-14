@@ -401,17 +401,21 @@ class PartyViewModel(
         }.getOrNull()
         val roomId = res?.takeIf { it.ok }?.roomId?.takeIf { it.isNotBlank() } ?: return false
         if (avatarBytes != null) {
-            val ext = when (avatarContentType.lowercase()) {
-                "image/png" -> "png"
-                "image/webp" -> "webp"
-                else -> "jpg"
-            }
-            val key = "rooms/$roomId/avatar-${System.currentTimeMillis()}.$ext"
-            val avatarKey = runCatching {
-                api.uploadImage(key, avatarBytes, avatarContentType)
-            }.getOrNull()
-            if (avatarKey != null) {
-                runCatching { api.setRoomAvatar(roomId, myId, avatarKey) }
+            // Photo upload peeche chalega — room bante hi sheet band
+            // hogi, badi photo ki wajah se create slow/atka nahi rahega.
+            viewModelScope.launch {
+                val ext = when (avatarContentType.lowercase()) {
+                    "image/png" -> "png"
+                    "image/webp" -> "webp"
+                    else -> "jpg"
+                }
+                val key = "rooms/$roomId/avatar-${System.currentTimeMillis()}.$ext"
+                val avatarKey = runCatching {
+                    api.uploadImage(key, avatarBytes, avatarContentType)
+                }.getOrNull()
+                if (avatarKey != null) {
+                    runCatching { api.setRoomAvatar(roomId, myId, avatarKey) }
+                }
             }
         }
         val room = RoomItem(
