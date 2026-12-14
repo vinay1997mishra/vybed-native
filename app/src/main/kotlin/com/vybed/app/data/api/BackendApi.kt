@@ -787,6 +787,25 @@ interface BackendApi {
     /** `GET /api/games/lucky777/my-spins` — own recent spins. */
     suspend fun lucky777MySpins(): JsonElement?
 
+    // -- Mega Wheel (2026-12-14): wheel game, coins from 5,000.
+    // Same raw-JSON pass-through rule as Lucky 777 above.
+
+    /** `GET /api/games/megawheel/state` — game state + config. */
+    suspend fun megawheelState(): JsonElement?
+
+    /**
+     * `POST /api/games/megawheel/spin` — `{amount, request_id}`.
+     * Money call: [requestId] is the dedup key, a retry of the
+     * same attempt must reuse it.
+     */
+    suspend fun megawheelSpin(
+        amount: Long,
+        requestId: String = ApiClient.newIdempotencyKey(),
+    ): JsonElement?
+
+    /** `GET /api/games/megawheel/my-spins` — own recent spins. */
+    suspend fun megawheelMySpins(): JsonElement?
+
     /**
      * `GET /api/rooms/:id/ludo` — Ludo state; also JOINS the table.
      * The first joiner sets the mode (`playerCount` 2/4,
@@ -1712,6 +1731,15 @@ internal interface BackendService {
     @GET("/api/games/lucky777/my-spins")
     suspend fun lucky777MySpins(): Response<JsonElement>
 
+    @GET("/api/games/megawheel/state")
+    suspend fun megawheelState(): Response<JsonElement>
+
+    @POST("/api/games/megawheel/spin")
+    suspend fun megawheelSpin(@Body body: MegaWheelSpinRequest): Response<JsonElement>
+
+    @GET("/api/games/megawheel/my-spins")
+    suspend fun megawheelMySpins(): Response<JsonElement>
+
     @GET("/api/rooms/{id}/ludo")
     suspend fun ludoState(
         @Path("id") roomId: String,
@@ -2615,6 +2643,19 @@ internal class BackendApiImpl(
 
     override suspend fun lucky777MySpins(): JsonElement? =
         safeCall { service.lucky777MySpins() }
+
+    override suspend fun megawheelState(): JsonElement? =
+        safeCall { service.megawheelState() }
+
+    override suspend fun megawheelSpin(
+        amount: Long,
+        requestId: String,
+    ): JsonElement? = safeCall {
+        service.megawheelSpin(MegaWheelSpinRequest(amount, requestId))
+    }
+
+    override suspend fun megawheelMySpins(): JsonElement? =
+        safeCall { service.megawheelMySpins() }
 
     override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? =
         safeCall { service.ludoState(roomId, playerCount, colorPair) }
