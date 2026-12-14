@@ -48,6 +48,7 @@ import com.vybed.app.ui.games.LudoPlayerChooser
 import com.vybed.app.ui.h5.AviatorGameBridge
 import com.vybed.app.ui.h5.Lucky777GameBridge
 import com.vybed.app.ui.h5.MegaWheelGameBridge
+import com.vybed.app.ui.h5.DragonTigerGameBridge
 import com.vybed.app.ui.wallet.RechargeBottomSheet
 import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
@@ -77,6 +78,8 @@ private enum class GameOpen {
     H5_LUCKY777,
     /** Mega Wheel (2026-12-14) — shared H5 + window.a game bridge. */
     H5_MEGAWHEEL,
+    /** Dragon Tiger (2026-12-14) — shared H5 + window.a game bridge. */
+    H5_DRAGONTIGER,
 }
 
 private val RoomGames: List<RoomGame> = listOf(
@@ -89,6 +92,7 @@ private val RoomGames: List<RoomGame> = listOf(
     RoomGame("Aviator", "Crash game — bet from 5,000 coins", "\u2708\uFE0F", GameOpen.H5_AVIATOR),
     RoomGame("Lucky 777", "Slot game — spin and win coins", "\uD83C\uDFA0", GameOpen.H5_LUCKY777),
     RoomGame("Mega Wheel", "Wheel game — bet from 5,000 coins", "\uD83C\uDFA1", GameOpen.H5_MEGAWHEEL),
+    RoomGame("Dragon Tiger", "Card game — bet from 5,000 coins", "\uD83D\uDC09", GameOpen.H5_DRAGONTIGER),
     RoomGame("Fruit Party", "Spin the fruits — 30s rounds", "\uD83C\uDF52", GameOpen.FRUIT_PARTY),
     RoomGame("Lucky Number", "777 — 10 seats, 60s to join", "7\uFE0F\u20E3", GameOpen.LUCKY_NUMBER),
     RoomGame("Lucky Pouch", "Red pocket for the room", "\uD83E\uDDE7", GameOpen.LUCKY_POUCH),
@@ -175,6 +179,12 @@ fun GamesScreen(
         MegaWheelGameBridge(appState) { showRechargeSheet.value = true }
     }
 
+    // Dragon Tiger bridge (window.a): same pattern, same direct
+    // recharge bottom sheet over the game.
+    val dragontigerBridge = remember(appState) {
+        DragonTigerGameBridge(appState) { showRechargeSheet.value = true }
+    }
+
     val fullGame = h5Full
     if (fullGame != null) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -204,6 +214,11 @@ fun GamesScreen(
             },
             megawheelBridge = if (fullGame.first == "megawheel") {
                 megawheelBridge
+            } else {
+                null
+            },
+            dragontigerBridge = if (fullGame.first == "dragontiger") {
+                dragontigerBridge
             } else {
                 null
             },
@@ -347,6 +362,13 @@ fun GamesScreen(
                                         // full-screen H5 + bridge as
                                         // Lucky 777, right after it.
                                         GameOpen.H5_MEGAWHEEL -> h5Full = "megawheel" to mapOf(
+                                            "room" to roomId,
+                                            "user" to (userId ?: ""),
+                                        )
+                                        // Dragon Tiger (2026-12-14): same
+                                        // full-screen H5 + bridge as
+                                        // Mega Wheel, right after it.
+                                        GameOpen.H5_DRAGONTIGER -> h5Full = "dragontiger" to mapOf(
                                             "room" to roomId,
                                             "user" to (userId ?: ""),
                                         )

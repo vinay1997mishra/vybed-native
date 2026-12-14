@@ -806,6 +806,26 @@ interface BackendApi {
     /** `GET /api/games/megawheel/my-spins` — own recent spins. */
     suspend fun megawheelMySpins(): JsonElement?
 
+    // -- Dragon Tiger (2026-12-14): card game, coins from 5,000.
+    // Same raw-JSON pass-through rule as Mega Wheel above.
+
+    /** `GET /api/games/dragontiger/state` — game state + config. */
+    suspend fun dragontigerState(): JsonElement?
+
+    /**
+     * `POST /api/games/dragontiger/deal` — `{amount, choice, request_id}`.
+     * Money call: [requestId] is the dedup key, a retry of the
+     * same attempt must reuse it.
+     */
+    suspend fun dragontigerDeal(
+        amount: Long,
+        choice: String,
+        requestId: String = ApiClient.newIdempotencyKey(),
+    ): JsonElement?
+
+    /** `GET /api/games/dragontiger/my-deals` — own recent deals. */
+    suspend fun dragontigerMyDeals(): JsonElement?
+
     /**
      * `GET /api/rooms/:id/ludo` — Ludo state; also JOINS the table.
      * The first joiner sets the mode (`playerCount` 2/4,
@@ -1740,6 +1760,15 @@ internal interface BackendService {
     @GET("/api/games/megawheel/my-spins")
     suspend fun megawheelMySpins(): Response<JsonElement>
 
+    @GET("/api/games/dragontiger/state")
+    suspend fun dragontigerState(): Response<JsonElement>
+
+    @POST("/api/games/dragontiger/deal")
+    suspend fun dragontigerDeal(@Body body: DragonTigerDealRequest): Response<JsonElement>
+
+    @GET("/api/games/dragontiger/my-deals")
+    suspend fun dragontigerMyDeals(): Response<JsonElement>
+
     @GET("/api/rooms/{id}/ludo")
     suspend fun ludoState(
         @Path("id") roomId: String,
@@ -2656,6 +2685,20 @@ internal class BackendApiImpl(
 
     override suspend fun megawheelMySpins(): JsonElement? =
         safeCall { service.megawheelMySpins() }
+
+    override suspend fun dragontigerState(): JsonElement? =
+        safeCall { service.dragontigerState() }
+
+    override suspend fun dragontigerDeal(
+        amount: Long,
+        choice: String,
+        requestId: String,
+    ): JsonElement? = safeCall {
+        service.dragontigerDeal(DragonTigerDealRequest(amount, choice, requestId))
+    }
+
+    override suspend fun dragontigerMyDeals(): JsonElement? =
+        safeCall { service.dragontigerMyDeals() }
 
     override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? =
         safeCall { service.ludoState(roomId, playerCount, colorPair) }

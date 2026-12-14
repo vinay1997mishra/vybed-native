@@ -992,6 +992,24 @@ class FakeBackendApi : BackendApi {
         return handlers["megawheelMySpins"]?.invoke(emptyList()) as JsonElement?
     }
 
+    override suspend fun dragontigerState(): JsonElement? {
+        record("dragontigerState")
+        @Suppress("UNCHECKED_CAST")
+        return handlers["dragontigerState"]?.invoke(emptyList()) as JsonElement?
+    }
+
+    override suspend fun dragontigerDeal(amount: Long, choice: String, requestId: String): JsonElement? {
+        record("dragontigerDeal", amount, choice, requestId)
+        @Suppress("UNCHECKED_CAST")
+        return handlers["dragontigerDeal"]?.invoke(listOf(amount, choice, requestId)) as JsonElement?
+    }
+
+    override suspend fun dragontigerMyDeals(): JsonElement? {
+        record("dragontigerMyDeals")
+        @Suppress("UNCHECKED_CAST")
+        return handlers["dragontigerMyDeals"]?.invoke(emptyList()) as JsonElement?
+    }
+
     override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? {
         record("ludoState", roomId, playerCount, colorPair)
         @Suppress("UNCHECKED_CAST")
