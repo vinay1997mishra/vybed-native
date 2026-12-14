@@ -1018,15 +1018,19 @@ class RoomViewModel(
                 },
             )
         }
-        // Seated hoon tabhi server sync — seat index wahi seated
-        // order se (owner pehle, baaki sorted) jo toggleMuteUser
-        // aur RoomScreen use karte hain.
-        val seatedOrder = _uiState.value.seatedUserIds
-            .sortedWith(compareBy<String>({ it != room.ownerUserId }, { it }))
-        val seatIndex = seatedOrder.indexOf(myUserId)
-        if (seatIndex >= 0) {
+        // Seated hoon tabhi server sync — native-api `seats/mute`
+        // (seat_mute control, target = main khud). Dobara seat take
+        // nahi: server par seat pehle se meri hai.
+        if (myUserId in _uiState.value.seatedUserIds) {
             launchServerCall { api ->
-                syncTakeSeat(api, room.id, myUserId, seatIndex, newMuted)
+                syncSetRoomControl(
+                    api = api,
+                    roomId = room.id,
+                    userId = myUserId,
+                    action = "seat_mute",
+                    targetUserId = myUserId,
+                    muted = newMuted,
+                )
             }
         }
     }
@@ -1355,7 +1359,7 @@ class RoomViewModel(
     /**
      * Sends one gift to several recipients at once — every recipient
      * is resolved inline, in order, on the calling thread. NEVER
-     * one-by-one with delays (Mr. Wrong's rule: sequential 3–4s per
+     * one-by-one with delays (Mr. Wrong's rule: sequential 3���4s per
      * recipient is far too slow).
      *
      * Total cost = coinCost x recipient count, cut INSTANTLY via
@@ -2142,6 +2146,7 @@ class RoomViewModel(
                     userId = myUserId,
                     action = "seat_mute",
                     seatIndex = seatIndex,
+                    targetUserId = userId,
                     muted = makeMuted,
                 )
             }
@@ -3276,7 +3281,7 @@ internal suspend fun <T> fetchRoomCall(
 
 // ---- One sync helper per wired call site (Flutter name in the doc) ----
 
-/** Flutter `_takeSeatDirect` — `POST /api/rooms/:id/seat`. */
+/** Flutter `_takeSeatDirect` — native-api `POST /api/rooms/:id/seats/take`. */
 internal suspend fun syncTakeSeat(
     api: BackendApi?,
     roomId: String,
@@ -3295,7 +3300,7 @@ internal suspend fun syncLeaveSeat(
 ): RoomCallResult =
     syncRoomCall(api) { it.setSeat(roomId, userId, null, micMuted) }
 
-/** Flutter seat-request — `POST /api/rooms/:id/seat-request`. */
+/** Flutter seat-request — native-api `POST /api/rooms/:id/seats/request`. */
 internal suspend fun syncRequestSeat(
     api: BackendApi?,
     roomId: String,

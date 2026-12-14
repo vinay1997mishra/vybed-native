@@ -82,15 +82,47 @@ data class DeleteRoomRequest(
     val userId: String,
 )
 
-/** `POST /api/rooms/:id/seat` request (`seat_index` null = leave seat). */
+/**
+ * Seat actions on the GCloud backend (native-api): the actor is the
+ * session user, so bodies carry NO `user_id` — the old Worker route
+ * `POST /api/rooms/:id/seat` does not exist on native-api and every
+ * seat sync failed with 404 `not_found` ("Something went wrong"),
+ * the optimistic seat was reverted and gift recipients never formed.
+ * Routes: `seats/take`, `seats/leave`, `seats/mute`, `seats/lock`,
+ * `seats/unlock`, `seats/request`, `seats/resolve`, `seats/invite`,
+ * `seats/accept-invite`, `seats/chat-ban`.
+ */
 @Serializable
-data class SetSeatRequest(
-    @SerialName("user_id")
-    val userId: String,
+data class TakeSeatRequest(
     @SerialName("seat_index")
-    val seatIndex: Int? = null,
-    @SerialName("mic_muted")
-    val micMuted: Boolean,
+    val seatIndex: Int,
+)
+
+/** `POST /api/rooms/:id/seats/mute` request. */
+@Serializable
+data class SeatMuteRequest(
+    @SerialName("target_user_id")
+    val targetUserId: String,
+    @SerialName("muted")
+    val muted: Boolean,
+)
+
+/** `POST /api/rooms/:id/seats/invite` request. */
+@Serializable
+data class SeatInviteRequest(
+    @SerialName("target_user_id")
+    val targetUserId: String,
+    @SerialName("seat_index")
+    val seatIndex: Int,
+)
+
+/** `POST /api/rooms/:id/seats/chat-ban` request. */
+@Serializable
+data class SeatChatBanRequest(
+    @SerialName("target_user_id")
+    val targetUserId: String,
+    @SerialName("banned")
+    val banned: Boolean,
 )
 
 /** `POST /api/rooms/:id/members` — set/remove admin. */
@@ -240,20 +272,9 @@ data class RoomControlResponse(
     val error: String? = null,
 )
 
-/** `POST /api/rooms/:id/seat-request` request. */
-@Serializable
-data class RequestRoomSeatRequest(
-    @SerialName("user_id")
-    val userId: String,
-    @SerialName("seat_index")
-    val seatIndex: Int,
-)
-
-/** `POST /api/rooms/:id/seat-request/resolve` request. */
+/** `POST /api/rooms/:id/seats/resolve` request. */
 @Serializable
 data class ResolveRoomSeatRequestRequest(
-    @SerialName("user_id")
-    val userId: String,
     @SerialName("target_user_id")
     val targetUserId: String,
     @SerialName("approved")
