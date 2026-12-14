@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.ui.components.UserAvatar
+import com.vybed.app.ui.gifts.GiftImage
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +52,7 @@ import kotlinx.coroutines.flow.asStateFlow
  *    few seconds (the caller auto-dismisses it).
  * 2. [LuckySendStrip] — bright blue full-width strip, mid-screen,
  *    on every Lucky gift send: sender DP + name + "All mics" left,
- *    gift emoji + big gold "×N" centre, red-gold "+coins" box +
+ *    gift photo + big gold "×N" centre, red-gold "+coins" box +
  *    "receive" button right. Receive is REAL: it claims the win into
  *    the local wallet (see [RoomViewModel.claimLuckyWin]).
  * 3. [LuckyComboButton] — big pink/red circle, bottom right, "Combo":
@@ -191,7 +192,7 @@ fun LuckyTopBanner(banner: LuckyBanner) {
 /**
  * Gift-send strip (video §2): bright blue, full width, mid-screen,
  * appears the moment a Lucky gift is sent. Left: sender DP + name +
- * "All mics". Centre: gift emoji + big gold "×N" (combo count).
+ * "All mics". Centre: gift photo + big gold "×N" (combo count).
  * Right: red-gold "+coins" box + the "receive" button — tapping it
  * claims the win into the local wallet, exactly once.
  */
@@ -245,8 +246,8 @@ fun LuckySendStrip(
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            // Gift emoji + big gold combo count (centre).
-            Text(text = win.gift.emoji, fontSize = 30.sp)
+            // Gift photo + big gold combo count (centre).
+            GiftImage(gift = win.gift, size = 40.dp)
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = "×${win.count}",

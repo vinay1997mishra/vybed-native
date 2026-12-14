@@ -47,6 +47,7 @@ import com.vybed.app.ui.gifts.BackpackStore
 import com.vybed.app.ui.gifts.CustomGiftStore
 import com.vybed.app.ui.gifts.GiftCategory
 import com.vybed.app.ui.gifts.GiftFavorites
+import com.vybed.app.ui.gifts.GiftImage
 import com.vybed.app.ui.gifts.GiftItem
 import com.vybed.app.ui.gifts.LOCAL_FALLBACK_NOTE
 import com.vybed.app.ui.gifts.ResolvedCategoryGifts
@@ -345,7 +346,7 @@ fun GiftPanel(
                             .padding(vertical = 8.dp, horizontal = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(text = gift.emoji, fontSize = 26.sp)
+                        GiftImage(gift = gift, size = 40.dp)
                         Text(
                             text = gift.name,
                             color = Color.White,
@@ -490,7 +491,7 @@ fun GiftPanel(
                                 .padding(vertical = 10.dp, horizontal = 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text(text = gift.emoji, fontSize = 30.sp)
+                            GiftImage(gift = gift, size = 48.dp)
                             Spacer(modifier = Modifier.height(4.dp))
                             // R4 F10: names wrap instead of cutting off —
                             // the longest catalogue names are 23 chars
@@ -594,7 +595,7 @@ fun GiftPanel(
         ) {
             Text(
                 text = selected?.let {
-                    "${it.emoji} ${it.name} — ${it.coinCost} coins x $selectedCount x ${effectiveRecipients.size} = $totalCost coins"
+                    "${it.name} — ${it.coinCost} coins x $selectedCount x ${effectiveRecipients.size} = $totalCost coins"
                 } ?: "Pick a gift first",
                 color = Color.White,
                 fontSize = 13.sp,
