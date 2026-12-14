@@ -341,6 +341,7 @@ class PartyWiringTest {
         assertTrue(
             vm.createRoom("Pic Room", 12, "Friends-making Party", "voice", 0, bytes, "image/png"),
         )
+        advanceUntilIdle() // photo upload peeche chalta hai
         assertEquals(1, api.uploadImageCalls.size)
         val upload = api.uploadImageCalls.first()
         assertTrue(upload.key.startsWith("rooms/91000001/avatar-"))
