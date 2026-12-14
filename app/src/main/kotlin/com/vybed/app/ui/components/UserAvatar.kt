@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.vybed.app.ui.theme.VybeDColors
 
@@ -128,8 +129,13 @@ fun UserAvatar(
         )
         return
     }
+    // DP cache se turant: memory + disk dono hamesha on, crossfade
+    // band (fade DP ko der se dikhata tha, GIF animation bhi rukta).
     val request = ImageRequest.Builder(LocalContext.current)
         .data(imageUrl)
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .diskCachePolicy(CachePolicy.ENABLED)
+        .crossfade(false)
         .build()
     SubcomposeAsyncImage(
         model = request,

@@ -2776,6 +2776,15 @@ class RoomViewModel(
                     userId = myUserId,
                     state = _uiState.value,
                     giftEventsAfter = giftEventsAfter,
+                    // Speed (2026-12-15): seat/DP/naam/lock/chat aate
+                    // hi screen par — banner/ranking jaise slow call
+                    // ka wait nahi. Meri optimistic seat + unmute
+                    // beech me aaya ho to wo jeetega, gayab nahi hoga.
+                    onCritical = { critical ->
+                        _uiState.update { live ->
+                            mergeCriticalRoomState(live, critical, myUserId)
+                        }
+                    },
                 )
                 // Arrival entry effect: jo member pehli baar dikha
                 // (pehla load nahi — tab sab purane hain) aur VIP1-18
@@ -3928,6 +3937,67 @@ internal data class RoomSyncResult(
 )
 
 /**
+ * Progressive room-open merge (speed, 2026-12-15): server ke
+ * critical hisse (seat/DP/naam/lock/admin/mute/chat/settings)
+ * live state par lagao, lekin meri optimistic seat aur mera
+ * taaza unmute kabhi purane snapshot se gayab na ho. Baaki
+ * local cheezein (gift combo, BGM, toggles) live wali hi rehti
+ * hain — pura state replace nahi hota.
+ */
+internal fun mergeCriticalRoomState(
+    live: RoomUiState,
+    critical: RoomUiState,
+    myUserId: String,
+): RoomUiState {
+    val keepMySeat = myUserId in live.seatedUserIds &&
+        myUserId !in critical.seatedUserIds &&
+        live.mySeatTakenAtMillis > critical.mySeatTakenAtMillis
+    val keepUnmute = !live.muted &&
+        live.lastLocalUnmuteAtMillis > critical.lastLocalUnmuteAtMillis
+    return live.copy(
+        seatedUserIds = if (keepMySeat) {
+            critical.seatedUserIds + myUserId
+        } else {
+            critical.seatedUserIds
+        },
+        seatIndexByUserId = if (keepMySeat) {
+            critical.seatIndexByUserId +
+                (myUserId to (live.seatIndexByUserId[myUserId] ?: 0))
+        } else {
+            critical.seatIndexByUserId
+        },
+        mySeatTakenAtMillis = maxOf(
+            live.mySeatTakenAtMillis,
+            critical.mySeatTakenAtMillis,
+        ),
+        memberNames = critical.memberNames,
+        memberCosmetics = critical.memberCosmetics,
+        vipLevelByUserId = critical.vipLevelByUserId,
+        lockedSeats = critical.lockedSeats,
+        adminUserIds = critical.adminUserIds,
+        chatBannedUserIds = critical.chatBannedUserIds,
+        micMode = critical.micMode,
+        muted = if (keepUnmute) false else critical.muted,
+        lastLocalUnmuteAtMillis = maxOf(
+            live.lastLocalUnmuteAtMillis,
+            critical.lastLocalUnmuteAtMillis,
+        ),
+        mutedUserIds = if (keepUnmute) {
+            critical.mutedUserIds - myUserId
+        } else {
+            critical.mutedUserIds
+        },
+        roomName = critical.roomName,
+        seatCount = critical.seatCount,
+        roomMode = critical.roomMode,
+        themeId = critical.themeId,
+        announcement = critical.announcement,
+        messages = critical.messages,
+        giftLifetimeTotal = critical.giftLifetimeTotal,
+    )
+}
+
+/**
  * The whole-room refresh fan-out (Flutter `_loadRoomSeparate`):
  * members, controls, settings, messages, gift ranking, gift events,
  * banners, join mode, join requests, BGM, blacklist, Lucky game,
@@ -3942,6 +4012,7 @@ internal suspend fun syncRoomFromServer(
     userId: String,
     state: RoomUiState,
     giftEventsAfter: Int = 0,
+    onCritical: ((RoomUiState) -> Unit)? = null,
 ): RoomSyncResult {
     if (api == null) return RoomSyncResult(state, failed = false, error = null, giftEventsAfter)
     // Perf (2026-12-13): all 15 calls run IN PARALLEL (room open used
@@ -3996,6 +4067,10 @@ internal suspend fun syncRoomFromServer(
         if (messagesState == null) note(null)
         else if (!messagesState.ok) note(messagesState.error)
         else current = current.withMessagesApplied(messagesState, userId)
+
+        // Seat/DP/naam/lock/chat tayyar — turant screen par bhejo,
+        // baaki 11 call peeche bharte rahenge.
+        onCritical?.invoke(current)
 
         val ranking = rankingD.await()
         if (ranking == null) note(null)

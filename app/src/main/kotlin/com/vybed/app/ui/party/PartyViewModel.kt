@@ -11,7 +11,8 @@ import com.vybed.app.data.api.RoomSummary
 import com.vybed.app.data.api.SocialUserRow
 import com.vybed.app.data.state.AppState
 import com.vybed.app.data.state.normalizeOwnerId
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,9 +80,6 @@ data class PartyUiState(
     /** Last submitted search query ("" = none). */
     val searchQuery: String = "",
 )
-
-/** Simulated local load time, so loading / refresh states are visible. */
-private const val SIMULATED_LOAD_MS: Long = 600L
 
 class PartyViewModel(
     private val userIdFlow: StateFlow<String?>,
@@ -200,8 +198,7 @@ class PartyViewModel(
             }
             val api = backendApi
             if (api == null) {
-                // LOCAL ONLY: short simulated load, then placeholder data.
-                delay(SIMULATED_LOAD_MS)
+                // LOCAL ONLY: placeholder data turant, koi nakli der nahi.
                 val myId = userIdFlow.value
                 val rooms = visibleRooms(createdRooms + placeholderRooms(), myId)
                 val (myRooms, recents, followed) = mineLists(rooms, myId)
@@ -219,21 +216,56 @@ class PartyViewModel(
                 return@launch
             }
             // CONNECTED: the server is the source of truth.
+            // Speed (2026-12-15): chaaro call parallel — pehle ek ke
+            // baad ek chalte the, room list sabse slow call tak ruki
+            // rehti thi. Room list aate hi pehle dikha do, baaki
+            // peeche bhar jayenge.
             val myId = userIdFlow.value
-            val remoteRooms = runCatching { api.listRooms() }.getOrNull()
-                ?.usableRooms()?.map { it.toRoomItem() }
-            val rooms = remoteRooms?.let { visibleRooms(mergeRooms(createdRooms, it), myId) }
-            val serverFollowed = if (!myId.isNullOrBlank()) {
-                runCatching { api.followedRooms(myId) }.getOrNull()
-                    ?.usableRooms()?.map { it.toRoomItem() }
-            } else {
-                null
+            var rooms: List<RoomItem>? = null
+            var serverFollowedRooms: List<RoomItem>? = null
+            var serverBanners: List<BannerRow>? = null
+            var topFamilies: List<FamilyListRow>? = null
+            coroutineScope {
+                val roomsD = async {
+                    runCatching { api.listRooms() }.getOrNull()
+                        ?.usableRooms()?.map { it.toRoomItem() }
+                }
+                val followedD = async {
+                    if (!myId.isNullOrBlank()) {
+                        runCatching { api.followedRooms(myId) }.getOrNull()
+                            ?.usableRooms()?.map { it.toRoomItem() }
+                    } else {
+                        null
+                    }
+                }
+                val bannersD = async {
+                    runCatching { api.activeBanners() }.getOrNull()
+                        ?.let { if (it.ok || it.banners.isNotEmpty()) it.banners else null }
+                }
+                val familiesD = async {
+                    runCatching { api.familyList() }.getOrNull()
+                        ?.let { if (it.ok || it.families.isNotEmpty()) it.families else null }
+                        ?.sortedByDescending { it.experience }
+                }
+                // Rooms pehle screen par (baaki call peeche chal rahe hain).
+                val earlyRooms = roomsD.await()
+                    ?.let { visibleRooms(mergeRooms(createdRooms, it), myId) }
+                if (earlyRooms != null) {
+                    val (earlyMine, earlyRecents, _) = mineLists(earlyRooms, myId)
+                    _uiState.update {
+                        it.copy(
+                            rooms = earlyRooms,
+                            myRooms = earlyMine,
+                            recentRooms = earlyRecents,
+                            isLoading = false,
+                        )
+                    }
+                }
+                rooms = earlyRooms
+                serverFollowedRooms = followedD.await()
+                serverBanners = bannersD.await()
+                topFamilies = familiesD.await()
             }
-            val banners = runCatching { api.activeBanners() }.getOrNull()
-                ?.let { if (it.ok || it.banners.isNotEmpty()) it.banners else null }
-            val families = runCatching { api.familyList() }.getOrNull()
-                ?.let { if (it.ok || it.families.isNotEmpty()) it.families else null }
-                ?.sortedByDescending { it.experience }
             val base = rooms ?: _uiState.value.rooms
             val (myRooms, recents, _) = mineLists(base, myId)
             _uiState.update {
@@ -241,9 +273,9 @@ class PartyViewModel(
                     rooms = rooms ?: it.rooms,
                     myRooms = myRooms,
                     recentRooms = recents,
-                    followedRooms = serverFollowed ?: it.followedRooms,
-                    serverBanners = banners ?: it.serverBanners,
-                    topFamilies = families ?: it.topFamilies,
+                    followedRooms = serverFollowedRooms ?: it.followedRooms,
+                    serverBanners = serverBanners ?: it.serverBanners,
+                    topFamilies = topFamilies ?: it.topFamilies,
                     isLoading = false,
                     isRefreshing = false,
                     error = null,
