@@ -611,6 +611,35 @@ class RoomWiringTest {
     }
 
     @Test
+    fun membersApply_keepsRealSeatNumbers() {
+        val response = RoomMembersResponse(
+            ok = true,
+            members = listOf(
+                RoomMember(userId = "owner1", isOwner = true),
+                RoomMember(userId = "u2", displayName = "Ara", seatIndex = 5),
+            ),
+        )
+        val after = baseState().withMembersApplied(response)
+        assertEquals(mapOf("owner1" to 0, "u2" to 5), after.seatIndexByUserId)
+    }
+
+    @Test
+    fun membersApply_optimisticSeatSurvivesStalePoll() {
+        val base = baseState().copy(
+            seatedUserIds = setOf("me1"),
+            seatIndexByUserId = mapOf("me1" to 4),
+            mySeatTakenAtMillis = 100_000L,
+        )
+        val response = RoomMembersResponse(
+            ok = true,
+            members = listOf(RoomMember(userId = "me1", displayName = "Me")),
+        )
+        val after = base.withMembersApplied(response, myUserId = "me1", nowMillis = 101_000L)
+        assertEquals(setOf("me1"), after.seatedUserIds)
+        assertEquals(mapOf("me1" to 4), after.seatIndexByUserId)
+    }
+
+    @Test
     fun membersApply_nullOrNotOk_keepsState() {
         val base = baseState()
         assertEquals(base, base.withMembersApplied(null))

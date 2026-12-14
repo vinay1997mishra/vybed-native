@@ -15,6 +15,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -80,6 +81,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.vybed.app.R
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -308,6 +312,7 @@ fun RoomScreen(
     var giftInitialTab by remember { mutableStateOf(GiftCategory.POPULAR) }
     var settingsSection by remember { mutableStateOf(RoomSettingsSection.GENERAL) }
     var adminUserId by remember { mutableStateOf<String?>(null) }
+    var seatOptionsIndex by remember { mutableStateOf<Int?>(null) }
     var showRanking by remember { mutableStateOf(false) }
     // Stage mode (singing stage — 1 se 2 singer, music + lyrics).
     var stageMode by remember { mutableStateOf(false) }
@@ -345,7 +350,8 @@ fun RoomScreen(
             compareBy<String>({ it != room.ownerUserId }, { it }),
         )
     }
-    val mySeatIndex = seatedList.indexOf(viewModel.myUserId)
+    val mySeatIndex = uiState.seatIndexByUserId[viewModel.myUserId]
+        ?: seatedList.indexOf(viewModel.myUserId)
     val isSeated = mySeatIndex >= 0
     // Received gift value per seated user, for the seat hearts (F2).
     // Keyed on the ledger + the seat list, so a gift or a join
@@ -363,27 +369,26 @@ fun RoomScreen(
     // ke ye effect kuch nahi karta, dead call nahi hai. Minimize par
     // screen dispose hoti hai lekin voice chalti rehti hai (HomeShell
     // ka onClose / bubble-X hi leave karta hai).
-    LaunchedEffect(isSeated, room.id) {
+    // Voice room khulte hi peeche connect (mic band), taaki seat
+    // baithte hi mic millisecond me on ho — token/connect ka wait
+    // seat tap ke baad nahi. Seat chhodne par sirf mic band,
+    // dobara baithne par turant on.
+    LaunchedEffect(room.id) {
         val controller = voiceController ?: return@LaunchedEffect
-        if (isSeated) {
-            controller.joinRoom(
-                liveKitRoomNameForRoom(room.id),
-                publishMic = !uiState.muted,
-            )
-        } else {
-            controller.leave()
-        }
+        controller.joinRoom(
+            liveKitRoomNameForRoom(room.id),
+            publishMic = isSeated && !uiState.muted,
+        )
     }
-    // Mic toggle forward: seat par baithe hue mute badle to engine
-    // ko bhi batao (publish on/off) — local mute state yahi rehti hai.
     LaunchedEffect(isSeated, uiState.muted) {
-        if (isSeated) voiceController?.setPublishingMic(!uiState.muted)
+        voiceController?.setPublishingMic(isSeated && !uiState.muted)
     }
 
     fun seatName(userId: String): String = when (userId) {
         room.ownerUserId -> room.ownerName
         viewModel.myUserId -> viewModel.myDisplayName
-        else -> placeholderGuestName(userId)
+        else -> uiState.memberNames[userId]
+            ?: placeholderGuestName(userId)
             ?: placeholderRequesterName(userId)
             ?: "Guest"
     }
@@ -443,6 +448,15 @@ fun RoomScreen(
             // "Leave seat" instead of Kick / Mute / Block).
             adminUserId = occupantId
             sheet = RoomSheet.ADMIN
+            return
+        }
+        val canManage = canManageRoom(
+            viewModel.isRoomOwner,
+            viewModel.myUserId in uiState.adminUserIds,
+        )
+        if (canManage) {
+            // Owner/admin: khali seat touch par options pehle jaise.
+            seatOptionsIndex = seatIndex
             return
         }
         if (seatIndex in uiState.lockedSeats) {
@@ -968,6 +982,7 @@ fun RoomScreen(
                 SeatGrid(
                     seatCount = uiState.seatCount,
                     seatedList = seatedList,
+                    seatIndexByUserId = uiState.seatIndexByUserId,
                     mySeatIndex = mySeatIndex,
                     muted = uiState.muted,
                     mutedUserIds = uiState.mutedUserIds,
@@ -984,7 +999,17 @@ fun RoomScreen(
                         uiState.vipLevelByUserId[userId]
                             ?: if (userId == viewModel.myUserId) myVipLevel else 0
                     },
-                    cosmeticsFor = { userId -> uiState.memberCosmetics[userId] },
+                    cosmeticsFor = { userId ->
+                        val server = uiState.memberCosmetics[userId]
+                        if (userId == viewModel.myUserId &&
+                            server?.avatarKey.isNullOrBlank()
+                        ) {
+                            (server ?: MemberCosmetics())
+                                .copy(avatarKey = viewModel.myAvatarKey)
+                        } else {
+                            server
+                        }
+                    },
                     blockFrameEffects = uiState.blockFrameEffects,
                     roleFor = { userId -> viewModel.roleFor(userId) },
                     seatName = ::seatName,
@@ -1491,6 +1516,74 @@ fun RoomScreen(
                 }
             }
 
+            // ---- Seat options (owner/admin, khali seat touch) ----
+            // Floating card, 40% semi-transparent, text saaf safed.
+            val optionsSeat = seatOptionsIndex
+            if (optionsSeat != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable { seatOptionsIndex = null },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .width(260.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF1A0B2E).copy(alpha = 0.4f))
+                            .border(1.dp, VybeDColors.Gold, RoundedCornerShape(18.dp))
+                            .clickable { }
+                            .padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = if (optionsSeat == 0) "Host seat" else "Seat No.${optionsSeat + 1}",
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        if (!isSeated && optionsSeat !in uiState.lockedSeats) {
+                            TextButton(onClick = {
+                                seatOptionsIndex = null
+                                when (viewModel.tryTakeSeat(optionsSeat)) {
+                                    SeatJoinResult.OK -> viewModel.showEntryEffect(
+                                        viewModel.myDisplayName, myVehicleEmoji(),
+                                        viewModel.myUserId, vipLevel = myVipLevel,
+                                    )
+                                    else -> notice("That seat is not available.")
+                                }
+                            }) {
+                                Text("Sit on this seat", color = Color.White, fontSize = 15.sp)
+                            }
+                        }
+                        TextButton(onClick = {
+                            viewModel.toggleSeatLock(optionsSeat)
+                            seatOptionsIndex = null
+                        }) {
+                            Text(
+                                if (optionsSeat in uiState.lockedSeats) {
+                                    "Unlock seat"
+                                } else {
+                                    "Lock seat"
+                                },
+                                color = Color.White,
+                                fontSize = 15.sp,
+                            )
+                        }
+                        TextButton(onClick = {
+                            seatOptionsIndex = null
+                            sheet = RoomSheet.SEAT
+                        }) {
+                            Text("Invite to seat", color = Color.White, fontSize = 15.sp)
+                        }
+                        TextButton(onClick = { seatOptionsIndex = null }) {
+                            Text("Close", color = VybeDColors.Gold, fontSize = 15.sp)
+                        }
+                    }
+                }
+            }
+
             // ---- Password entry dialog (dusra user) ----
             if (uiState.needRoomPassword) {
                 var enteredPassword by remember { mutableStateOf("") }
@@ -1835,6 +1928,7 @@ private fun HeaderCircleButton(
 private fun SeatGrid(
     seatCount: Int,
     seatedList: List<String>,
+    seatIndexByUserId: Map<String, Int> = emptyMap(),
     mySeatIndex: Int,
     muted: Boolean,
     mutedUserIds: Set<String>,
@@ -1857,7 +1951,15 @@ private fun SeatGrid(
             .padding(horizontal = 8.dp),
     ) {
         items((0 until seatCount).toList(), key = { it }) { index ->
-            val occupantId = seatedList.getOrNull(index)
+            // Jis seat par jo baitha hai wahi dikhega: asli seat
+            // number se occupant, list order se nahi.
+            val occupantId = seatIndexByUserId.entries
+                .firstOrNull { it.value == index }?.key
+                ?: if (seatIndexByUserId.isEmpty()) {
+                    seatedList.getOrNull(index)
+                } else {
+                    null
+                }
             SeatTile(
                 seatNumber = index + 1,
                 size = seatSize,
@@ -1865,7 +1967,7 @@ private fun SeatGrid(
                 isMine = index == mySeatIndex,
                 isMuted = index == mySeatIndex && muted ||
                     (occupantId != null && occupantId in mutedUserIds),
-                isLocked = index !in seatedList.indices && index in lockedSeats,
+                isLocked = occupantId == null && index in lockedSeats,
                 reaction = occupantId?.let { seatReactions[it] },
                 isSpeaking = occupantId != null && occupantId in speakingUserIds,
                 vipLevel = occupantId?.let { vipLevelFor(it) } ?: 0,
@@ -2134,40 +2236,17 @@ fun seatSizeDp(seatCount: Int): Dp = when {
  * and the owner red-home / admin blue-person tag rides the tile
  * (Flutter `room_screen.dart:3595,5134`).
  */
-/** Throne seat: Host laal, baaki hari, sunehra frame. */
+/** Throne seat luxury: Host laal, baaki hari, sunehra frame. */
 @Composable
 private fun ThroneSeat(host: Boolean, modifier: Modifier = Modifier) {
-    val cushion = if (host) Color(0xFFB71C1C) else Color(0xFF1B7A43)
-    val cushionDark = if (host) Color(0xFF7F1010) else Color(0xFF0E4D29)
-    Canvas(modifier = modifier) {
-        val w = size.width; val h = size.height
-        val gold = Color(0xFFF2C14E); val goldDark = Color(0xFFB8860B)
-        // crown points
-        val crown = Path().apply {
-            moveTo(w*0.30f, h*0.20f); lineTo(w*0.36f, h*0.08f); lineTo(w*0.44f, h*0.17f)
-            lineTo(w*0.50f, h*0.05f); lineTo(w*0.56f, h*0.17f); lineTo(w*0.64f, h*0.08f)
-            lineTo(w*0.70f, h*0.20f); close()
-        }
-        drawPath(crown, gold)
-        drawCircle(gold, w*0.035f, Offset(w*0.36f, h*0.07f))
-        drawCircle(gold, w*0.04f, Offset(w*0.50f, h*0.04f))
-        drawCircle(gold, w*0.035f, Offset(w*0.64f, h*0.07f))
-        // backrest frame + cushion
-        drawRoundRect(goldDark, Offset(w*0.24f, h*0.16f), Size(w*0.52f, h*0.52f), androidx.compose.ui.geometry.CornerRadius(w*0.16f, w*0.16f))
-        drawRoundRect(cushion, Offset(w*0.29f, h*0.20f), Size(w*0.42f, h*0.44f), androidx.compose.ui.geometry.CornerRadius(w*0.13f, w*0.13f))
-        for (r in 0..2) for (c in 0..2) {
-            drawCircle(cushionDark, w*0.022f, Offset(w*(0.39f+c*0.11f), h*(0.30f+r*0.12f)))
-        }
-        // armrests
-        drawRoundRect(gold, Offset(w*0.16f, h*0.52f), Size(w*0.13f, h*0.20f), androidx.compose.ui.geometry.CornerRadius(w*0.06f, w*0.06f))
-        drawRoundRect(gold, Offset(w*0.71f, h*0.52f), Size(w*0.13f, h*0.20f), androidx.compose.ui.geometry.CornerRadius(w*0.06f, w*0.06f))
-        // seat cushion + base + legs
-        drawRoundRect(cushion, Offset(w*0.24f, h*0.66f), Size(w*0.52f, h*0.13f), androidx.compose.ui.geometry.CornerRadius(w*0.06f, w*0.06f))
-        drawRoundRect(goldDark, Offset(w*0.22f, h*0.79f), Size(w*0.56f, h*0.06f), androidx.compose.ui.geometry.CornerRadius(w*0.03f, w*0.03f))
-        drawRect(goldDark, Offset(w*0.27f, h*0.85f), Size(w*0.06f, h*0.09f))
-        drawRect(goldDark, Offset(w*0.67f, h*0.85f), Size(w*0.06f, h*0.09f))
-        drawCircle(gold, w*0.47f, Offset(w/2, h/2), style = Stroke(width = w*0.025f))
-    }
+    Image(
+        painter = painterResource(
+            if (host) R.drawable.throne_host_luxury else R.drawable.throne_guest_luxury,
+        ),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -2243,7 +2322,7 @@ private fun SeatTile(
         Box(
             modifier = Modifier
                 .size(size)
-                .alpha(if (isLocked) 0.4f else 1f)
+                .alpha(1f)
                 .clip(CircleShape)
                 .background(
                     if (occupantName != null) {
@@ -2263,6 +2342,8 @@ private fun SeatTile(
             contentAlignment = Alignment.Center,
         ) {
             if (occupantName != null) {
+                // Throne frame peeche, usi user ki DP uske andar.
+                ThroneSeat(host = seatNumber == 1, modifier = Modifier.size(size))
                 // GIF DP: seat avatar image (animated .gif) when the
                 // backend delivers one; initial tile until then. The seat
                 // circle (background + ring) stays on the outer Box, so
@@ -2279,7 +2360,7 @@ private fun SeatTile(
                         UserAvatar(
                             imageUrl = avatarUrl,
                             displayName = occupantName,
-                            modifier = Modifier.size(size * 0.78f),
+                            modifier = Modifier.size(size * 0.72f),
                             background = Color.Transparent,
                             textColor = Color(0xFFB1A6FF),
                             fontSize = if (size < 48.dp) 18.sp else 22.sp,
@@ -2297,8 +2378,8 @@ private fun SeatTile(
                     UserAvatar(
                         imageUrl = avatarUrl,
                         displayName = occupantName,
-                        modifier = Modifier.size(size),
-                        background = Color.Transparent,
+                        modifier = Modifier.size(size * 0.72f),
+                        background = VybeDColors.PurpleFallback,
                         textColor = Color(0xFFB1A6FF),
                         fontSize = if (size < 48.dp) 18.sp else 22.sp,
                     )
@@ -2335,12 +2416,21 @@ private fun SeatTile(
             } else {
                 ThroneSeat(host = seatNumber == 1, modifier = Modifier.size(size))
                 if (isLocked) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "Locked seat",
-                        tint = VybeDColors.Gold,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(size * 0.62f)
+                            .clip(CircleShape)
+                            .background(Color(0xCC1A0B2E))
+                            .border(2.dp, VybeDColors.Gold, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Locked seat",
+                            tint = VybeDColors.Gold,
+                            modifier = Modifier.size(size * 0.42f),
+                        )
+                    }
                 }
             }
         }

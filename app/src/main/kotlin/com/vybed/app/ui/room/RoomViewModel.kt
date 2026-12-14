@@ -272,6 +272,10 @@ data class RoomUiState(
      * liye hai.
      */
     val lastLocalUnmuteAtMillis: Long = 0L,
+    /** Asli seat number per seated user (server seat_index / optimistic tap). */
+    val seatIndexByUserId: Map<String, Int> = emptyMap(),
+    /** Meri optimistic seat ka time — stale refresh meri seat nahi khayega. */
+    val mySeatTakenAtMillis: Long = 0L,
 )
 
 /** One member's equipped look from the server member row. */
@@ -647,6 +651,9 @@ class RoomViewModel(
     val myDisplayName: String =
         appState.displayName.value?.takeIf { it.isNotBlank() } ?: "You"
 
+    /** Meri apni DP key (turant seat DP ke liye, server poll ka wait nahi). */
+    val myAvatarKey: String? get() = appState.avatarKey.value?.takeIf { it.isNotBlank() }
+
     /** Coin balance (local demo balance — see AppState). */
     val coins: StateFlow<Long> = appState.coins
 
@@ -891,6 +898,7 @@ class RoomViewModel(
             // LOCAL PLACEHOLDER — backend later: owner on seat 0 + two
             // placeholder guests, so the grid is not empty.
             seatedUserIds = setOf(room.ownerUserId),
+            seatIndexByUserId = mapOf(room.ownerUserId to 0),
             muted = false,
             messages = listOf(
                 LocalChatMessage(
@@ -1058,27 +1066,67 @@ class RoomViewModel(
             timedKickedUntilMillis = state.timedKickedUntilMillis,
             nowMillis = System.currentTimeMillis(),
         )
+        if (result == SeatJoinResult.OK &&
+            state.seatIndexByUserId.values.contains(seatIndex)
+        ) {
+            return SeatJoinResult.OCCUPIED
+        }
         if (result == SeatJoinResult.OK) {
-            _uiState.update { it.copy(seatedUserIds = it.seatedUserIds + myUserId) }
-            // Server join (Flutter `_takeSeatDirect`): a server
-            // rejection (e.g. 409 `seat_locked`) reverts the
-            // optimistic local sit-down, so the grid never shows me
-            // seated when the server refused.
-            launchServerCall(
-                call = { api ->
-                    syncTakeSeat(api, room.id, myUserId, seatIndex, _uiState.value.muted)
-                },
-                onFailure = {
-                    _uiState.update { it.copy(seatedUserIds = it.seatedUserIds - myUserId) }
-                },
-            )
+            // Turant optimistic: DP/naam isi frame me, server peeche.
+            _uiState.update {
+                it.copy(
+                    seatedUserIds = it.seatedUserIds + myUserId,
+                    seatIndexByUserId = it.seatIndexByUserId + (myUserId to seatIndex),
+                    mySeatTakenAtMillis = System.currentTimeMillis(),
+                )
+            }
+            // Server peeche: DP/naam turant seat par, sync background
+            // me retry ke saath. Sirf pakka rejection (locked /
+            // occupied) par seat wapas hogi — aam server fail par
+            // seat gayab nahi hogi aur generic error bhi nahi dikhega.
+            launchServer { api ->
+                var attempt = 0
+                while (true) {
+                    val result = try {
+                        syncTakeSeat(api, room.id, myUserId, seatIndex, _uiState.value.muted)
+                    } catch (_: Exception) {
+                        RoomCallResult.Failed(null)
+                    }
+                    if (result is RoomCallResult.Ok) break
+                    val code = (result as RoomCallResult.Failed).error.orEmpty()
+                    if (code.contains("lock", ignoreCase = true) ||
+                        code.contains("occup", ignoreCase = true)
+                    ) {
+                        _uiState.update {
+                            it.copy(
+                                seatedUserIds = it.seatedUserIds - myUserId,
+                                seatIndexByUserId = it.seatIndexByUserId - myUserId,
+                                mySeatTakenAtMillis = 0L,
+                            )
+                        }
+                        setServerError(code)
+                        break
+                    }
+                    attempt++
+                    if (attempt >= 3) break
+                    delay(1_000L * attempt)
+                    // Beech me seat chhod di ho to retry band.
+                    if (_uiState.value.seatIndexByUserId[myUserId] != seatIndex) break
+                }
+            }
         }
         return result
     }
 
     /** Stand up locally: my id leaves the seated set. No server call. */
     fun standUp() {
-        _uiState.update { it.copy(seatedUserIds = it.seatedUserIds - myUserId) }
+        _uiState.update {
+            it.copy(
+                seatedUserIds = it.seatedUserIds - myUserId,
+                seatIndexByUserId = it.seatIndexByUserId - myUserId,
+                mySeatTakenAtMillis = 0L,
+            )
+        }
         // Server leave (`setSeat(null)` — Flutter `_leaveMySeat`).
         launchServerCall { api ->
             syncLeaveSeat(api, room.id, myUserId, _uiState.value.muted)
@@ -2759,7 +2807,24 @@ class RoomViewModel(
                 val keepLocalUnmute =
                     live.lastLocalUnmuteAtMillis > result.state.lastLocalUnmuteAtMillis &&
                         !live.muted
+                val keepLiveSeat = live.mySeatTakenAtMillis > result.state.mySeatTakenAtMillis &&
+                    myUserId in live.seatedUserIds && myUserId !in result.state.seatedUserIds
                 _uiState.value = result.state.copy(
+                    seatedUserIds = if (keepLiveSeat) {
+                        result.state.seatedUserIds + myUserId
+                    } else {
+                        result.state.seatedUserIds
+                    },
+                    seatIndexByUserId = if (keepLiveSeat) {
+                        result.state.seatIndexByUserId +
+                            (myUserId to (live.seatIndexByUserId[myUserId] ?: 0))
+                    } else {
+                        result.state.seatIndexByUserId
+                    },
+                    mySeatTakenAtMillis = maxOf(
+                        live.mySeatTakenAtMillis,
+                        result.state.mySeatTakenAtMillis,
+                    ),
                     muted = if (keepLocalUnmute) false else result.state.muted,
                     lastLocalUnmuteAtMillis = maxOf(
                         live.lastLocalUnmuteAtMillis,
@@ -3576,7 +3641,21 @@ internal fun RoomUiState.withMembersApplied(
     nowMillis: Long = System.currentTimeMillis(),
 ): RoomUiState {
     if (response == null || !response.ok) return this
+    val serverSeatIndex = response.members
+        .filter { it.seatIndex != null || it.isOwner }
+        .associate { it.userId to (it.seatIndex ?: 0) }
+    // Optimistic grace: maine abhi seat li hai aur server row me
+    // seat abhi nahi aayi — meri DP/naam seat par turant rahega,
+    // stale poll use 20 second gayab nahi karega.
+    val keepMySeat = myUserId.isNotBlank() && myUserId in seatedUserIds &&
+        myUserId !in serverSeatIndex &&
+        nowMillis - mySeatTakenAtMillis in 0..15_000L
     return copy(
+        seatIndexByUserId = if (keepMySeat) {
+            serverSeatIndex + (myUserId to (seatIndexByUserId[myUserId] ?: 0))
+        } else {
+            serverSeatIndex
+        },
         // Seated = a seat index, or the room owner (seat 0 by
         // convention — the owner row may carry no seat index).
         // Banned / timed-kicked users are dropped: a refresh can
@@ -3585,7 +3664,7 @@ internal fun RoomUiState.withMembersApplied(
             seated = response.members
                 .filter { it.seatIndex != null || it.isOwner }
                 .map { it.userId }
-                .toSet(),
+                .toSet() + if (keepMySeat) setOf(myUserId) else emptySet(),
             banned = bannedUserIds,
             timedKicks = timedKickedUntilMillis,
             nowMillis = System.currentTimeMillis(),
