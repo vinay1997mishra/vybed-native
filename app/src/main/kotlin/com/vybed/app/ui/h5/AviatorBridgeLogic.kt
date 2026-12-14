@@ -34,6 +34,7 @@ data class AviatorBridgeRequest(
     val amount: Long = 0L,
     val requestId: String = "",
     val autoCashout: Double? = null,
+    val key: String = "",
 )
 
 /** `my-bets` / `myBets` / `cash_out` all land on the contract names. */
@@ -66,6 +67,9 @@ fun parseAviatorBridgeRequest(json: String): AviatorBridgeRequest? {
             ?: jsonStringField(json, "requestId")).orEmpty().trim(),
         autoCashout = jsonDoubleField(json, "auto_cashout")
             ?: jsonDoubleField(json, "autoCashout"),
+        key = (jsonStringField(json, "key")
+            ?: jsonStringField(json, "food_key")
+            ?: jsonStringField(json, "foodKey")).orEmpty().trim(),
     )
 }
 
@@ -89,6 +93,16 @@ fun aviatorResultJson(
 ): String = buildJsonObject {
     if (server is JsonObject) {
         for ((key, value) in server) put(key, value)
+        if (!server.containsKey("round")) {
+            val alias = server["state"] ?: server["current_round"]
+            if (alias != null) put("round", alias)
+        }
+        if (!server.containsKey("ok") &&
+            (server.containsKey("round") || server.containsKey("state") ||
+                server.containsKey("current_round"))
+        ) {
+            put("ok", true)
+        }
     }
     if (server == null) {
         put("ok", false)

@@ -14,6 +14,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -88,6 +89,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -185,7 +189,7 @@ fun RoomScreen(
     voiceController: VoiceController? = null,
 ) {
     val viewModel: RoomViewModel = viewModel(
-        factory = RoomViewModel.factory(room, appState),
+        factory = RoomViewModel.factory(room, appState, appState.backendApi()),
     )
     val uiState by viewModel.uiState.collectAsState()
     // Gift effect on its own flow: the overlay used to collect the whole
@@ -479,7 +483,7 @@ fun RoomScreen(
     /** Basic Tools routing — every item does something (local only). */
     fun onTool(tool: RoomTool) {
         when (tool) {
-            RoomTool.LUCKY_NUMBER_GAME, RoomTool.LUCKY_NUMBER ->
+            RoomTool.LUCKY_NUMBER_GAME ->
                 sheet = RoomSheet.LUCKY_NUMBER
             RoomTool.RED_POCKET -> sheet = RoomSheet.LUCKY_POUCH
             RoomTool.SOUND -> {
@@ -1212,7 +1216,7 @@ fun RoomScreen(
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 12.dp, bottom = 180.dp),
+                        .padding(end = 12.dp, bottom = 76.dp),
                     horizontalAlignment = Alignment.End,
                 ) {
                     // Room events banner (2026-12-10): shared H5
@@ -2130,6 +2134,42 @@ fun seatSizeDp(seatCount: Int): Dp = when {
  * and the owner red-home / admin blue-person tag rides the tile
  * (Flutter `room_screen.dart:3595,5134`).
  */
+/** Throne seat: Host laal, baaki hari, sunehra frame. */
+@Composable
+private fun ThroneSeat(host: Boolean, modifier: Modifier = Modifier) {
+    val cushion = if (host) Color(0xFFB71C1C) else Color(0xFF1B7A43)
+    val cushionDark = if (host) Color(0xFF7F1010) else Color(0xFF0E4D29)
+    Canvas(modifier = modifier) {
+        val w = size.width; val h = size.height
+        val gold = Color(0xFFF2C14E); val goldDark = Color(0xFFB8860B)
+        // crown points
+        val crown = Path().apply {
+            moveTo(w*0.30f, h*0.20f); lineTo(w*0.36f, h*0.08f); lineTo(w*0.44f, h*0.17f)
+            lineTo(w*0.50f, h*0.05f); lineTo(w*0.56f, h*0.17f); lineTo(w*0.64f, h*0.08f)
+            lineTo(w*0.70f, h*0.20f); close()
+        }
+        drawPath(crown, gold)
+        drawCircle(gold, w*0.035f, Offset(w*0.36f, h*0.07f))
+        drawCircle(gold, w*0.04f, Offset(w*0.50f, h*0.04f))
+        drawCircle(gold, w*0.035f, Offset(w*0.64f, h*0.07f))
+        // backrest frame + cushion
+        drawRoundRect(goldDark, Offset(w*0.24f, h*0.16f), Size(w*0.52f, h*0.52f), androidx.compose.ui.geometry.CornerRadius(w*0.16f, w*0.16f))
+        drawRoundRect(cushion, Offset(w*0.29f, h*0.20f), Size(w*0.42f, h*0.44f), androidx.compose.ui.geometry.CornerRadius(w*0.13f, w*0.13f))
+        for (r in 0..2) for (c in 0..2) {
+            drawCircle(cushionDark, w*0.022f, Offset(w*(0.39f+c*0.11f), h*(0.30f+r*0.12f)))
+        }
+        // armrests
+        drawRoundRect(gold, Offset(w*0.16f, h*0.52f), Size(w*0.13f, h*0.20f), androidx.compose.ui.geometry.CornerRadius(w*0.06f, w*0.06f))
+        drawRoundRect(gold, Offset(w*0.71f, h*0.52f), Size(w*0.13f, h*0.20f), androidx.compose.ui.geometry.CornerRadius(w*0.06f, w*0.06f))
+        // seat cushion + base + legs
+        drawRoundRect(cushion, Offset(w*0.24f, h*0.66f), Size(w*0.52f, h*0.13f), androidx.compose.ui.geometry.CornerRadius(w*0.06f, w*0.06f))
+        drawRoundRect(goldDark, Offset(w*0.22f, h*0.79f), Size(w*0.56f, h*0.06f), androidx.compose.ui.geometry.CornerRadius(w*0.03f, w*0.03f))
+        drawRect(goldDark, Offset(w*0.27f, h*0.85f), Size(w*0.06f, h*0.09f))
+        drawRect(goldDark, Offset(w*0.67f, h*0.85f), Size(w*0.06f, h*0.09f))
+        drawCircle(gold, w*0.47f, Offset(w/2, h/2), style = Stroke(width = w*0.025f))
+    }
+}
+
 @Composable
 private fun SeatTile(
     seatNumber: Int = 1,
@@ -2208,19 +2248,16 @@ private fun SeatTile(
                 .background(
                     if (occupantName != null) {
                         VybeDColors.PurpleFallback
+                    } else if (seatNumber == 1) {
+                        Color(0xFF3A0D12)
                     } else {
-                        VybeDColors.PurpleCard
+                        Color(0xFF06301F)
                     },
                 )
                 .border(
-                    // Cyan glow ring (Tinni jaisa) har seat par;
-                    // VIP seat par gold ring rehta hai.
-                    width = if (isMine || vipLevel > 0) 2.dp else 1.5.dp,
-                    color = if (vipLevel > 0) {
-                        VybeDColors.Gold
-                    } else {
-                        Color(0xFF35D6FF)
-                    },
+                    // Sunehra frame har seat par (throne seat).
+                    width = 2.dp,
+                    color = VybeDColors.Gold,
                     shape = CircleShape,
                 ),
             contentAlignment = Alignment.Center,
@@ -2295,18 +2332,16 @@ private fun SeatTile(
                         )
                     }
                 }
-            } else if (isLocked) {
-                Text(
-                    text = "\uD83D\uDD12",
-                    fontSize = 18.sp,
-                )
             } else {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Empty seat — tap to sit",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp),
-                )
+                ThroneSeat(host = seatNumber == 1, modifier = Modifier.size(size))
+                if (isLocked) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "Locked seat",
+                        tint = VybeDColors.Gold,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
         // Mic badge, bottom-right (F9): a direct child of the OUTER
@@ -2341,7 +2376,7 @@ private fun SeatTile(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = occupantName ?: "No.$seatNumber",
+            text = occupantName ?: if (seatNumber == 1) "Host" else "No.$seatNumber",
             color = VipData.nameColourArgbForLevel(vipLevel)?.let { Color(it) }
                 ?: VipData.nameGradientArgbForLevel(vipLevel)?.firstOrNull()?.let { Color(it) }
                 ?: if (isMine) VybeDColors.Gold else Color.White,

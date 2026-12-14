@@ -62,6 +62,29 @@ class AviatorBridgeLogicTest {
     }
 
     @Test
+    fun parse_greedyBet_withKey() {
+        val request = parseAviatorBridgeRequest(
+            """{"req":"g2","action":"bet","key":"skewer","amount":5000,"request_id":"abc-9"}""",
+        )
+        assertEquals("bet", request?.action)
+        assertEquals("skewer", request?.key)
+        assertEquals(5000L, request?.amount)
+    }
+
+    @Test
+    fun result_stateAlias_becomesRound() {
+        val server = Json.parseToJsonElement(
+            """{"state":{"round_id":3,"phase":"betting"}}""",
+        )
+        val result = Json.parseToJsonElement(
+            aviatorResultJson("round", "", server, req = "g3"),
+        ).jsonObject
+        assertEquals("true", result["ok"]?.jsonPrimitive?.content)
+        assertTrue(result.containsKey("round"))
+        assertEquals("g3", result["req"]?.jsonPrimitive?.content)
+    }
+
+    @Test
     fun balance_carriesCoins() {
         val result = Json.parseToJsonElement(aviatorBalanceJson(123456L)).jsonObject
         assertEquals("balance", result["action"]?.jsonPrimitive?.content)

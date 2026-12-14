@@ -151,7 +151,7 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
     }
 
     val partyViewModel: PartyViewModel = viewModel(
-        factory = PartyViewModel.factory(appState),
+        factory = PartyViewModel.factory(appState, appState.backendApi()),
     )
     val partyState by partyViewModel.uiState.collectAsState()
     val vipLevel by appState.vipLevel.collectAsState()

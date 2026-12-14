@@ -349,7 +349,7 @@ fun StageView(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = selectedSong?.title ?: "Music select karo",
+                    text = selectedSong?.title ?: "Select Music",
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
@@ -507,7 +507,7 @@ fun StageView(
         }
         AlertDialog(
             onDismissRequest = { showMusicSelect = false },
-            title = { Text("Music select karo") },
+            title = { Text("Select Music") },
             text = {
                 if (songs.isEmpty()) {
                     Text("Phone me gaana nahi mila. Pehle BGM se gaana add karo.")

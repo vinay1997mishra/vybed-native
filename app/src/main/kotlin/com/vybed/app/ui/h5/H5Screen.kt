@@ -464,6 +464,7 @@ fun H5Screen(
      * as Mega Wheel, only on the dragontiger page. Null elsewhere.
      */
     dragontigerBridge: DragonTigerGameBridge? = null,
+    greedyBridge: GreedyGameBridge? = null,
 ) {
     var isLoading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -763,6 +764,12 @@ fun H5Screen(
                                 val self = this
                                 dragonBridge.attach { self }
                                 addJavascriptInterface(dragonBridge, "a")
+                            }
+                            val greedyGameBridge = greedyBridge
+                            if (greedyGameBridge != null) {
+                                val self = this
+                                greedyGameBridge.attach { self }
+                                addJavascriptInterface(greedyGameBridge, "a")
                             }
                             // Room events page close bridge (2026-12-10):
                             // only when the caller asked for it — the
