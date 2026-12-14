@@ -165,6 +165,7 @@ object H5Pages {
         "greedy-girl" to "greedy-girl.html",
         "aviator" to "aviator.html",
         "lucky777" to "lucky777.html",
+        "megawheel" to "megawheel.html",
         "cp" to "cp.html",
         "family-home" to "family-detail.html",
         "family-members" to "family-members.html",
@@ -232,6 +233,7 @@ object H5Pages {
         "greedy-girl" to "Greedy Girl",
         "aviator" to "Aviator",
         "lucky777" to "Lucky 777",
+        "megawheel" to "Mega Wheel",
         "cp" to "CP",
         "wishing-well" to "Wishing Well",
         "family-home" to "Family",
@@ -450,6 +452,11 @@ fun H5Screen(
      * as Aviator, only on the lucky777 page. Null elsewhere.
      */
     lucky777Bridge: Lucky777GameBridge? = null,
+    /**
+     * Mega Wheel game bridge (2026-12-14): same `window.a` channel
+     * as Lucky 777, only on the megawheel page. Null elsewhere.
+     */
+    megawheelBridge: MegaWheelGameBridge? = null,
 ) {
     var isLoading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -731,6 +738,15 @@ fun H5Screen(
                                 val self = this
                                 luckyBridge.attach { self }
                                 addJavascriptInterface(luckyBridge, "a")
+                            }
+                            // Mega Wheel bridge: same window.a
+                            // channel, only on the megawheel page
+                            // (never two game bridges at once).
+                            val megaBridge = megawheelBridge
+                            if (megaBridge != null) {
+                                val self = this
+                                megaBridge.attach { self }
+                                addJavascriptInterface(megaBridge, "a")
                             }
                             // Room events page close bridge (2026-12-10):
                             // only when the caller asked for it — the

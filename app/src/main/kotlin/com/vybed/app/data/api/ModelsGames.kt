@@ -1240,3 +1240,19 @@ data class Lucky777SpinRequest(
     @SerialName("request_id")
     val requestId: String,
 )
+
+// ---------------------------------------------------------------------------
+// Mega Wheel (2026-12-14) — wheel game, coins from 5,000. Responses
+// are passed through to the H5 page as raw JSON (see
+// BackendApi.megawheelState etc.), so only the request shape lives here.
+// ---------------------------------------------------------------------------
+
+/** `POST /api/games/megawheel/spin` request: `{amount, request_id}`. */
+@Serializable
+data class MegaWheelSpinRequest(
+    @SerialName("amount")
+    val amount: Long,
+    /** Dedup key: a retry of the same attempt MUST reuse the same id. */
+    @SerialName("request_id")
+    val requestId: String,
+)
