@@ -572,18 +572,6 @@ class RoomViewModel(
     private val backendApi: BackendApi? = null,
 ) : ViewModel() {
 
-    init {
-        // Connect-time wiring: load the server room state once when a
-        // client is attached. Disconnected (null) this is a no-op —
-        // refreshRoom() returns immediately, local state untouched.
-        refreshRoom()
-        refreshRoomLock()
-        // Welcome-owner row is applied in the _uiState initializer
-        // (RoomUiState.withWelcomeOwnerApplied): it must NOT run here —
-        // _uiState is declared below this init block, so calling it
-        // here touched a null flow and crashed every room entry (NPE).
-    }
-
     /** True when a server client is attached (connect-time only). */
     val isServerConnected: Boolean get() = backendApi != null
 
@@ -985,6 +973,14 @@ class RoomViewModel(
         ).withWelcomeOwnerApplied(room.ownerName, room.ownerUserId),
     )
     val uiState: StateFlow<RoomUiState> = _uiState.asStateFlow()
+
+    init {
+        // _uiState banne ke BAAD hi server refresh — pehle init me
+        // refreshRoom() chalane se null flow par NPE aata tha aur
+        // room khulte hi app crash ho jata tha (emu check 2026-12-14).
+        refreshRoom()
+        refreshRoomLock()
+    }
 
     /**
      * Mic toggle: local state turant badalta hai, meri seat ka muted
