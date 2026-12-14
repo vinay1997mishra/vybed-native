@@ -39,13 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.state.AppState
-import com.vybed.app.ui.games.FruitPartyScreen
-import com.vybed.app.ui.games.GameRoomsScreen
-import com.vybed.app.ui.games.GirlsPartyScreen
-import com.vybed.app.ui.games.GreedyGirlScreen
 import com.vybed.app.ui.games.LocalLudoScreen
 import com.vybed.app.ui.games.LudoPlayerChooser
 import com.vybed.app.ui.h5.AviatorGameBridge
+import com.vybed.app.ui.h5.GreedyGameBridge
 import com.vybed.app.ui.h5.Lucky777GameBridge
 import com.vybed.app.ui.h5.MegaWheelGameBridge
 import com.vybed.app.ui.h5.DragonTigerGameBridge
@@ -83,23 +80,18 @@ private enum class GameOpen {
 }
 
 private val RoomGames: List<RoomGame> = listOf(
-    RoomGame("Ludo", "Classic board game", "\uD83C\uDFB2", GameOpen.LUDO_LOCAL),
+    RoomGame("Ludo", "Live board — bets from 500 tokens", "\uD83C\uDFB2", GameOpen.H5_LUDO),
     RoomGame("Chess", "Live — 6 variants, real server game", "\u265E", GameOpen.H5_CHESS),
-    RoomGame("Ludo (live)", "Live board — bets 10k–2m", "\uD83C\uDFB2", GameOpen.H5_LUDO),
     RoomGame("Uno", "Live — 2–4 players", "\uD83C\uDCCF", GameOpen.H5_UNO),
-    RoomGame("Girls Party", "Pick the winning girl — 35s rounds", "\uD83D\uDC83", GameOpen.GIRLS_PARTY),
-    RoomGame("Greedy Girl", "Greedy girl rounds — 35s rounds", "\uD83D\uDC83", GameOpen.GREEDY_GIRL),
+    RoomGame("Girls Party", "Live rounds — pick the winning girl", "\uD83D\uDC83", GameOpen.H5_GIRLS_PARTY),
+    RoomGame("Greedy Girl", "Live rounds — bet from 5,000 coins", "\uD83D\uDC83", GameOpen.H5_GREEDY_GIRL),
     RoomGame("Aviator", "Crash game — bet from 5,000 coins", "\u2708\uFE0F", GameOpen.H5_AVIATOR),
     RoomGame("Lucky 777", "Slot game — spin and win coins", "\uD83C\uDFA0", GameOpen.H5_LUCKY777),
     RoomGame("Mega Wheel", "Wheel game — bet from 5,000 coins", "\uD83C\uDFA1", GameOpen.H5_MEGAWHEEL),
     RoomGame("Dragon Tiger", "Card game — bet from 5,000 coins", "\uD83D\uDC09", GameOpen.H5_DRAGONTIGER),
-    RoomGame("Fruit Party", "Spin the fruits — 30s rounds", "\uD83C\uDF52", GameOpen.FRUIT_PARTY),
     RoomGame("Lucky Number", "777 — 10 seats, 60s to join", "7\uFE0F\u20E3", GameOpen.LUCKY_NUMBER),
     RoomGame("Lucky Pouch", "Red pocket for the room", "\uD83E\uDDE7", GameOpen.LUCKY_POUCH),
     RoomGame("Rocket Launch", "Launch a rocket — reward chest", "\uD83D\uDE80", GameOpen.ROCKET),
-    RoomGame("Game Rooms", "Voice + chat + gifts + games, one room", "\uD83C\uDFAE", GameOpen.GAME_ROOMS),
-    RoomGame("Girls Party (web)", "H5 web version — 75% overlay over the room", "\uD83C\uDF10", GameOpen.H5_GIRLS_PARTY),
-    RoomGame("Greedy Girl (web)", "H5 web version — 75% overlay over the room", "\uD83C\uDF10", GameOpen.H5_GREEDY_GIRL),
 )
 
 /**
@@ -184,6 +176,8 @@ fun GamesScreen(
     val dragontigerBridge = remember(appState) {
         DragonTigerGameBridge(appState) { showRechargeSheet.value = true }
     }
+    val greedyBridge = remember(appState) { GreedyGameBridge(appState) }
+    val girlsBridge = remember(appState) { GreedyGameBridge(appState, greedy = false) }
 
     val fullGame = h5Full
     if (fullGame != null) {
@@ -256,22 +250,6 @@ fun GamesScreen(
                     },
                 )
             }
-            return
-        }
-        GameOpen.GIRLS_PARTY -> {
-            GirlsPartyScreen(appState = appState, onBack = { open = null })
-            return
-        }
-        GameOpen.GREEDY_GIRL -> {
-            GreedyGirlScreen(appState = appState, onBack = { open = null })
-            return
-        }
-        GameOpen.FRUIT_PARTY -> {
-            FruitPartyScreen(appState = appState, onBack = { open = null })
-            return
-        }
-        GameOpen.GAME_ROOMS -> {
-            GameRoomsScreen(appState = appState, onBack = { open = null })
             return
         }
         else -> {}
@@ -453,6 +431,11 @@ fun GamesScreen(
                     pageKey = overlayKey,
                     navGuard = navGuard,
                     onClose = { h5Overlay = null },
+                    greedyBridge = when (overlayKey) {
+                        "greedy-girl" -> greedyBridge
+                        "girls-party" -> girlsBridge
+                        else -> null
+                    },
                 )
             }
         }

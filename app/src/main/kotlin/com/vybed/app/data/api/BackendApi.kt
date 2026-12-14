@@ -740,6 +740,15 @@ interface BackendApi {
         requestId: String = ApiClient.newIdempotencyKey(),
     ): GreedyGirlBetResponse?
 
+    suspend fun greedyGirlRoundRaw(): JsonElement? = null
+    suspend fun greedyGirlMyBetsRaw(): JsonElement? = null
+    suspend fun greedyGirlHistoryRaw(): JsonElement? = null
+    suspend fun greedyGirlBetRaw(userId: String, foodKey: String, amount: Long, requestId: String): JsonElement? = null
+    suspend fun fruitPartyRoundRaw(): JsonElement? = null
+    suspend fun fruitPartyMyBetsRaw(): JsonElement? = null
+    suspend fun fruitPartyHistoryRaw(): JsonElement? = null
+    suspend fun fruitPartyBetRaw(userId: String, fruitKey: String, amount: Long, requestId: String): JsonElement? = null
+
     // -- Aviator (2026-12-13): crash game, coins from 5,000. The H5
     // page renders the server shapes directly, so these return the
     // raw JSON body (null = transport failure, same rule as above);
@@ -1727,6 +1736,15 @@ internal interface BackendService {
     @POST("/api/games/greedy-girl/bet")
     suspend fun greedyGirlBet(@Body body: GreedyGirlBetRequest): Response<GreedyGirlBetResponse>
 
+    @GET("/api/games/greedy-girl/round") suspend fun greedyGirlRoundRaw(): Response<JsonElement>
+    @GET("/api/games/greedy-girl/my-bets") suspend fun greedyGirlMyBetsRaw(): Response<JsonElement>
+    @GET("/api/games/greedy-girl/history") suspend fun greedyGirlHistoryRaw(): Response<JsonElement>
+    @POST("/api/games/greedy-girl/bet") suspend fun greedyGirlBetRaw(@Body body: GreedyGirlBetRequest): Response<JsonElement>
+    @GET("/api/games/fruit-party/round") suspend fun fruitPartyRoundRaw(): Response<JsonElement>
+    @GET("/api/games/fruit-party/my-bets") suspend fun fruitPartyMyBetsRaw(): Response<JsonElement>
+    @GET("/api/games/fruit-party/history") suspend fun fruitPartyHistoryRaw(): Response<JsonElement>
+    @POST("/api/games/fruit-party/bet") suspend fun fruitPartyBetRaw(@Body body: FruitPartyBetRequest): Response<JsonElement>
+
     @GET("/api/games/aviator/round")
     suspend fun aviatorRound(): Response<JsonElement>
 
@@ -2639,6 +2657,17 @@ internal class BackendApiImpl(
     ): GreedyGirlBetResponse? = safeCall {
         service.greedyGirlBet(GreedyGirlBetRequest(userId, foodKey, amount, requestId, true))
     }
+
+    override suspend fun greedyGirlRoundRaw(): JsonElement? = safeCall { service.greedyGirlRoundRaw() }
+    override suspend fun greedyGirlMyBetsRaw(): JsonElement? = safeCall { service.greedyGirlMyBetsRaw() }
+    override suspend fun greedyGirlHistoryRaw(): JsonElement? = safeCall { service.greedyGirlHistoryRaw() }
+    override suspend fun greedyGirlBetRaw(userId: String, foodKey: String, amount: Long, requestId: String): JsonElement? =
+        safeCall { service.greedyGirlBetRaw(GreedyGirlBetRequest(userId, foodKey, amount, requestId, true)) }
+    override suspend fun fruitPartyRoundRaw(): JsonElement? = safeCall { service.fruitPartyRoundRaw() }
+    override suspend fun fruitPartyMyBetsRaw(): JsonElement? = safeCall { service.fruitPartyMyBetsRaw() }
+    override suspend fun fruitPartyHistoryRaw(): JsonElement? = safeCall { service.fruitPartyHistoryRaw() }
+    override suspend fun fruitPartyBetRaw(userId: String, fruitKey: String, amount: Long, requestId: String): JsonElement? =
+        safeCall { service.fruitPartyBetRaw(FruitPartyBetRequest(userId, fruitKey, amount, requestId)) }
 
     override suspend fun aviatorRound(): JsonElement? =
         safeCall { service.aviatorRound() }

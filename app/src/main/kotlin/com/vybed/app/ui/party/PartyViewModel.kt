@@ -344,8 +344,8 @@ class PartyViewModel(
     ) {
         val myId = userIdFlow.value.orEmpty()
         val room = RoomItem(
-            id = "local-${System.currentTimeMillis()}",
-            displayId = null,
+            id = myId,
+            displayId = myId,
             name = name.trim(),
             ownerName = displayNameFlow.value?.takeIf { it.isNotBlank() } ?: "You",
             ownerUserId = myId,

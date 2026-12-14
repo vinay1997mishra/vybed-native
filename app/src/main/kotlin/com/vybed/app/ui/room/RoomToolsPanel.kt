@@ -84,7 +84,6 @@ enum class RoomTool(val label: String) {
     SETTING("Setting"),
     REPORT("Report"),
     LAUNCH_EVENT("Launch event"),
-    LUCKY_NUMBER("Lucky number"),
     VIP_ONLY_ROOM("VIP-only Room"),
     CHAT_CLEAR("Chat clear"),
     MESSAGES("Messages"),
@@ -130,7 +129,6 @@ fun RoomToolsPanel(
         RoomTool.SETTING -> Icons.Default.Settings
         RoomTool.REPORT -> Icons.Default.Warning
         RoomTool.LAUNCH_EVENT -> Icons.Default.Flag
-        RoomTool.LUCKY_NUMBER -> Icons.Default.Casino
         RoomTool.VIP_ONLY_ROOM -> Icons.Default.Shield
         RoomTool.CHAT_CLEAR -> Icons.Default.DeleteSweep
         RoomTool.MESSAGES -> Icons.Default.MarkChatUnread
@@ -150,7 +148,7 @@ fun RoomToolsPanel(
         RoomTool.PRIVATE_ROOM -> if (uiState.isPrivate && uiState.roomPassword != null) "Password${uiState.roomPassword}" else null
         RoomTool.COUNTER -> if (uiState.counterEnabled) "On: ${uiState.counterValue}" else "Off"
         RoomTool.PUBLIC_SCREEN -> if (uiState.publicScreenEnabled) "On" else "Admins only"
-        RoomTool.LUCKY_NUMBER -> if (uiState.luckyPrice == 0) "Free" else "${uiState.luckyPrice} coins"
+        RoomTool.LUCKY_NUMBER_GAME -> if (uiState.luckyPrice == 0) "Free" else "${uiState.luckyPrice} coins"
         else -> null
     }
 
@@ -195,7 +193,7 @@ fun RoomToolsPanel(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (tool == RoomTool.LUCKY_NUMBER) {
+                        if (tool == RoomTool.LUCKY_NUMBER_GAME) {
                             Text(
                                 text = "777",
                                 color = VybeDColors.Gold,

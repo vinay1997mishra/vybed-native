@@ -53,7 +53,7 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
         const val PREFS_NAME: String = "vybed_local"
 
         /** Fresh-state diamonds, matching the Dart `AppState` default. */
-        const val FRESH_DIAMONDS: Long = 120L
+        const val FRESH_DIAMONDS: Long = 0L
 
         private const val KEY_LOGGED_IN = "logged_in"
         private const val KEY_USER_ID = "user_id"
@@ -72,9 +72,6 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
         private const val KEY_BGM_MUTED = "bgm_muted"
         private const val KEY_ROOM_THEME_PREFIX = "room_theme_"
         private const val KEY_WALLET_TX = "wallet_tx_v1"
-
-        /** Local demo balance, $1 = 9,000,000 coins scale (FINAL). Local only. */
-        const val LOCAL_DEMO_COINS: Long = 9_000_000L
 
         /** Wallet ledger is capped at the newest 100 entries. */
         const val MAX_TRANSACTIONS: Int = 100
@@ -131,13 +128,7 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
         // Load the persisted coin balance, or seed the local demo
         // balance on first run (key absent — never re-seed after that,
         // so spending is never undone by a restart).
-        val firstRun = !prefs.contains(KEY_COINS)
-        if (firstRun) {
-            _coins.value = LOCAL_DEMO_COINS
-            prefs.edit().putLong(KEY_COINS, LOCAL_DEMO_COINS).apply()
-        } else {
-            _coins.value = prefs.getLong(KEY_COINS, 0L).coerceAtLeast(0L)
-        }
+        _coins.value = prefs.getLong(KEY_COINS, 0L).coerceAtLeast(0L)
         com.vybed.app.data.api.SessionRelogin.onReloginRequired = {
             com.vybed.app.data.session.SessionStore(appContext)
                 .clearSessionToken()
@@ -145,14 +136,6 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
             _reloginMessage.value = "Please sign in again with Google."
         }
         _transactions.value = loadTransactions()
-        if (firstRun && _transactions.value.isEmpty()) {
-            // First run only: record where the demo balance came from.
-            addTransaction(
-                label = "Welcome bonus +9,000,000 coins (local demo)",
-                coinsDelta = LOCAL_DEMO_COINS,
-                diamondsDelta = 0L,
-            )
-        }
     }
 
     private fun loadTransactions(): List<WalletTx> {
@@ -373,17 +356,6 @@ class AppState(context: Context, private val backendApi: BackendApi? = null) {
         _isAuthenticated.value = true
         // Re-seed the local demo balance when the prefs were wiped
         // (e.g. sign-out cleared them) — same first-run rule as init.
-        if (!prefs.contains(KEY_COINS)) {
-            _coins.value = LOCAL_DEMO_COINS
-            prefs.edit().putLong(KEY_COINS, LOCAL_DEMO_COINS).apply()
-            if (_transactions.value.isEmpty()) {
-                addTransaction(
-                    label = "Welcome bonus +9,000,000 coins (local demo)",
-                    coinsDelta = LOCAL_DEMO_COINS,
-                    diamondsDelta = 0L,
-                )
-            }
-        }
     }
 
     /**

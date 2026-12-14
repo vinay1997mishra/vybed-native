@@ -158,7 +158,8 @@ class PartyWiringTest {
         advanceUntilIdle()
         assertTrue(vm.createRoom("My Room", 12, "Friends-making Party", "voice", 0))
         val state = vm.uiState.value
-        assertTrue(state.rooms.first().id.startsWith("local-"))
+        assertEquals("91000001", state.rooms.first().id)
+        assertEquals("91000001", state.rooms.first().displayId)
         assertEquals("My Room", state.rooms.first().name)
         assertEquals(listOf(state.rooms.first().id), state.myRooms.map { it.id })
     }

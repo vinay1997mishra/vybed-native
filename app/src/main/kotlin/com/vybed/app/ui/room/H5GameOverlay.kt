@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.vybed.app.ui.h5.GreedyGameBridge
 import com.vybed.app.ui.h5.H5Pages
 import com.vybed.app.ui.h5.H5Screen
 import com.vybed.app.ui.navigation.NavGuard
@@ -50,6 +51,7 @@ fun H5GameOverlay(
     navGuard: NavGuard,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    greedyBridge: GreedyGameBridge? = null,
 ) {
     Box(
         modifier = modifier
@@ -63,6 +65,7 @@ fun H5GameOverlay(
             url = H5Pages.urlFor(pageKey),
             navGuard = navGuard,
             onBack = onClose,
+            greedyBridge = greedyBridge,
         )
     }
 }

@@ -902,7 +902,7 @@ class RoomViewModel(
             room = room,
             // LOCAL PLACEHOLDER — backend later: owner on seat 0 + two
             // placeholder guests, so the grid is not empty.
-            seatedUserIds = setOf(room.ownerUserId) + PLACEHOLDER_GUESTS.keys,
+            seatedUserIds = setOf(room.ownerUserId),
             muted = false,
             messages = listOf(
                 LocalChatMessage(
@@ -915,14 +915,6 @@ class RoomViewModel(
                     // Dart parity: room chat is NOT saved — only DMs are.
                     text = "Room chat is not saved — messages disappear when you leave.",
                     isSystem = true,
-                ),
-                LocalChatMessage(
-                    senderName = room.ownerName,
-                    text = "Welcome everyone, make yourselves at home!",
-                ),
-                LocalChatMessage(
-                    senderName = "Ara",
-                    text = "Hello! Great to be here.",
                 ),
             ),
             roomName = room.name,
@@ -962,7 +954,7 @@ class RoomViewModel(
             mutedUserIds = emptySet(),
             adminUserIds = emptySet(),
             lockedSeats = emptySet(),
-            seatRequests = PLACEHOLDER_SEAT_REQUESTERS,
+            seatRequests = emptyList(),
             seatInvites = emptyList(),
             luckyPrice = 0,
             luckyRange = "1-9",
@@ -984,16 +976,7 @@ class RoomViewModel(
             rocketLaunched = false,
             rocketChestClaimed = false,
             rocketRecords = emptyList(),
-            dmMessages = listOf(
-                LocalChatMessage(
-                    senderName = "Ara",
-                    text = "Hey! Loved your room tonight.",
-                ),
-                LocalChatMessage(
-                    senderName = "Rio",
-                    text = "Can you play that song again?",
-                ),
-            ),
+            dmMessages = emptyList(),
             reported = false,
             // Welcome-owner row (Flutter `_applyWelcomeOwner`): the
             // room opens with the owner's welcome row, exactly once.

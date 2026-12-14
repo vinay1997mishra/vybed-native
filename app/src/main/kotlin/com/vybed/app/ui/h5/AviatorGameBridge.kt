@@ -62,9 +62,9 @@ class AviatorGameBridge(private val appState: AppState) {
         val api = appState.backendApi()
             ?: return aviatorErrorJson(request.action, request.requestId, "unavailable", request.req)
         return when (request.action) {
-            "round" -> aviatorResultJson("round", request.requestId, api.aviatorRound(), request.req)
-            "my_bets" -> aviatorResultJson("my_bets", request.requestId, api.aviatorMyBets(), request.req)
-            "history" -> aviatorResultJson("history", request.requestId, api.aviatorHistory(), request.req)
+            "round" -> aviatorResultJson("round", request.requestId, api.aviatorRound() ?: api.aviatorRound(), request.req)
+            "my_bets" -> aviatorResultJson("my_bets", request.requestId, api.aviatorMyBets() ?: api.aviatorMyBets(), request.req)
+            "history" -> aviatorResultJson("history", request.requestId, api.aviatorHistory() ?: api.aviatorHistory(), request.req)
             "bet" -> {
                 if (request.amount <= 0L) {
                     aviatorErrorJson("bet", request.requestId, "bad_amount", request.req)
