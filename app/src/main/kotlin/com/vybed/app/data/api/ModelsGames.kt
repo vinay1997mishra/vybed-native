@@ -1256,3 +1256,22 @@ data class MegaWheelSpinRequest(
     @SerialName("request_id")
     val requestId: String,
 )
+
+// ---------------------------------------------------------------------------
+// Dragon Tiger (2026-12-14) — card game, coins from 5,000. Responses
+// are passed through to the H5 page as raw JSON (see
+// BackendApi.dragontigerState etc.), so only the request shape lives here.
+// ---------------------------------------------------------------------------
+
+/** `POST /api/games/dragontiger/deal` request: `{amount, choice, request_id}`. */
+@Serializable
+data class DragonTigerDealRequest(
+    @SerialName("amount")
+    val amount: Long,
+    /** `dragon` / `tiger` / `tie`. */
+    @SerialName("choice")
+    val choice: String,
+    /** Dedup key: a retry of the same attempt MUST reuse the same id. */
+    @SerialName("request_id")
+    val requestId: String,
+)

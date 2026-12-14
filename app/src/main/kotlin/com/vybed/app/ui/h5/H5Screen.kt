@@ -166,6 +166,7 @@ object H5Pages {
         "aviator" to "aviator.html",
         "lucky777" to "lucky777.html",
         "megawheel" to "megawheel.html",
+        "dragontiger" to "dragontiger.html",
         "cp" to "cp.html",
         "family-home" to "family-detail.html",
         "family-members" to "family-members.html",
@@ -234,6 +235,7 @@ object H5Pages {
         "aviator" to "Aviator",
         "lucky777" to "Lucky 777",
         "megawheel" to "Mega Wheel",
+        "dragontiger" to "Dragon Tiger",
         "cp" to "CP",
         "wishing-well" to "Wishing Well",
         "family-home" to "Family",
@@ -457,6 +459,11 @@ fun H5Screen(
      * as Lucky 777, only on the megawheel page. Null elsewhere.
      */
     megawheelBridge: MegaWheelGameBridge? = null,
+    /**
+     * Dragon Tiger game bridge (2026-12-14): same `window.a` channel
+     * as Mega Wheel, only on the dragontiger page. Null elsewhere.
+     */
+    dragontigerBridge: DragonTigerGameBridge? = null,
 ) {
     var isLoading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -747,6 +754,15 @@ fun H5Screen(
                                 val self = this
                                 megaBridge.attach { self }
                                 addJavascriptInterface(megaBridge, "a")
+                            }
+                            // Dragon Tiger bridge: same window.a
+                            // channel, only on the dragontiger page
+                            // (never two game bridges at once).
+                            val dragonBridge = dragontigerBridge
+                            if (dragonBridge != null) {
+                                val self = this
+                                dragonBridge.attach { self }
+                                addJavascriptInterface(dragonBridge, "a")
                             }
                             // Room events page close bridge (2026-12-10):
                             // only when the caller asked for it — the

@@ -928,6 +928,12 @@ class FakeBackendApi : BackendApi {
 
     override suspend fun megawheelMySpins(): kotlinx.serialization.json.JsonElement? = null
 
+    override suspend fun dragontigerState(): kotlinx.serialization.json.JsonElement? = null
+
+    override suspend fun dragontigerDeal(amount: Long, choice: String, requestId: String): kotlinx.serialization.json.JsonElement? = null
+
+    override suspend fun dragontigerMyDeals(): kotlinx.serialization.json.JsonElement? = null
+
     override suspend fun ludoState(roomId: String, playerCount: Int?, colorPair: String?): LudoStateResponse? = null
 
     override suspend fun ludoRoll(roomId: String): LudoStateResponse? = null
