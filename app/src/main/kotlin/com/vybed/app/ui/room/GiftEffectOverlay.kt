@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vybed.app.data.svgaUrlForKey
+import com.vybed.app.ui.gifts.GiftImage
 import com.vybed.app.data.videoUrlForKey
 import com.vybed.app.ui.theme.VybeDColors
 import kotlinx.coroutines.delay
@@ -153,8 +154,7 @@ private fun GiftVisual(
         var loadFailed by remember(effect.id) { mutableStateOf(false) }
         val url = remember(effect.id) { svgaUrlForKey(effect.gift.svgaKey) }
         if (loadFailed || url.isBlank()) {
-            LaunchedEffect(effect.id) { onReady() }
-            GiftBlankBox(size = size)
+            GiftImage(gift = effect.gift, size = size, onReady = onReady)
         } else {
             androidx.compose.runtime.key(effect.id) {
                 SvgaGiftView(
@@ -171,8 +171,7 @@ private fun GiftVisual(
         var loadFailed by remember(effect.id) { mutableStateOf(false) }
         val url = remember(effect.id) { videoUrlForKey(effect.gift.videoKey) }
         if (loadFailed || url.isBlank()) {
-            LaunchedEffect(effect.id) { onReady() }
-            GiftBlankBox(size = size)
+            GiftImage(gift = effect.gift, size = size, onReady = onReady)
         } else {
             androidx.compose.runtime.key(effect.id) {
                 VideoGiftView(
@@ -185,18 +184,11 @@ private fun GiftVisual(
         }
         return
     }
-    LaunchedEffect(effect.id) { onReady() }
-    GiftBlankBox(size = size)
-}
-
-/**
- * No-image gift visual: BLANK (Mr. Wrong — gift image ya blank,
- * emoji fallback kabhi nahi). SVGA/video load fail ho ya gift ke
- * paas koi visual na ho to ye khali jagah dikhti hai.
- */
-@Composable
-private fun GiftBlankBox(size: androidx.compose.ui.unit.Dp) {
-    Box(modifier = Modifier.size(size))
+    // No SVGA (below the 20k gate — every Lucky gift, cheap Normal
+    // gifts) and no video: the gift's real photo IS the visual.
+    // This used to render a transparent blank box, so a sent gift
+    // showed only its name/count and no gift at all.
+    GiftImage(gift = effect.gift, size = size, onReady = onReady)
 }
 
 /**

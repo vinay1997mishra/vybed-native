@@ -196,6 +196,41 @@ fun allGifts(): List<GiftItem> = CATALOGUE + EXCLUSIVE_EXTRAS
 fun giftById(id: String): GiftItem? = allGifts().firstOrNull { it.id == id }
 
 /**
+ * Real photo key for a gift (Worker `asset_key`), or "" when the gift
+ * has no photo. Normal gifts: `gifts/normal-3d/<name>.png` (the name
+ * is the SVGA file's base name — e.g. id `hot-biryani` ships as
+ * `royal-biryani`); Lucky glass gifts: `gifts/glass/<name>.png`
+ * (id `glass-rose` -> `rose`). CP / exclusive / custom gifts carry
+ * no photo key. Pure — unit-tested.
+ *
+ * This key was missing from the native model entirely, so a sent
+ * gift below the SVGA gate (every Lucky gift, cheap Normal gifts)
+ * rendered a transparent blank box. The photo is the visual for
+ * those gifts; emoji is never a fallback.
+ */
+fun giftImageKey(gift: GiftItem): String = when (gift.category) {
+    "lucky" -> "gifts/glass/${gift.id.removePrefix("glass-")}.png"
+    "normal" -> {
+        val base = gift.svgaKey.substringAfterLast('/').removeSuffix(".svga")
+            .ifBlank { gift.id }
+        "gifts/normal-3d/$base.png"
+    }
+    else -> ""
+}
+
+/**
+ * Small fast thumb key for [giftImageKey]: `gifts/thumb/<rest>.webp`
+ * (256px, ~30KB — the full PNG is ~1-2.5MB and left the gift box /
+ * sent effect blank while it downloaded). "" when there is no photo.
+ * Pure — unit-tested.
+ */
+fun giftThumbKey(gift: GiftItem): String {
+    val imageKey = giftImageKey(gift)
+    if (imageKey.isBlank()) return ""
+    return "gifts/thumb/" + imageKey.removePrefix("gifts/").removeSuffix(".png") + ".webp"
+}
+
+/**
  * Gifts for a category, following the Flutter `gifts_screen.dart`
  * `_category()` rules:
  *
