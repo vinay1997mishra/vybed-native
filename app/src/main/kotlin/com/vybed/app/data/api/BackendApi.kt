@@ -7,6 +7,8 @@ import kotlinx.serialization.json.JsonElement
 import okio.Buffer
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -3123,6 +3125,16 @@ object ApiClient {
     private const val TIMEOUT_SECONDS = 15L
 
     /**
+     * Speed (2026-12-15): OkHttp default ek host par sirf 5 request
+     * ek saath chalata hai — room khulte hi 15 call queue me ruk
+     * jate the, seat/DP der se aata tha. Ab saare parallel.
+     */
+    internal fun fastDispatcher(): Dispatcher = Dispatcher().apply {
+        maxRequests = 64
+        maxRequestsPerHost = 32
+    }
+
+    /**
      * Idempotency key for money calls: `<millis>-<rand>-<rand>`, the
      * exact Dart `_idempotencyKey()` format. One fresh key per attempt;
      * a retry of the same attempt must reuse the SAME key.
@@ -3180,6 +3192,8 @@ object ApiClient {
         }
 
         val okHttpClient = OkHttpClient.Builder()
+            .dispatcher(fastDispatcher())
+            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
             .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)

@@ -214,6 +214,19 @@ class LiveKitVoiceClient(
 
     private var room: Room? = null
     private var publishMic: Boolean = false
+
+    // Speed (2026-12-15): token client ek hi reuse — har join par
+    // naya OkHttp matlab naya TLS handshake, voice der se.
+    private var cachedTokenClient: Pair<String, LiveKitTokenClient>? = null
+
+    private fun tokenClientFor(backendBaseUrl: String): LiveKitTokenClient {
+        cachedTokenClient?.let { (url, client) ->
+            if (url == backendBaseUrl) return client
+        }
+        return LiveKitTokenClient(backendBaseUrl).also {
+            cachedTokenClient = backendBaseUrl to it
+        }
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private fun move(event: VoiceEvent) {
@@ -289,7 +302,7 @@ class LiveKitVoiceClient(
             move(VoiceEvent.JOIN_FAILED)
             return LiveKitJoinResult.NotReady
         }
-        val tokenResponse = LiveKitTokenClient(backendBaseUrl)
+        val tokenResponse = tokenClientFor(backendBaseUrl)
             .fetchToken(sessionToken, deviceId, liveKitRoomName)
             ?: run {
                 move(VoiceEvent.JOIN_FAILED)
