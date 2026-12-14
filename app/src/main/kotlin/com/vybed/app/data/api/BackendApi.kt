@@ -240,7 +240,7 @@ interface BackendApi {
      */
     suspend fun deleteRoom(roomId: String, userId: String): OkResponse?
 
-    /** `POST /api/rooms/:id/seat` — take/leave a seat (`seatIndex` null = leave). */
+    /** Seat take/leave on native-api (`seats/take` / `seats/leave`; `seatIndex` null = leave). */
     suspend fun setSeat(roomId: String, userId: String, seatIndex: Int?, micMuted: Boolean): OkResponse?
 
     /** `POST /api/rooms/:id/members` — set/remove a room admin. */
@@ -268,10 +268,10 @@ interface BackendApi {
         vipOnly: Int? = null,
     ): RoomControlResponse?
 
-    /** `POST /api/rooms/:id/seat-request` — request a seat. */
+    /** `POST /api/rooms/:id/seats/request` — request a seat. */
     suspend fun requestRoomSeat(roomId: String, userId: String, seatIndex: Int): OkResponse?
 
-    /** `POST /api/rooms/:id/seat-request/resolve` — approve/reject a seat request. */
+    /** `POST /api/rooms/:id/seats/resolve` — approve/reject a seat request. */
     suspend fun resolveRoomSeatRequest(roomId: String, userId: String, targetUserId: String, approved: Boolean): OkResponse?
 
     /** `GET /api/rooms/:id/settings` — room settings. */
@@ -1367,8 +1367,29 @@ internal interface BackendService {
     @POST("/api/rooms/{id}/delete")
     suspend fun deleteRoom(@Path("id") roomId: String, @Body body: DeleteRoomRequest): Response<OkResponse>
 
-    @POST("/api/rooms/{id}/seat")
-    suspend fun setSeat(@Path("id") roomId: String, @Body body: SetSeatRequest): Response<OkResponse>
+    @POST("/api/rooms/{id}/seats/take")
+    suspend fun takeSeat(@Path("id") roomId: String, @Body body: TakeSeatRequest): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/seats/leave")
+    suspend fun leaveSeat(@Path("id") roomId: String, @Body body: Map<String, String>): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/seats/mute")
+    suspend fun muteSeat(@Path("id") roomId: String, @Body body: SeatMuteRequest): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/seats/lock")
+    suspend fun lockSeat(@Path("id") roomId: String, @Body body: TakeSeatRequest): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/seats/unlock")
+    suspend fun unlockSeat(@Path("id") roomId: String, @Body body: TakeSeatRequest): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/seats/invite")
+    suspend fun inviteSeat(@Path("id") roomId: String, @Body body: SeatInviteRequest): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/seats/accept-invite")
+    suspend fun acceptSeatInvite(@Path("id") roomId: String, @Body body: Map<String, String>): Response<OkResponse>
+
+    @POST("/api/rooms/{id}/seats/chat-ban")
+    suspend fun chatBanSeat(@Path("id") roomId: String, @Body body: SeatChatBanRequest): Response<OkResponse>
 
     @POST("/api/rooms/{id}/members")
     suspend fun setRoomAdmin(@Path("id") roomId: String, @Body body: RoomMemberAdminRequest): Response<OkResponse>
@@ -1382,10 +1403,10 @@ internal interface BackendService {
     @POST("/api/rooms/{id}/controls")
     suspend fun setRoomControl(@Path("id") roomId: String, @Body body: SetRoomControlRequest): Response<RoomControlResponse>
 
-    @POST("/api/rooms/{id}/seat-request")
-    suspend fun requestRoomSeat(@Path("id") roomId: String, @Body body: RequestRoomSeatRequest): Response<OkResponse>
+    @POST("/api/rooms/{id}/seats/request")
+    suspend fun requestRoomSeat(@Path("id") roomId: String, @Body body: TakeSeatRequest): Response<OkResponse>
 
-    @POST("/api/rooms/{id}/seat-request/resolve")
+    @POST("/api/rooms/{id}/seats/resolve")
     suspend fun resolveRoomSeatRequest(@Path("id") roomId: String, @Body body: ResolveRoomSeatRequestRequest): Response<OkResponse>
 
     @GET("/api/rooms/{id}/settings")
@@ -2059,6 +2080,10 @@ object SessionRelogin {
  * HTTP error with a decodable error body -> the parsed error model,
  * HTTP error without one -> null. Never throws.
  */
+private val SEAT_CONTROL_ACTIONS = setOf(
+    "seat_lock", "seat_mute", "seat_invite", "seat_invite_respond", "chat_ban",
+)
+
 internal class BackendApiImpl(
     private val service: BackendService,
     private val json: Json = VybeDJson,
@@ -2231,8 +2256,19 @@ internal class BackendApiImpl(
     override suspend fun deleteRoom(roomId: String, userId: String): OkResponse? =
         safeCall { service.deleteRoom(roomId, DeleteRoomRequest(userId)) }
 
-    override suspend fun setSeat(roomId: String, userId: String, seatIndex: Int?, micMuted: Boolean): OkResponse? =
-        safeCall { service.setSeat(roomId, SetSeatRequest(userId, seatIndex, micMuted)) }
+    override suspend fun setSeat(roomId: String, userId: String, seatIndex: Int?, micMuted: Boolean): OkResponse? {
+        // native-api seat routes (actor = session user; no user_id in
+        // the body). Take first, then sync the mic state — a mute
+        // sync failure must not undo a seat the server accepted.
+        if (seatIndex == null) {
+            return safeCall { service.leaveSeat(roomId, emptyMap()) }
+        }
+        val taken = safeCall { service.takeSeat(roomId, TakeSeatRequest(seatIndex)) }
+        if (taken?.ok == true) {
+            safeCall { service.muteSeat(roomId, SeatMuteRequest(userId, micMuted)) }
+        }
+        return taken
+    }
 
     override suspend fun setRoomAdmin(roomId: String, actorUserId: String, targetUserId: String, admin: Boolean): OkResponse? =
         safeCall {
@@ -2261,18 +2297,62 @@ internal class BackendApiImpl(
         accepted: Boolean?,
         micMode: String?,
         vipOnly: Int?,
-    ): RoomControlResponse? = safeCall {
-        service.setRoomControl(
-            roomId,
-            SetRoomControlRequest(userId, action, seatIndex, targetUserId, enabled, locked, muted, banned, accepted, micMode, vipOnly),
-        )
+    ): RoomControlResponse? {
+        // Seat actions go to the native-api `seats/*` routes — the old
+        // Worker `POST /api/rooms/:id/controls` route does not exist
+        // there (404 -> generic error, seat state reverted). Actions
+        // with no seat route keep the legacy call unchanged.
+        val seatResult: OkResponse? = when (action) {
+            "seat_lock" -> {
+                val index = seatIndex ?: return RoomControlResponse(ok = false, error = "invalid_seat_index")
+                if (locked == true) {
+                    safeCall { service.lockSeat(roomId, TakeSeatRequest(index)) }
+                } else {
+                    safeCall { service.unlockSeat(roomId, TakeSeatRequest(index)) }
+                }
+            }
+            "seat_mute" -> safeCall {
+                service.muteSeat(
+                    roomId,
+                    SeatMuteRequest(targetUserId ?: userId, muted ?: true),
+                )
+            }
+            "seat_invite" -> {
+                val target = targetUserId ?: return RoomControlResponse(ok = false, error = "invalid_user")
+                val index = seatIndex ?: return RoomControlResponse(ok = false, error = "invalid_seat_index")
+                safeCall { service.inviteSeat(roomId, SeatInviteRequest(target, index)) }
+            }
+            "seat_invite_respond" -> {
+                if (accepted == true) {
+                    safeCall { service.acceptSeatInvite(roomId, emptyMap()) }
+                } else {
+                    // No decline route on native-api: the invite just
+                    // lapses locally, never a generic server error.
+                    OkResponse(ok = true)
+                }
+            }
+            "chat_ban" -> {
+                val target = targetUserId ?: return RoomControlResponse(ok = false, error = "invalid_user")
+                safeCall { service.chatBanSeat(roomId, SeatChatBanRequest(target, banned ?: true)) }
+            }
+            else -> null
+        }
+        if (seatResult != null || action in SEAT_CONTROL_ACTIONS) {
+            return seatResult?.let { RoomControlResponse(ok = it.ok, error = it.error) }
+        }
+        return safeCall {
+            service.setRoomControl(
+                roomId,
+                SetRoomControlRequest(userId, action, seatIndex, targetUserId, enabled, locked, muted, banned, accepted, micMode, vipOnly),
+            )
+        }
     }
 
     override suspend fun requestRoomSeat(roomId: String, userId: String, seatIndex: Int): OkResponse? =
-        safeCall { service.requestRoomSeat(roomId, RequestRoomSeatRequest(userId, seatIndex)) }
+        safeCall { service.requestRoomSeat(roomId, TakeSeatRequest(seatIndex)) }
 
     override suspend fun resolveRoomSeatRequest(roomId: String, userId: String, targetUserId: String, approved: Boolean): OkResponse? =
-        safeCall { service.resolveRoomSeatRequest(roomId, ResolveRoomSeatRequestRequest(userId, targetUserId, approved)) }
+        safeCall { service.resolveRoomSeatRequest(roomId, ResolveRoomSeatRequestRequest(targetUserId, approved)) }
 
     override suspend fun roomSettings(roomId: String): RoomSettingsResponse? =
         safeCall { service.roomSettings(roomId) }

@@ -162,14 +162,19 @@ class ModelsRoomsTest {
             """{"user_id":"u1","display_name":"Asha","password":"1234"}""",
             VybeDJson.encodeToString(JoinRoomRequest("u1", "Asha", "1234")),
         )
-        // SetSeatRequest: seat_index null = leave seat.
+        // Seat actions (native-api seats/*): actor is the session
+        // user, bodies carry no user_id.
         assertEquals(
-            """{"user_id":"u1","mic_muted":false}""",
-            VybeDJson.encodeToString(SetSeatRequest("u1", null, false)),
+            """{"seat_index":3}""",
+            VybeDJson.encodeToString(TakeSeatRequest(3)),
         )
         assertEquals(
-            """{"user_id":"u1","seat_index":3,"mic_muted":true}""",
-            VybeDJson.encodeToString(SetSeatRequest("u1", 3, true)),
+            """{"target_user_id":"u2","muted":true}""",
+            VybeDJson.encodeToString(SeatMuteRequest("u2", true)),
+        )
+        assertEquals(
+            """{"target_user_id":"u2","approved":true}""",
+            VybeDJson.encodeToString(ResolveRoomSeatRequestRequest("u2", true)),
         )
         // RoomMemberAdminRequest: exact Dart actions.
         assertEquals(
