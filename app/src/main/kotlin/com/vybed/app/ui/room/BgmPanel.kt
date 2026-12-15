@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -798,67 +800,62 @@ fun BgmMiniPlayerBar(
     val uiState by viewModel.uiState.collectAsState()
     val songs by viewModel.bgmSongs.collectAsState()
     if (!uiState.bgmActive) return
-    val nowPlaying = songs.getOrNull(uiState.bgmTrackIndex) ?: return
+    songs.getOrNull(uiState.bgmTrackIndex) ?: return
+    // Chhota panel: sirf symbol — pause/resume, next, stop. Koi text nahi.
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(VybeDColors.PurpleCard)
-            .border(1.dp, VybeDColors.Gold.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF120C30).copy(alpha = 0.95f))
+            .border(1.dp, Color(0xFFFFC94D), RoundedCornerShape(20.dp))
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        EqualizerIcon(
-            playing = uiState.bgmPlaying,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = nowPlaying.title,
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${nowPlaying.singer} · ${((if (uiState.bgmMuted) 0f else uiState.bgmVolume) * 100).toInt()}%",
-                color = VybeDColors.Muted,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        IconButton(onClick = { viewModel.bgmPrevious() }) {
-            Icon(
-                imageVector = Icons.Default.SkipPrevious,
-                contentDescription = "Previous",
-                tint = Color.White,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-        IconButton(onClick = { viewModel.toggleBgmPlay() }) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF462D82))
+                .border(2.dp, Color(0xFFFFEBB4), CircleShape)
+                .clickable { viewModel.toggleBgmPlay() },
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 imageVector = if (uiState.bgmPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                 contentDescription = if (uiState.bgmPlaying) "Pause" else "Play",
-                tint = VybeDColors.Gold,
+                tint = Color.White,
                 modifier = Modifier.size(26.dp),
             )
         }
-        IconButton(onClick = { viewModel.bgmNext() }) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFFFBE28))
+                .border(2.dp, Color(0xFFFFEBB4), CircleShape)
+                .clickable { viewModel.bgmNext() },
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 imageVector = Icons.Default.SkipNext,
                 contentDescription = "Next",
-                tint = Color.White,
-                modifier = Modifier.size(24.dp),
+                tint = Color(0xFF783C00),
+                modifier = Modifier.size(26.dp),
             )
         }
-        // Song off: pura band + panel turant gayab.
-        IconButton(onClick = {
-            viewModel.stopOwnBgm()
-            onStopped()
-        }) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFD72337))
+                .border(2.dp, Color(0xFFFFEBB4), CircleShape)
+                .clickable {
+                    viewModel.stopOwnBgm()
+                    onStopped()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 imageVector = Icons.Default.Stop,
                 contentDescription = "Song off",
