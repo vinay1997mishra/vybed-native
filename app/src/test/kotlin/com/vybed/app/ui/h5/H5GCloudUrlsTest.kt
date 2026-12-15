@@ -247,4 +247,14 @@ class H5GCloudUrlsTest {
         val url = H5Pages.urlFor("greedy-girl")
         assertTrue(url, Regex("&t=\\d{10}$").containsMatchIn(url))
     }
+
+    // Live fix (2026-12-16): before the server live/native.json
+    // refresh lands, the bucket falls back to the hourly bucket, so
+    // URLs keep working offline exactly as before.
+    @Test
+    fun liveBucket_fallsBackToHourlyBeforeRefresh() {
+        if (H5Pages.liveVersion == null) {
+            assertTrue(Regex("^\\d{10}$").matches(H5Pages.liveBucket()))
+        }
+    }
 }
