@@ -19,6 +19,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -317,6 +318,10 @@ fun RoomScreen(
     // Stage mode (singing stage — 1 se 2 singer, music + lyrics).
     var stageMode by remember { mutableStateOf(false) }
     var showGames by remember { mutableStateOf(false) }
+    // Chhota music panel: sirf BGM touch par dikhe, back par hat jaye.
+    var bgmBarVisible by remember { mutableStateOf(false) }
+    // LP pouch touch ke baad sirf Open button dikhe.
+    var lpOpenShown by remember { mutableStateOf(false) }
     // Local NavGuard for the H5 games (same guard as the other
     // sub-screens — one tap = one page).
     val navGuard = remember { NavGuard() }
@@ -330,6 +335,8 @@ fun RoomScreen(
         // The gift panel resets the combo whenever it closes — whether
         // via Done, swipe-down, or back (onDismissRequest lands here).
         if (sheet == RoomSheet.GIFT) viewModel.resetGiftCombo()
+        // Back / sheet band = music panel screen se hat jaye (gaana bajta rahe).
+        bgmBarVisible = false
         sheet = RoomSheet.NONE
         adminUserId = null
     }
@@ -565,12 +572,28 @@ fun RoomScreen(
             // Room Owner Panel — the tile itself is owner-only (filtered
             // in RoomToolsPanel); the panel re-checks ownership too.
             RoomTool.OWNER_PANEL -> sheet = RoomSheet.OWNER_PANEL
-            RoomTool.BGM -> sheet = RoomSheet.BGM
+            RoomTool.BGM -> {
+                if (uiState.bgmActive) {
+                    // Gaana chal raha hai: BGM touch = chhota panel show.
+                    closeSheet()
+                    bgmBarVisible = true
+                } else {
+                    sheet = RoomSheet.BGM
+                }
+            }
             RoomTool.PHOTO -> imagePicker.launch("image/*")
         }
     }
 
     BackHandler(enabled = showRanking) { showRanking = false }
+    // Chhota panel dikh raha ho to back = panel hat jaye, room nahi.
+    BackHandler(enabled = bgmBarVisible && sheet == RoomSheet.NONE) { bgmBarVisible = false }
+    BackHandler(enabled = lpOpenShown) { lpOpenShown = false }
+    LaunchedEffect(uiState.pouchActive, uiState.pouchClaimed) {
+        if (!uiState.pouchActive || uiState.pouchClaimed) lpOpenShown = false
+    }
+    // Gaana panel band hone ke baad bhi bajta rahe.
+    BgmPlaybackSync(viewModel = viewModel, onNotice = ::notice)
     BackHandler(enabled = showGames) { showGames = false }
 
     // The global top Lucky banner slides in from the right, holds
@@ -1225,10 +1248,28 @@ fun RoomScreen(
                         Icon(Icons.Default.GridView, contentDescription = "More tools", tint = Color.White, modifier = Modifier.size(25.dp))
                     }
                 }
-                // BGM mini player bar (gaana bajte hi dikhta hai).
-                BgmMiniPlayerBar(
-                    viewModel = viewModel,
-                    onOpenPanel = { sheet = RoomSheet.BGM },
+                // Chhota music panel: continue nahi dikhta — sirf BGM
+                // touch par show, back/stop par gayab.
+                if (bgmBarVisible && uiState.bgmActive) {
+                    BgmMiniPlayerBar(
+                        viewModel = viewModel,
+                        onOpenPanel = { sheet = RoomSheet.BGM },
+                        onStopped = { bgmBarVisible = false },
+                    )
+                }
+            }
+
+            // Chhota music panel khula ho to panel ke upar kahin bhi
+            // touch = panel gayab (gaana/pause state waisa hi rahe).
+            if (bgmBarVisible && uiState.bgmActive && sheet == RoomSheet.NONE) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = 60.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { bgmBarVisible = false },
                 )
             }
 
@@ -1270,6 +1311,45 @@ fun RoomScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                     }
+                    // LP pouch: events ke niche show ho. Pehla touch =
+                    // sirf Open button, Open touch = coins claim.
+                    if (uiState.pouchActive && !uiState.pouchClaimed) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clickable { lpOpenShown = true },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 18.dp, height = 10.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(Color(0xFFFFC94D)),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 52.dp, height = 62.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFFC8102E))
+                                    .border(2.dp, Color(0xFFFFC94D), RoundedCornerShape(14.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFFC94D)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "LP",
+                                        color = Color(0xFF8B0000),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                     // Rocket (Tinni jaisa, right side): tap = rocket.
                     Box(
                         modifier = Modifier
@@ -1299,6 +1379,46 @@ fun RoomScreen(
                             contentDescription = "Games",
                             tint = Color(0xFF2A2140),
                             modifier = Modifier.size(36.dp),
+                        )
+                    }
+                }
+            }
+
+            // LP Open popup: screen ke beech me, sirf Open button.
+            // Bahar touch/back = popup band, pouch waisa hi rahe.
+            if (lpOpenShown && uiState.pouchActive && !uiState.pouchClaimed) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { lpOpenShown = false },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0xFFFFC94D))
+                            .clickable {
+                                val share = if (uiState.pouchSlots > 0) {
+                                    uiState.pouchTotalCoins / uiState.pouchSlots
+                                } else {
+                                    0
+                                }
+                                viewModel.claimPouch()
+                                lpOpenShown = false
+                                notice("Red pocket claimed — $share coins.")
+                            }
+                            .padding(horizontal = 44.dp, vertical = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Open",
+                            color = Color(0xFF8B0000),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Black,
                         )
                     }
                 }

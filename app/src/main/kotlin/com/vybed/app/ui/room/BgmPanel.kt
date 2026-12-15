@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.RepeatOn
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
@@ -130,6 +131,7 @@ fun BgmPanel(
     val importedStore = remember { BgmImportedSongsStore.get(context) }
     val importedSongs by importedStore.imported.collectAsState()
     val queue by importedStore.queue.collectAsState()
+    val myUserId = viewModel.myUserId
     var queueLoaded by remember { mutableStateOf(false) }
 
     fun notice(text: String) {
@@ -153,31 +155,6 @@ fun BgmPanel(
             importedStore.loadQueue { uri -> librarySongs.find { it.uri == uri } }
             queueLoaded = true
         }
-    }
-
-    // Fresh reads for the player callbacks (the DisposableEffect below
-    // is created once — it must see the CURRENT queue / library).
-    val queueState = rememberUpdatedState(queue)
-    val songsState = rememberUpdatedState(songs)
-
-    // ---- Media3 player (owned here, released on dispose) ----
-    val player = remember { BgmPlayer(context) }
-    DisposableEffect(player) {
-        player.onTrackChanged = { index -> viewModel.onBgmTrackChanged(index) }
-        // Track ended (repeat OFF): play the next queued entry when
-        // there is one (Flutter _playNextAfterCompletion → startNext),
-        // otherwise stop the playing state.
-        player.onEnded = {
-            val next = queueState.value.firstOrNull()
-            if (next == null) {
-                viewModel.bgmEnded()
-            } else {
-                val index = songsState.value.indexOfFirst { it.uri == next.song.uri }
-                importedStore.setQueue(queueState.value.drop(1))
-                if (index >= 0) viewModel.selectBgmTrack(index) else viewModel.bgmEnded()
-            }
-        }
-        onDispose { player.release() }
     }
 
     // ---- Song loading: permission first, then MediaStore ----
@@ -226,43 +203,6 @@ fun BgmPanel(
         } else {
             permissionLauncher.launch(audioPermissionName())
         }
-    }
-
-    // ---- Seat-down pause (Flutter ktv_service stopForSeatDown) ----
-    // When *I* leave my seat: my queued entries go (their history
-    // with them — the queue store holds only my entries locally) and
-    // playback pauses if something is playing. The ViewModel state
-    // stays consistent (toggle, not a raw player pause) so the
-    // play/pause effect above does not immediately resume it.
-    val myUserId = viewModel.myUserId
-    val amSeated = myUserId in uiState.seatedUserIds
-    var wasSeated by remember { mutableStateOf(amSeated) }
-    LaunchedEffect(amSeated) {
-        if (wasSeated && !amSeated) {
-            importedStore.setQueue(
-                removeBgmQueueEntriesForUser(importedStore.queue.value, myUserId),
-            )
-            if (viewModel.uiState.value.bgmPlaying) {
-                viewModel.toggleBgmPlay()
-                notice("BGM paused — you left your seat.")
-            }
-        }
-        wasSeated = amSeated
-    }
-
-    // ---- Player sync: playlist / play-pause / volume / repeat ----
-    LaunchedEffect(songs, uiState.bgmTrackIndex) {
-        player.ensurePlaylist(songs, uiState.bgmTrackIndex)
-        if (uiState.bgmPlaying) player.resume()
-    }
-    LaunchedEffect(uiState.bgmPlaying) {
-        if (uiState.bgmPlaying) player.resume() else player.pause()
-    }
-    LaunchedEffect(uiState.bgmVolume, uiState.bgmMuted) {
-        player.setVolume(if (uiState.bgmMuted) 0f else uiState.bgmVolume)
-    }
-    LaunchedEffect(uiState.bgmRepeat) {
-        player.setRepeatMode(uiState.bgmRepeat)
     }
 
     val nowPlaying = songs.getOrNull(uiState.bgmTrackIndex)
@@ -757,13 +697,13 @@ fun BgmPanel(
             // so RoomScreen can place it on the room screen — the
             // wiring is one line: BgmMiniPlayerBar(viewModel) { … }).
             Text(
-                text = "Music bar (persistent, on the room screen):",
+                text = "Music panel:",
                 color = VybeDColors.Muted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(modifier = Modifier.height(6.dp))
-            BgmMiniPlayerBar(viewModel = viewModel, onOpenPanel = {})
+            if (uiState.bgmActive) BgmMiniPlayerBar(viewModel = viewModel, onOpenPanel = {})
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
@@ -853,9 +793,11 @@ fun EqualizerIcon(
 fun BgmMiniPlayerBar(
     viewModel: RoomViewModel,
     onOpenPanel: () -> Unit,
+    onStopped: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val songs by viewModel.bgmSongs.collectAsState()
+    if (!uiState.bgmActive) return
     val nowPlaying = songs.getOrNull(uiState.bgmTrackIndex) ?: return
     Row(
         modifier = Modifier
@@ -863,7 +805,6 @@ fun BgmMiniPlayerBar(
             .clip(RoundedCornerShape(12.dp))
             .background(VybeDColors.PurpleCard)
             .border(1.dp, VybeDColors.Gold.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-            .clickable(onClick = onOpenPanel)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -913,5 +854,85 @@ fun BgmMiniPlayerBar(
                 modifier = Modifier.size(24.dp),
             )
         }
+        // Song off: pura band + panel turant gayab.
+        IconButton(onClick = {
+            viewModel.stopOwnBgm()
+            onStopped()
+        }) {
+            Icon(
+                imageVector = Icons.Default.Stop,
+                contentDescription = "Song off",
+                tint = Color.White,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Playback sync at room level (panel ke andar nahi): BGM panel/sheet
+ * back karke band karne par bhi gaana bajta rahe, aur chhote panel se
+ * pause/stop turant kaam kare. Player room screen ke saath jinda hai,
+ * room band hone par release.
+ */
+@Composable
+fun BgmPlaybackSync(
+    viewModel: RoomViewModel,
+    onNotice: (String) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val uiState by viewModel.uiState.collectAsState()
+    val songs by viewModel.bgmSongs.collectAsState()
+    val importedStore = remember { BgmImportedSongsStore.get(context) }
+    val queue by importedStore.queue.collectAsState()
+    val queueState = rememberUpdatedState(queue)
+    val songsState = rememberUpdatedState(songs)
+    val player = remember { BgmPlayer(context) }
+    DisposableEffect(player) {
+        player.onTrackChanged = { index -> viewModel.onBgmTrackChanged(index) }
+        player.onEnded = {
+            val next = queueState.value.firstOrNull()
+            if (next == null) {
+                viewModel.bgmEnded()
+            } else {
+                val index = songsState.value.indexOfFirst { it.uri == next.song.uri }
+                importedStore.setQueue(queueState.value.drop(1))
+                if (index >= 0) viewModel.selectBgmTrack(index) else viewModel.bgmEnded()
+            }
+        }
+        onDispose { player.release() }
+    }
+    // Seat-down pause: seat chhodte hi queue saaf + gaana pause.
+    val myUserId = viewModel.myUserId
+    val amSeated = myUserId in uiState.seatedUserIds
+    var wasSeated by remember { mutableStateOf(amSeated) }
+    LaunchedEffect(amSeated) {
+        if (wasSeated && !amSeated) {
+            importedStore.setQueue(
+                removeBgmQueueEntriesForUser(importedStore.queue.value, myUserId),
+            )
+            if (viewModel.uiState.value.bgmPlaying) {
+                viewModel.toggleBgmPlay()
+                onNotice("BGM paused — you left your seat.")
+            }
+        }
+        wasSeated = amSeated
+    }
+    LaunchedEffect(songs, uiState.bgmTrackIndex, uiState.bgmActive) {
+        if (uiState.bgmActive) {
+            player.ensurePlaylist(songs, uiState.bgmTrackIndex)
+            if (uiState.bgmPlaying) player.resume() else player.pause()
+        } else {
+            player.pause()
+        }
+    }
+    LaunchedEffect(uiState.bgmPlaying) {
+        if (uiState.bgmPlaying) player.resume() else player.pause()
+    }
+    LaunchedEffect(uiState.bgmVolume, uiState.bgmMuted) {
+        player.setVolume(if (uiState.bgmMuted) 0f else uiState.bgmVolume)
+    }
+    LaunchedEffect(uiState.bgmRepeat) {
+        player.setRepeatMode(uiState.bgmRepeat)
     }
 }

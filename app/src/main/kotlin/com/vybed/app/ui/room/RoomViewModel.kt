@@ -276,6 +276,8 @@ data class RoomUiState(
     val seatIndexByUserId: Map<String, Int> = emptyMap(),
     /** Meri optimistic seat ka time — stale refresh meri seat nahi khayega. */
     val mySeatTakenAtMillis: Long = 0L,
+    /** True from song select/play until stop/end — chhote panel ke liye. */
+    val bgmActive: Boolean = false,
 )
 
 /** One member's equipped look from the server member row. */
@@ -1614,7 +1616,7 @@ class RoomViewModel(
         _bgmSongs.value = songs
         _uiState.update {
             val index = if (songs.isEmpty()) 0 else it.bgmTrackIndex.coerceIn(0, songs.size - 1)
-            it.copy(bgmTrackIndex = index, bgmPlaying = it.bgmPlaying && songs.isNotEmpty())
+            it.copy(bgmTrackIndex = index, bgmPlaying = it.bgmPlaying && songs.isNotEmpty(), bgmActive = it.bgmActive && songs.isNotEmpty())
         }
     }
 
@@ -1628,7 +1630,7 @@ class RoomViewModel(
 
     fun toggleBgmPlay() {
         if (_bgmSongs.value.isEmpty()) return
-        _uiState.update { it.copy(bgmPlaying = !it.bgmPlaying) }
+        _uiState.update { it.copy(bgmPlaying = !it.bgmPlaying, bgmActive = true) }
     }
 
     fun bgmNext() {
@@ -1706,7 +1708,7 @@ class RoomViewModel(
 
     fun selectBgmTrack(index: Int) {
         if (index in _bgmSongs.value.indices) {
-            _uiState.update { it.copy(bgmTrackIndex = index, bgmPlaying = true) }
+            _uiState.update { it.copy(bgmTrackIndex = index, bgmPlaying = true, bgmActive = true) }
             // A new track while broadcasting re-broadcasts its metadata.
             broadcastCurrentBgmTrack()
         }
@@ -1724,7 +1726,18 @@ class RoomViewModel(
 
     /** The playlist truly ended (repeat OFF): stop the playing state. */
     fun bgmEnded() {
-        _uiState.update { it.copy(bgmPlaying = false) }
+        _uiState.update { it.copy(bgmPlaying = false, bgmActive = false) }
+    }
+
+    /**
+     * Song off from the small player panel: apna baj raha gaana hamesha
+     * band kar sakte hain (panel wala STOP rule room broadcast ke liye
+     * hai). Broadcast chal raha tha to server ko bhi stop bhejo.
+     */
+    fun stopOwnBgm() {
+        val wasBroadcasting = _uiState.value.bgmBroadcast
+        _uiState.update { it.copy(bgmPlaying = false, bgmActive = false, bgmBroadcast = false) }
+        if (wasBroadcasting) launchServerCall { api -> syncStopBgm(api, room.id) }
     }
 
     /**
@@ -1739,7 +1752,7 @@ class RoomViewModel(
         val isAdmin = myUserId in _uiState.value.adminUserIds
         val isBroadcasting = _uiState.value.bgmBroadcast
         if (!canStopBgm(isOwner, isAdmin, isBroadcasting)) return false
-        _uiState.update { it.copy(bgmPlaying = false, bgmBroadcast = false) }
+        _uiState.update { it.copy(bgmPlaying = false, bgmActive = false, bgmBroadcast = false) }
         // Server stop (Flutter BGM stop — broadcaster/owner/admin
         // only, else 403 `bgm_stop_not_allowed`).
         launchServerCall { api -> syncStopBgm(api, room.id) }
