@@ -1265,7 +1265,7 @@ fun RoomScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(bottom = 60.dp)
+                        .padding(bottom = 170.dp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -1285,71 +1285,6 @@ fun RoomScreen(
                         .padding(end = 12.dp, bottom = 76.dp),
                     horizontalAlignment = Alignment.End,
                 ) {
-                    // Room events banner (2026-12-10): shared H5
-                    // carousel ABOVE the Games button. Below the
-                    // button sits the Combo button (bottom 132dp), so
-                    // there is no room for the 60dp box under Games —
-                    // it goes on top instead, in the same right-side
-                    // column. H5 fail = hidden (no native banner).
-                    if (!eventBannersH5Failed) {
-                        H5EventBannersCarousel(
-                            navGuard = navGuard,
-                            onOpenEventPage = { target, eventPage ->
-                                openEventPageUrl =
-                                    H5Pages.roomEventsUrl(target, eventPage)
-                            },
-                            onOpenRoomById = { id ->
-                                // Same as a cross-room top banner tap:
-                                // ask "Enter this room?" first (the
-                                // confirm dialog below switches rooms).
-                                if (id.isNotBlank() && id != room.id) {
-                                    pendingBannerRoom = id
-                                }
-                            },
-                            onNotice = ::notice,
-                            onLoadError = { eventBannersH5Failed = true },
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-                    // LP pouch: events ke niche show ho. Pehla touch =
-                    // sirf Open button, Open touch = coins claim.
-                    if (uiState.pouchActive && !uiState.pouchClaimed) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { lpOpenShown = true },
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 18.dp, height = 10.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(Color(0xFFFFC94D)),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 52.dp, height = 62.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0xFFC8102E))
-                                    .border(2.dp, Color(0xFFFFC94D), RoundedCornerShape(14.dp)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFFFC94D)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "LP",
-                                        color = Color(0xFF8B0000),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Black,
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
                     // Rocket (Tinni jaisa, right side): tap = rocket.
                     Box(
                         modifier = Modifier
@@ -1381,47 +1316,57 @@ fun RoomScreen(
                             modifier = Modifier.size(36.dp),
                         )
                     }
-                }
-            }
-
-            // LP Open popup: screen ke beech me, sirf Open button.
-            // Bahar touch/back = popup band, pouch waisa hi rahe.
-            if (lpOpenShown && uiState.pouchActive && !uiState.pouchClaimed) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { lpOpenShown = false },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(Color(0xFFFFC94D))
-                            .clickable {
-                                val share = if (uiState.pouchSlots > 0) {
-                                    uiState.pouchTotalCoins / uiState.pouchSlots
-                                } else {
-                                    0
+                    Spacer(modifier = Modifier.height(8.dp))
+                    // Events: Game button ke bilkul niche (preview v6).
+                    // H5 fail = hidden (no native banner).
+                    if (!eventBannersH5Failed) {
+                        H5EventBannersCarousel(
+                            navGuard = navGuard,
+                            onOpenEventPage = { target, eventPage ->
+                                openEventPageUrl =
+                                    H5Pages.roomEventsUrl(target, eventPage)
+                            },
+                            onOpenRoomById = { id ->
+                                // Same as a cross-room top banner tap:
+                                // ask "Enter this room?" first (the
+                                // confirm dialog below switches rooms).
+                                if (id.isNotBlank() && id != room.id) {
+                                    pendingBannerRoom = id
                                 }
-                                viewModel.claimPouch()
-                                lpOpenShown = false
-                                notice("Red pocket claimed — $share coins.")
-                            }
-                            .padding(horizontal = 44.dp, vertical = 14.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Open",
-                            color = Color(0xFF8B0000),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black,
+                            },
+                            onNotice = ::notice,
+                            onLoadError = { eventBannersH5Failed = true },
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    // LP pouch: Events ke bilkul niche, bottom bar ke
+                    // upar (preview v6). Pehla touch = OPEN popup.
+                    if (uiState.pouchActive && !uiState.pouchClaimed) {
+                        LpPouchArt(
+                            modifier = Modifier.clickable { lpOpenShown = true },
+                            size = 88.dp,
                         )
                     }
                 }
+            }
+
+            // LP OPEN popup: screen ke beech me, sirf OPEN button.
+            // Bahar touch/back = popup gayab bina claim; OPEN touch =
+            // coins wallet me auto add (exactly-once claimPouch).
+            if (lpOpenShown && uiState.pouchActive && !uiState.pouchClaimed) {
+                LpOpenPopup(
+                    onDismiss = { lpOpenShown = false },
+                    onOpen = {
+                        val share = if (uiState.pouchSlots > 0) {
+                            uiState.pouchTotalCoins / uiState.pouchSlots
+                        } else {
+                            0
+                        }
+                        lpOpenShown = false
+                        viewModel.claimPouch()
+                        notice("Red pocket claimed \u2014 $share coins.")
+                    },
+                )
             }
 
             // ---- Full-screen overlays: ranking + games ----
