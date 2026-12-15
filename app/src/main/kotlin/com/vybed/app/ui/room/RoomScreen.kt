@@ -1265,7 +1265,7 @@ fun RoomScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(bottom = 60.dp)
+                        .padding(bottom = 170.dp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
