@@ -73,6 +73,20 @@ android {
         // com.vybed.app chahiye — ".debug" se build fail hota tha.
     }
 
+    // APK size (2026-12-16): per-ABI split APKs, no universal APK.
+    // Native libs (voice) har ABI me alag bade .so lete hain; universal
+    // file me sab ABI ek saath the isliye size ~73MB tha. Ab arm64
+    // phone ko sirf arm64 wala milega; x86_64 split sirf emulator
+    // debug ke liye CI artifact me rehta hai, release me publish nahi.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
