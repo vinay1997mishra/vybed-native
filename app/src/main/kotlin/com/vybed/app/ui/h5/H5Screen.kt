@@ -272,8 +272,61 @@ object H5Pages {
             timeZone = java.util.TimeZone.getTimeZone("UTC")
         }.format(java.util.Date(nowMs))
 
+    /**
+     * Live fix (2026-12-16): the H5 version comes from the server
+     * file `live/native.json` (no-cache), not from the APK. Fixing
+     * an H5 page on the server + bumping that one small file makes
+     * the fix show in the already-installed app on the next page
+     * open — no new APK. Until the first refresh lands, the hourly
+     * bucket is the fallback; the H5 HTML is also served no-cache,
+     * so the WebView revalidates and picks up a changed page even
+     * on the same URL.
+     */
+    @Volatile
+    var liveVersion: String? = null
+        private set
+
+    /** Bucket actually used in H5 URLs: live version, else hourly. */
+    fun liveBucket(): String = liveVersion ?: hourlyBucket()
+
+    @Volatile
+    private var lastRefreshMs: Long = 0L
+
+    /**
+     * Best-effort background refresh; never blocks, never throws.
+     * Throttled so repeated page opens cannot spawn thread storms;
+     * called on warm-up and on every H5 page open, so a server fix
+     * + version bump shows on the NEXT page open in the same
+     * already-installed app, without an APK change.
+     */
+    fun refreshLiveVersion() {
+        val now = System.currentTimeMillis()
+        if (now - lastRefreshMs < 5000L) return
+        lastRefreshMs = now
+        Thread {
+            runCatching {
+                val conn = (java.net.URL(H5_BUCKET_BASE + "live/native.json")
+                    .openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                    setRequestProperty("Cache-Control", "no-cache")
+                }
+                if (conn.responseCode == 200) {
+                    val body = conn.inputStream.bufferedReader().readText()
+                    val v = jsonStringField(body, "h5Version")?.trim()
+                    if (!v.isNullOrEmpty() &&
+                        Regex("^[A-Za-z0-9._-]{1,64}$").matches(v)
+                    ) {
+                        liveVersion = v
+                    }
+                }
+                conn.disconnect()
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
     /** [url] with `t=<hourly bucket>` appended (never duplicated). */
-    fun withHourlyBucket(url: String, bucket: String = hourlyBucket()): String {
+    fun withHourlyBucket(url: String, bucket: String = liveBucket()): String {
         if (Regex("[?&]t=").containsMatchIn(url)) return url
         val sep = if (url.contains("?")) "&" else "?"
         return "$url${sep}t=$bucket"
@@ -289,7 +342,7 @@ object H5Pages {
     fun gcloudUrl(
         pagePath: String,
         extraParams: Map<String, String> = emptyMap(),
-        bucket: String = hourlyBucket(),
+        bucket: String = liveBucket(),
     ): String {
         val base = H5_BUCKET_BASE + pagePath.removePrefix("/") +
             "?app=native&api=" + GCLOUD_API_ENCODED
@@ -302,7 +355,7 @@ object H5Pages {
     }
 
     /** Real H5 URL for [key]; unknown keys fall back to the H5 root. */
-    fun urlFor(key: String, bucket: String = hourlyBucket()): String =
+    fun urlFor(key: String, bucket: String = liveBucket()): String =
         gcloudPages[key]?.let { gcloudUrl(it, bucket = bucket) }
             ?: withHourlyBucket(
                 urls[key]?.let { AppContext.withNativeAppParam(it) }
@@ -320,7 +373,7 @@ object H5Pages {
     fun urlFor(
         key: String,
         params: Map<String, String>,
-        bucket: String = hourlyBucket(),
+        bucket: String = liveBucket(),
     ): String {
         val clean = params.filter { it.key.isNotBlank() && it.value.isNotBlank() }
         val pagePath = gcloudPages[key]
@@ -348,7 +401,7 @@ object H5Pages {
     fun roomEventsUrl(
         target: String,
         eventPage: String?,
-        bucket: String = hourlyBucket(),
+        bucket: String = liveBucket(),
     ): String {
         val base = "https://storage.googleapis.com/darkvibex-h5/"
         val raw = eventPage?.trim().orEmpty()
@@ -388,6 +441,7 @@ object H5WebViewWarmUp {
     private var holder: WebView? = null
 
     fun warm(context: android.content.Context) {
+        H5Pages.refreshLiveVersion()
         if (warmed) return
         warmed = true
         runCatching {
@@ -466,6 +520,9 @@ fun H5Screen(
     dragontigerBridge: DragonTigerGameBridge? = null,
     greedyBridge: GreedyGameBridge? = null,
 ) {
+    // Live fix: refresh the server H5 version on every page open
+    // (background, throttled) so the next open uses the newest.
+    remember { H5Pages.refreshLiveVersion(); true }
     var isLoading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
     // What failed: "generic" (load / HTTP error), "api" (the URL is
