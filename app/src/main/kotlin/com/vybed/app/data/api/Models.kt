@@ -741,7 +741,7 @@ data class RoleWalletTransaction(
  * overrides `coin_cost` with the priced value and adds
  * `owner_price_override`:
  * `id, name, emoji, coin_cost, vip_level, category, svga_key,
- * asset_key` (+ `owner_price_override`).
+ * asset_key, video_key` (+ `owner_price_override`).
  */
 @Serializable
 data class GiftCatalogEntry(
@@ -763,6 +763,8 @@ data class GiftCatalogEntry(
     val svgaKey: String? = null,
     @SerialName("asset_key")
     val assetKey: String? = null,
+    @SerialName("video_key")
+    val videoKey: String? = null,
     @SerialName("owner_price_override")
     @Serializable(with = FlexibleBooleanSerializer::class)
     val ownerPriceOverride: Boolean = false,

@@ -1,12 +1,10 @@
 package com.vybed.app.ui.room
 
-import androidx.compose.ui.unit.dp
 import com.vybed.app.data.state.applyCoinDelta
 import com.vybed.app.ui.gifts.GiftItem
 import com.vybed.app.ui.party.RoomItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -118,24 +116,15 @@ class GiftComboFastTest {
         val afterFirst = baseState().withGiftSendApplied(rose, listOf("Ara"))
         assertEquals(1, afterFirst.giftCombo)
         assertEquals("Rose", afterFirst.lastGiftName)
-        assertEquals(1, afterFirst.messages.size)
+        // No chat line per tap — the jeevant card is the record.
+        assertEquals(0, afterFirst.messages.size)
         assertEquals(1, afterFirst.counterValue)
 
         val afterSecond = afterFirst.withGiftSendApplied(rose, listOf("Rio"))
         assertEquals(2, afterSecond.giftCombo)
         assertEquals("Rose", afterSecond.lastGiftName)
-        assertEquals(2, afterSecond.messages.size)
+        assertEquals(0, afterSecond.messages.size)
         assertEquals(2, afterSecond.counterValue)
-    }
-
-    @Test
-    fun twoRapidSends_eachEffectGetsAFreshId() {
-        // The effect the VM builds per send must restart the overlay:
-        // two sends in the same millisecond still get distinct ids.
-        val first = GiftEffect(gift = rose, count = 1, recipientNames = listOf("Ara"), id = GiftEffectIds.next())
-        val second = GiftEffect(gift = rose, count = 1, recipientNames = listOf("Rio"), id = GiftEffectIds.next())
-        assertTrue(first.id != second.id)
-        assertTrue(second.id > first.id)
     }
 
     @Test
@@ -146,19 +135,6 @@ class GiftComboFastTest {
         assertEquals(7_999_900L, afterFirst)
         val afterSecond = applyCoinDelta(afterFirst!!, -100L)
         assertEquals(7_999_800L, afterSecond)
-    }
-
-    @Test
-    fun staleEffectClear_doesNotWipeNewerEffect() {
-        // Effect 1 finishes late, after send 2 already replaced it:
-        // clearing "1" must NOT wipe the showing effect "2".
-        assertFalse(shouldClearGiftEffect(currentId = 2L, clearingId = 1L))
-        assertFalse(shouldClearGiftEffect(currentId = null, clearingId = 1L))
-        // The effect that IS showing may clear itself; a manual clear
-        // (no id) always clears.
-        assertTrue(shouldClearGiftEffect(currentId = 2L, clearingId = 2L))
-        assertTrue(shouldClearGiftEffect(currentId = 2L, clearingId = null))
-        assertTrue(shouldClearGiftEffect(currentId = null, clearingId = null))
     }
 
     @Test
@@ -175,28 +151,6 @@ class GiftComboFastTest {
     }
 
     @Test
-    fun bigSentCount_thirtySendsThenTwentyMore_shows30Then50() {
-        // Item 1 (2026-12-08): the big centre number is the LIVE sent
-        // count — 30 sends show "30", 20 more sends show "50". The
-        // count is giftCombo (+1 per send action, applied synchronously
-        // by withGiftSendApplied), formatted by bigSentCountText.
-        var state = baseState()
-        repeat(30) { state = state.withGiftSendApplied(rose, listOf("Ara")) }
-        assertEquals(30, state.giftCombo)
-        assertEquals("30", bigSentCountText(state.giftCombo))
-        repeat(20) { state = state.withGiftSendApplied(rose, listOf("Rio")) }
-        assertEquals(50, state.giftCombo)
-        assertEquals("50", bigSentCountText(state.giftCombo))
-    }
-
-    @Test
-    fun bigSentCount_zeroComboShowsNothing() {
-        // No sends yet in this burst -> no big number on screen.
-        assertNull(bigSentCountText(0))
-        assertEquals("1", bigSentCountText(1))
-    }
-
-    @Test
     fun withGiftSendApplied_copiesScaleComboAndTotal() {
         // Batch 2 integration: one call with copies=77 adds 77 to
         // the combo and charges price x copies x recipients once;
@@ -208,32 +162,32 @@ class GiftComboFastTest {
         val many = baseState().withGiftSendApplied(rose, listOf("Ara", "Rio"), copies = 77)
         assertEquals(77, many.giftCombo)
         assertEquals(100L * 77L * 2L, many.giftLifetimeTotal)
-        assertTrue(many.messages.last().text.contains("x154"))
+        assertEquals(0, many.messages.size)
     }
 
     @Test
-    fun sentGiftSizes_followExactScaleFactors() {
-        // SUPERSEDED (item 9, 2026-12-08 ~14:53 IST): the old split
-        // sizes (small 240dp / big 360dp, ratio 1.5x) are gone — with
-        // the exact 2.0x scale factors on top the effective ratio
-        // would have been 1.5 x 2.0 = 3.0x. Now there is ONE base box
-        // (240dp) and ONE base emoji (128), and the factor alone
-        // differentiates big/small — displayed ratio exactly 2.0x:
-        // small static 148.8dp, small SVGA 178.56dp, big static
-        // 297.6dp, big SVGA 357.12dp (~the old 360dp big size).
-        val svgaKey = "gifts/svga/rose.svga"
-        assertEquals(240.dp, SENT_GIFT_BASE_SIZE)
-        assertEquals(240f, SENT_GIFT_BASE_SIZE.value, 0.001f)
-        assertEquals(128, SENT_GIFT_BASE_EMOJI)
-        assertEquals(148.8f, sentGiftDisplaySize(100_000L, "").value, 0.01f)
-        assertEquals(178.56f, sentGiftDisplaySize(100_000L, svgaKey).value, 0.01f)
-        assertEquals(297.6f, sentGiftDisplaySize(250_000L, "").value, 0.01f)
-        assertEquals(357.12f, sentGiftDisplaySize(250_000L, svgaKey).value, 0.01f)
-        assertEquals(
-            2.0f,
-            sentGiftDisplaySize(250_000L, svgaKey).value /
-                sentGiftDisplaySize(100_000L, svgaKey).value,
-            0.001f,
+    fun rollback_restoresComboCounterAndLifetime() {
+        val sent = baseState().withGiftSendApplied(rose, listOf("Ara", "Rio"), copies = 3)
+        assertEquals(3, sent.giftCombo)
+        val rolled = sent.withGiftSendRolledBack(rose, recipientCount = 2, copies = 3)
+        assertEquals(0, rolled.giftCombo)
+        assertEquals(0, rolled.counterValue)
+        assertEquals(0L, rolled.giftLifetimeTotal)
+    }
+
+    @Test
+    fun chatCard_upsertsOneRowPerRun() {
+        val key = jeevantChatCardKey("me", "ara", "rose")
+        var state = baseState().withJeevantChatCard(
+            JeevantChatCard(key, "Me", "Ara", "Rose", 1, 100L),
         )
+        state = state.withJeevantChatCard(
+            JeevantChatCard(key, "Me", "Ara", "Rose", 31, 3_100L, 100.0, isHighest = true),
+        )
+        assertEquals(1, state.messages.size)
+        assertEquals(31, state.messages[0].giftCard?.count)
+        assertTrue(state.messages[0].giftCard?.isHighest == true)
+        // Rollback removal takes the card row away.
+        assertEquals(0, state.withJeevantChatCardRemoved(key).messages.size)
     }
 }

@@ -31,7 +31,7 @@ import androidx.media3.exoplayer.ExoPlayer
  * emoji circle — a gift NEVER shows a blank box.
  *
  * Precedence (Flutter `room_screen.dart`): big SVGA first, then video,
- * then GLB, else the fly effect. The overlay ([GiftEffectOverlay])
+ * then the photo/fallback. The jeevant show
  * checks SVGA first and only reaches this view when SVGA does not
  * play. The overlay's own timer governs how long the effect stays on
  * screen, so no end-of-video handling is needed here.

@@ -2,6 +2,7 @@ package com.vybed.app.ui.room
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -88,6 +89,7 @@ import com.vybed.app.R
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -99,6 +101,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -197,15 +200,13 @@ fun RoomScreen(
         factory = RoomViewModel.factory(room, appState, appState.backendApi()),
     )
     val uiState by viewModel.uiState.collectAsState()
-    // Gift effect on its own flow: the overlay used to collect the whole
-    // uiState too (see GiftEffectOverlay) — one subscription less here.
-    val giftEffect by viewModel.lastGiftEffect.collectAsState()
+    // Jeevant gift shows on their own flows: parallel big gifts +
+    // counting strips, server truth (optimistic tap, server confirm,
+    // other users' events). No blue strip, no claim button, no
+    // every-win orb — win orb only above 5x, inside the show.
+    val jeevantShows by viewModel.jeevantShows.collectAsState()
+    val jeevantStrips by viewModel.jeevantStrips.collectAsState()
     val entryEffect by viewModel.lastEntryEffect.collectAsState()
-    // Lucky gift display (local only): top banner, blue send strip,
-    // prize pool (in the GiftPanel) and the Combo button.
-    val luckyWin by viewModel.luckyWin.collectAsState()
-    val winOrb by viewModel.winOrb.collectAsState()
-    val coinRain by viewModel.coinRain.collectAsState()
     // The top banner is GLOBAL (video UPDATE §5 + 13:19 clarification):
     // the shared broadcast flow is the single rendered source — the
     // winning room sees its own win through it too, so the local
@@ -1869,48 +1870,43 @@ fun RoomScreen(
                 }
             }
 
-            // ---- Gift effect overlay (full-screen, taps pass through) ----
-            // Fire-and-forget: the overlay restarts per effect id and
-            // clears itself; the id is passed so a stale overlay
-            // finishing late can never wipe a newer fast-combo gift.
-            GiftEffectOverlay(
-                effect = giftEffect,
-                combo = uiState.giftCombo,
-                onClear = { viewModel.clearGiftEffect(giftEffect?.id) },
-            )
-
-            // ---- Lucky send strip (blue, mid-screen, video §2) ----
-            // Shows on every Lucky gift send until its win is claimed
-            // (or rolled into the next send's strip — an unclaimed win
-            // is never lost). "receive" claims the win into the local
-            // wallet, exactly once.
-            val pendingWin = luckyWin
-            if (pendingWin != null && !pendingWin.claimed) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LuckySendStrip(
-                        win = pendingWin,
-                        onReceive = {
-                            if (viewModel.claimLuckyWin()) {
-                                notice("You received ${pendingWin.winCoins} coins (Lucky win).")
-                            }
-                        },
-                    )
+            // ---- Jeevant gift shows (parallel, taps pass through) ----
+            // Every show at once: big gift 55-70% pop-in/flight,
+            // flower/coin rain on big wins, win orb ONLY above 5x.
+            // No overlay takes pointer input — room taps and game
+            // bets are never blocked.
+            jeevantShows.filter { it.senderId !in blockedUserIds }
+                .forEachIndexed { index, show ->
+                key(show.id) {
+                    JeevantShowOverlay(show = show, stackIndex = index)
                 }
             }
 
-            // ---- Combo button (big pink/red circle, bottom right, video §5) ----
+            // ---- Counting strips (chat ke thik upar) ----
+            // One strip per sender run, xN ticking in place, red
+            // +coins pill, milestone gold. Fixed place above the
+            // bottom bar so chat/welcome never collide with it.
+            val visibleStrips = jeevantStrips.filter { it.senderId !in blockedUserIds }
+            if (visibleStrips.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 12.dp, end = 96.dp, bottom = 132.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    visibleStrips.forEach { strip ->
+                        key(strip.runKey) {
+                            JeevantCountingStrip(show = strip)
+                        }
+                    }
+                }
+            }
+
+            // ---- Combo button (big pink/red circle, bottom right) ----
             // Appears after the first gift is sent in this room; tap =
             // re-send that gift to the same recipients, fast path.
-            // F8: hidden while a full-screen overlay (ranking / games /
-            // sharing) is open, so it never floats over ranking rows
-            // or seats — it only ever sits over the chat area, above
-            // the bottom bar (bottom 132dp clears the input row +
-            // bottom bar).
+            // Hidden while a full-screen overlay (ranking / games /
+            // sharing) is open.
             if (lastSentGift != null && !showRanking && !showGames && !showSharing) {
                 Box(
                     modifier = Modifier
@@ -1923,23 +1919,6 @@ fun RoomScreen(
                         }
                     })
                 }
-            }
-
-            // ---- Gold coin rain (big win only, video UPDATE §3) ----
-            if (coinRain) {
-                GoldCoinRain(onDone = { viewModel.dismissCoinRain() })
-            }
-
-            // ---- Win orb popup (every win, video UPDATE §4) ----
-            // Separate from the blue send strip: the orb shows this
-            // send's own win ("Win 90000, 30 Times") and dismisses
-            // itself after ~3s.
-            val orbWin = winOrb
-            if (orbWin != null) {
-                WinOrbPopup(
-                    win = orbWin,
-                    onDismiss = { viewModel.dismissWinOrb() },
-                )
             }
 
             // ---- Vehicle entry overlay (native animation, taps pass through) ----
@@ -2050,6 +2029,59 @@ private fun SeatGrid(
 }
 
 /**
+ * One jeevant show: rain behind, big gift pop-in + flight toward
+ * the seats, win orb (only above 5x) in front. Parallel shows
+ * offset slightly so two gifts never hide each other. No pointer
+ * input anywhere — taps pass through to the room.
+ */
+@Composable
+private fun JeevantShowOverlay(show: JeevantGiftShow, stackIndex: Int) {
+    val progress = remember(show.id) { Animatable(0f) }
+    LaunchedEffect(show.id) {
+        progress.animateTo(1f, tween(durationMillis = 3_200))
+    }
+    val p = progress.value
+    // Pop-in (0-18%), hold, then flight up + fade (78-100%).
+    val popScale = when {
+        p < 0.18f -> 0.35f + (p / 0.18f) * 0.75f
+        p < 0.30f -> 1.10f - ((p - 0.18f) / 0.12f) * 0.10f
+        else -> 1.0f
+    }
+    val flight = ((p - 0.78f) / 0.22f).coerceIn(0f, 1f)
+    val alpha = (1f - flight).coerceIn(0f, 1f)
+    val rainTier = jeevantRainTier(show.unitCoinCost, show.multiplier)
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (rainTier > 0) {
+            JeevantRain(
+                progress = p,
+                tier = rainTier,
+                seed = show.id.hashCode(),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(
+                    x = (stackIndex * 18 - 18).dp,
+                    y = (-40 - (flight * 220f).toInt() + stackIndex * 14).dp,
+                )
+                .scale(popScale * (1f - flight * 0.55f))
+                .alpha(alpha),
+            contentAlignment = Alignment.Center,
+        ) {
+            JeevantBigGift(show = show)
+            if (shouldShowJeevantWinOrb(show.multiplier)) {
+                JeevantWinOrb(
+                    multiplier = show.multiplier,
+                    winCoins = show.winCoins,
+                    progress = (p / 0.30f).coerceIn(0f, 1f),
+                )
+            }
+        }
+    }
+}
+
+/**
  * Room chat list, extracted from [RoomScreen] for the same reason as
  * [SeatGrid]. Items are keyed by [LocalChatMessage.id] (stable, never
  * an index): appending a line does not re-lay out the old lines, and
@@ -2083,7 +2115,12 @@ private fun RoomChatList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(messages, key = { it.id }) { message ->
-            if (message.isSystem) {
+            val giftCard = message.giftCard
+            if (giftCard != null) {
+                // Jeevant win/gift card: one row per run, updated
+                // in place — never a line per tap.
+                JeevantChatCardView(card = giftCard)
+            } else if (message.isSystem) {
                 Text(
                     text = message.text,
                     color = VybeDColors.Muted,

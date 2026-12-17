@@ -45,7 +45,22 @@ class GiftImageKeyTest {
     }
 
     @Test
+    fun serverAssetKey_winsOverDerivedKey() {
+        val gift = GiftItem(
+            id = "brand-new", name = "Brand New", emoji = "", coinCost = 999L,
+            vipLevel = 0, category = "exclusive",
+            assetKey = "uploads/brand-new.png",
+        )
+        assertEquals("uploads/brand-new.png", giftImageKey(gift))
+        // No guessed thumb outside the mirrored gift tree.
+        assertEquals("", giftThumbKey(gift))
+        val mirrored = gift.copy(assetKey = "gifts/normal-3d/brand-new.png")
+        assertEquals("gifts/thumb/normal-3d/brand-new.webp", giftThumbKey(mirrored))
+    }
+
+    @Test
     fun noPhotoCategories_stayBlankNeverEmoji() {
+        // Blank key -> designed fallback art in GiftImage, never emoji.
         allGifts().filter { it.category != "normal" && it.category != "lucky" }
             .forEach { gift ->
                 assertEquals(gift.id, "", giftImageKey(gift))
