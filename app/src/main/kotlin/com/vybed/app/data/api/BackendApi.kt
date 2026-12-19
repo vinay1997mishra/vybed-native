@@ -2,6 +2,7 @@ package com.vybed.app.data.api
 
 import com.vybed.app.data.AppContext
 import com.vybed.app.data.MoneyRequestGuard
+import com.vybed.app.data.ProblemReporter
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import okio.Buffer
@@ -1181,6 +1182,25 @@ interface BackendApi {
         appVersion: String = "",
     ): CrashReportResponse?
 
+    /**
+     * `POST /api/ghost2/problem-report` — Ghost2 app-problem report
+     * (2026-12-19), sirf apne GCloud backend par. Default null taaki
+     * purane test fake bina badle chalein; asal client override karta
+     * hai. Kabhi throw nahi karta.
+     */
+    suspend fun submitProblemReport(
+        userId: String,
+        type: String,
+        route: String = "",
+        durationMs: Long? = null,
+        errorCode: String = "",
+        giftId: String = "",
+        roomId: String = "",
+        message: String = "",
+        deviceInfo: String = "",
+        appVersion: String = "",
+    ): ProblemReportResponse? = null
+
     /** `GET /api/legal/consent?version=` — has the session user accepted this terms version? */
     suspend fun legalConsentAccepted(version: String): LegalConsentResponse?
 
@@ -2047,6 +2067,9 @@ internal interface BackendService {
     @POST("/api/crash-report")
     suspend fun submitCrashReport(@Body body: CrashReportRequest): Response<CrashReportResponse>
 
+    @POST("/api/ghost2/problem-report")
+    suspend fun submitProblemReport(@Body body: ProblemReportRequest): Response<ProblemReportResponse>
+
     @GET("/api/legal/consent")
     suspend fun legalConsentAccepted(@Query("version") version: String): Response<LegalConsentResponse>
 
@@ -2481,8 +2504,25 @@ internal class BackendApiImpl(
         coinCost: Long,
         count: Int,
         idempotencyKey: String,
-    ): SendGiftResponse? = safeCall {
-        service.sendGift(SendGiftRequest(roomId, senderUserId, receiverUserId, giftId, coinCost, count, idempotencyKey))
+    ): SendGiftResponse? {
+        val startedAt = System.currentTimeMillis()
+        val result = safeCall {
+            service.sendGift(SendGiftRequest(roomId, senderUserId, receiverUserId, giftId, coinCost, count, idempotencyKey))
+        }
+        val elapsed = System.currentTimeMillis() - startedAt
+        // Ghost2: gift sach me ruka ho tabhi report — coins kam
+        // jaisi aam server manaahi problem nahi hai.
+        if (result == null || elapsed >= 10_000L) {
+            ProblemReporter.report(
+                type = "gift_stuck",
+                route = "/api/gifts/send",
+                durationMs = elapsed,
+                errorCode = if (result == null) "no_response" else "slow",
+                giftId = giftId,
+                roomId = roomId.orEmpty(),
+            )
+        }
+        return result
     }
 
     override suspend fun customGifts(userId: String): CustomGiftsResponse? =
@@ -3061,6 +3101,26 @@ internal class BackendApiImpl(
         service.submitCrashReport(CrashReportRequest(userId, error, stack, route, deviceInfo, appVersion))
     }
 
+    override suspend fun submitProblemReport(
+        userId: String,
+        type: String,
+        route: String,
+        durationMs: Long?,
+        errorCode: String,
+        giftId: String,
+        roomId: String,
+        message: String,
+        deviceInfo: String,
+        appVersion: String,
+    ): ProblemReportResponse? = safeCall {
+        service.submitProblemReport(
+            ProblemReportRequest(
+                userId, type, route, durationMs, errorCode,
+                giftId, roomId, message, deviceInfo, appVersion,
+            ),
+        )
+    }
+
     override suspend fun legalConsentAccepted(version: String): LegalConsentResponse? =
         safeCall { service.legalConsentAccepted(version) }
 
@@ -3188,7 +3248,41 @@ object ApiClient {
                     )
                 }
             }
-            chain.proceed(requestBuilder.build())
+            // Ghost2 slow request (2026-12-19): 3 second+ wali request
+            // problem report me jati hai. Report wale route khud isme
+            // nahi aate, warna report ki report banti rahegi.
+            val path = original.url.encodedPath
+            val startedAt = System.currentTimeMillis()
+            try {
+                val response = chain.proceed(requestBuilder.build())
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed >= 3000L &&
+                    !path.startsWith("/api/ghost2/") &&
+                    !path.startsWith("/api/crash-report")
+                ) {
+                    ProblemReporter.report(
+                        type = "slow_request",
+                        route = ProblemReporter.problemRoute(path),
+                        durationMs = elapsed,
+                        errorCode = if (response.isSuccessful) "" else "http_${response.code}",
+                    )
+                }
+                response
+            } catch (e: Exception) {
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed >= 3000L &&
+                    !path.startsWith("/api/ghost2/") &&
+                    !path.startsWith("/api/crash-report")
+                ) {
+                    ProblemReporter.report(
+                        type = "slow_request",
+                        route = ProblemReporter.problemRoute(path),
+                        durationMs = elapsed,
+                        errorCode = e.javaClass.simpleName,
+                    )
+                }
+                throw e
+            }
         }
 
         val okHttpClient = OkHttpClient.Builder()
