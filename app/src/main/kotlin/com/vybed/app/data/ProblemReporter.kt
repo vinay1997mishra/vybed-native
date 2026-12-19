@@ -31,7 +31,9 @@ object ProblemReporter {
     private var lastTickMs = 0L
     private val sentAt = mutableMapOf<String, Long>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val mainHandler = Handler(Looper.getMainLooper())
+    // Lazy: unit test me Android Looper nahi hota, object load par
+    // Handler banega to test hi gir jayega (CI 2026-12-19).
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     fun configure(backend: BackendApi, userId: () -> String) {
         this.backend = backend
