@@ -39,10 +39,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Lucky gift display UI — LOCAL ONLY (2026-12-08, reference video).
+ * Lucky gift display UI — server wins only (jeevant, 2026-12-18).
  *
- * The video is an EXAMPLE only (how it should look); the other app's
- * name/code is never used. Three pieces, all driven by
+ * The reference video is an EXAMPLE only (how it should look); the
+ * other app's name/code is never used. Pieces driven by
  * [RoomViewModel] state — this file only renders:
  *
  * 1. [LuckyTopBanner] — room-top purple-gold strip, golden wings +
@@ -50,11 +50,9 @@ import kotlinx.coroutines.flow.asStateFlow
  *    [gift]..." centre, big gold "×N" + "Times" + "Pro" badge right.
  *    Shows on a big Lucky win (multiplier >= 100x) and hides after a
  *    few seconds (the caller auto-dismisses it).
- * 2. [LuckySendStrip] — bright blue full-width strip, mid-screen,
- *    on every Lucky gift send: sender DP + name + "All mics" left,
- *    gift photo + big gold "×N" centre, red-gold "+coins" box +
- *    "receive" button right. Receive is REAL: it claims the win into
- *    the local wallet (see [RoomViewModel.claimLuckyWin]).
+ * 2. Counting strip lives in GiftJeevant.kt (jeevant): sender DP,
+ *    sender -> receiver, xN ticking, red +coins pill. No receive
+ *    button — the server credits the win itself.
  * 3. [LuckyComboButton] — big pink/red circle, bottom right, "Combo":
  *    re-sends the last sent gift through the fast send path.
  * 4. [LuckyPackagesBanner] — orange/red pill at the top of the room
@@ -183,110 +181,6 @@ fun LuckyTopBanner(banner: LuckyBanner) {
                                 .padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                     }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Gift-send strip (video §2): bright blue, full width, mid-screen,
- * appears the moment a Lucky gift is sent. Left: sender DP + name +
- * "All mics". Centre: gift photo + big gold "×N" (combo count).
- * Right: red-gold "+coins" box + the "receive" button — tapping it
- * claims the win into the local wallet, exactly once.
- */
-@Composable
-fun LuckySendStrip(
-    win: LuckyWin,
-    onReceive: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(
-                        Color(0xFF1565C0),
-                        Color(0xFF1E88E5),
-                        Color(0xFF0D47A1),
-                    ),
-                ),
-            )
-            .border(1.dp, Color(0xFF90CAF9), RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Sender DP + name + "All mics" (left).
-            UserAvatar(
-                imageUrl = null,
-                displayName = win.senderName,
-                modifier = Modifier.size(36.dp),
-                background = VybeDColors.PurpleDeep,
-                textColor = VybeDColors.Gold,
-                fontSize = 15.sp,
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Column {
-                Text(
-                    text = win.senderName,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "\uD83C\uDF81 All mics",
-                    color = VybeDColors.Cream,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            // Gift photo + big gold combo count (centre).
-            GiftImage(gift = win.gift, size = 40.dp)
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = "×${win.count}",
-                color = VybeDColors.GoldBright,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Black,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            // Red-gold "+coins" box + "receive" button (right).
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "+${win.winCoins}",
-                    color = VybeDColors.GoldBright,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color(0xFFD32F2F), Color(0xFFFF8F00)),
-                            ),
-                        )
-                        .border(1.dp, VybeDColors.Gold, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Button(
-                    onClick = onReceive,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = VybeDColors.Gold,
-                        contentColor = Color.Black,
-                    ),
-                    modifier = Modifier.height(30.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        horizontal = 12.dp,
-                        vertical = 0.dp,
-                    ),
-                ) {
-                    Text("receive", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
         }

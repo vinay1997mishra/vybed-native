@@ -737,6 +737,41 @@ data class CrashReportResponse(
     val error: String? = null,
 )
 
+/** `POST /api/ghost2/problem-report` body (Ghost2, 2026-12-19). */
+@Serializable
+data class ProblemReportRequest(
+    @SerialName("user_id")
+    val userId: String,
+    @SerialName("type")
+    val type: String,
+    @SerialName("route")
+    val route: String = "",
+    @SerialName("duration_ms")
+    val durationMs: Long? = null,
+    @SerialName("error_code")
+    val errorCode: String = "",
+    @SerialName("gift_id")
+    val giftId: String = "",
+    @SerialName("room_id")
+    val roomId: String = "",
+    @SerialName("message")
+    val message: String = "",
+    @SerialName("device_info")
+    val deviceInfo: String = "",
+    @SerialName("app_version")
+    val appVersion: String = "",
+)
+
+/** `POST /api/ghost2/problem-report` response. */
+@Serializable
+data class ProblemReportResponse(
+    @SerialName("ok")
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val ok: Boolean = false,
+    @SerialName("error")
+    val error: String? = null,
+)
+
 // ---------------------------------------------------------------------------
 // Legal consent
 // ---------------------------------------------------------------------------

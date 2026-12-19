@@ -1400,6 +1400,12 @@ class FakeBackendApi : BackendApi {
         return handlers["submitCrashReport"]?.invoke(listOf(userId, error, stack, route, deviceInfo, appVersion)) as CrashReportResponse?
     }
 
+    override suspend fun submitProblemReport(userId: String, type: String, route: String, durationMs: Long?, errorCode: String, giftId: String, roomId: String, message: String, deviceInfo: String, appVersion: String): ProblemReportResponse? {
+        record("submitProblemReport", userId, type, route, durationMs, errorCode, giftId, roomId, message, deviceInfo, appVersion)
+        @Suppress("UNCHECKED_CAST")
+        return handlers["submitProblemReport"]?.invoke(listOf(userId, type, route, durationMs, errorCode, giftId, roomId, message, deviceInfo, appVersion)) as ProblemReportResponse?
+    }
+
     override suspend fun legalConsentAccepted(version: String): LegalConsentResponse? {
         record("legalConsentAccepted", version)
         @Suppress("UNCHECKED_CAST")

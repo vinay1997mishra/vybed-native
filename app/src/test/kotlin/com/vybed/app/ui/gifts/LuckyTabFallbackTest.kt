@@ -44,7 +44,7 @@ class LuckyTabFallbackTest {
 
     @Test
     fun luckyTab_noRemoteSource_showsLocal65WithoutFallbackFlag() {
-        // Today: no server yet (remoteGifts = null) -> local catalogue.
+        // No server answer yet (remoteGifts = null) -> local catalogue.
         val resolved = resolveCategoryGifts(GiftCategory.LUCKY)
         assertEquals(65, resolved.gifts.size)
         assertFalse(resolved.usedLocalFallback)
@@ -84,8 +84,14 @@ class LuckyTabFallbackTest {
     @Test
     fun luckyTab_otherCategories_keepTheirCountsUnderFallback() {
         assertEquals(33, resolveCategoryGifts(GiftCategory.NORMAL, remoteGifts = emptyList()).gifts.size)
-        assertEquals(19, resolveCategoryGifts(GiftCategory.CP, remoteGifts = emptyList()).gifts.size)
-        assertEquals(121, resolveCategoryGifts(GiftCategory.POPULAR, remoteGifts = emptyList()).gifts.size)
+        assertEquals(102, resolveCategoryGifts(GiftCategory.POPULAR, remoteGifts = emptyList()).gifts.size)
+    }
+
+    @Test
+    fun cpTab_remoteCpGifts_neverComeBack() {
+        val remote = listOf(remoteGift("cp-heart", "cp"), remoteGift("rose", "normal"))
+        val popular = resolveCategoryGifts(GiftCategory.POPULAR, remoteGifts = remote)
+        assertTrue(popular.gifts.none { it.category == "cp" })
     }
 
     @Test

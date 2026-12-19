@@ -75,6 +75,16 @@ class LiveKitVoiceTest {
     }
 
     @Test
+    fun noiseCaptureOptions_allPakkaOn() {
+        // Background noise pakka on (2026-12-19).
+        assertTrue(NOISE_CAPTURE_OPTIONS.noiseSuppression)
+        assertTrue(NOISE_CAPTURE_OPTIONS.echoCancellation)
+        assertTrue(NOISE_CAPTURE_OPTIONS.autoGainControl)
+        assertTrue(NOISE_CAPTURE_OPTIONS.highPassFilter)
+        assertTrue(NOISE_CAPTURE_OPTIONS.typingNoiseDetection)
+    }
+
+    @Test
     fun micPublishFailedMessage_isSmallAndGeneric() {
         // User ko sirf chhota generic message — server/engine ka
         // naam ya technical detail kabhi nahi.

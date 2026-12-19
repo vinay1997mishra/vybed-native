@@ -69,15 +69,18 @@ private data class PanelGift(
 )
 
 /**
- * Gift panel — Phase 5, Part AB. LOCAL ONLY.
+ * Gift panel — SERVER FIRST (jeevant, 2026-12-18).
  *
- * Real catalogue (117 Worker entries + 4 exclusive extras), 10
- * category tabs, search by name, favourites (star toggle, persisted),
- * recipient picker (seated users, "All in room" default), Send.
- * Sending cuts coins INSTANTLY for the whole total (cost x
- * recipients) via the ViewModel's parallel multi-recipient send;
- * backpack gifts consume owned copies instead of coins. Nothing is
- * sent anywhere — everything is local until the backend comes back.
+ * The catalog comes from the server (`GET /api/gifts/catalog`,
+ * disk-cached by the ViewModel) merged over the bundled list, so
+ * gifts, photos and prices are server truth; the bundled list is
+ * only the offline/failure fallback, labelled with
+ * [LOCAL_FALLBACK_NOTE]. 10 category tabs (CP always empty — CP
+ * gifts are dropped), search, favourites, recipient picker
+ * ("All in room" default), Send. Sending is optimistic on tap and
+ * confirmed by the server behind it (see
+ * [RoomViewModel.sendGiftToRecipients]); backpack gifts consume
+ * owned copies instead of coins.
  */
 @Composable
 fun GiftPanel(
@@ -100,6 +103,10 @@ fun GiftPanel(
     // Real-time Lucky prize pool (local only, grows 10% per Lucky send).
     val luckyPrizePool by viewModel.luckyPrizePool.collectAsState()
     val ownedBackpack by backpackStore.owned.collectAsState()
+    // Server catalog (merged, disk-cached) + load-failed flag.
+    val serverGifts by viewModel.serverGifts.collectAsState()
+    val catalogLoadFailed by viewModel.giftCatalogLoadFailed.collectAsState()
+    LaunchedEffect(viewModel) { viewModel.loadServerGiftCatalog() }
     val customGifts by customStore.gifts.collectAsState()
     val favoriteIds by favorites.ids.collectAsState()
 
@@ -135,23 +142,26 @@ fun GiftPanel(
         customGifts.map { it.toGiftItem() }
     }
 
-    // Gifts for the current tab (backpack gifts carry their owned count).
-    // Resolved through the local-catalogue fallback: the Lucky tab (and
-    // every other tab) always shows the saved local gifts even if a
-    // server fetch fails or returns nothing — never a bare empty grid.
-    // Today there is no server source yet (remoteGifts = null), so this
-    // is the local catalogue; the seam is ready for when one arrives.
-    val resolvedGifts = remember(category, backpackItems, customItems, ownedBackpack) {
+    // Gifts for the current tab (backpack gifts carry their owned
+    // count). Server catalog first (remoteGifts); a failed/empty
+    // server list falls back to the saved bundled gifts with the
+    // note — never a bare empty grid.
+    val resolvedGifts = remember(
+        category, backpackItems, customItems, ownedBackpack, serverGifts,
+    ) {
         if (category == GiftCategory.BACKPACK) {
             ResolvedCategoryGifts(
                 gifts = ownedBackpack.map { giftItemForOwned(it) },
                 usedLocalFallback = false,
             )
         } else {
-            resolveCategoryGifts(category, backpackItems, customItems)
+            resolveCategoryGifts(
+                category, backpackItems, customItems,
+                remoteGifts = serverGifts,
+            )
         }
     }
-    val usedLocalFallback = resolvedGifts.usedLocalFallback
+    val usedLocalFallback = resolvedGifts.usedLocalFallback || catalogLoadFailed
     val displayGifts: List<PanelGift> = remember(resolvedGifts, ownedBackpack) {
         if (category == GiftCategory.BACKPACK) {
             ownedBackpack.map { PanelGift(giftItemForOwned(it), it.count) }
@@ -167,8 +177,10 @@ fun GiftPanel(
         }
     }
 
-    val favoriteGifts = remember(favoriteIds) {
-        favoriteIds.mapNotNull { giftById(it) }
+    val favoriteGifts = remember(favoriteIds, serverGifts) {
+        favoriteIds.mapNotNull { id ->
+            serverGifts?.firstOrNull { it.id == id } ?: giftById(id)
+        }
     }
 
     val totalCost = selected?.let {
@@ -190,6 +202,21 @@ fun GiftPanel(
                 .take(24)
                 .map { svgaUrlForKey(it.svgaKey) },
         )
+        // Thumb prefetch: send dabate hi gift dikhe, download ka
+        // wait nahi (Coil disk cache; repeat instant).
+        val imageLoader = coil.Coil.imageLoader(context)
+        visibleGifts.map { it.item }.take(48).forEach { gift ->
+            val thumbKey = com.vybed.app.ui.gifts.giftThumbKey(gift)
+                .ifBlank { com.vybed.app.ui.gifts.giftImageKey(gift) }
+            val url = com.vybed.app.data.buildAssetUrl(
+                com.vybed.app.data.assetBaseUrl, thumbKey,
+            )
+            if (url.isNotBlank()) {
+                imageLoader.enqueue(
+                    coil.request.ImageRequest.Builder(context).data(url).build(),
+                )
+            }
+        }
     }
 
     Column(
@@ -245,7 +272,11 @@ fun GiftPanel(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Local only — gifts are sent on this device, no server yet.",
+            text = if (serverGifts != null) {
+                "Gifts load from the server — receiver gets the real gift."
+            } else {
+                LOCAL_FALLBACK_NOTE
+            },
             color = VybeDColors.Muted,
             fontSize = 12.sp,
         )
@@ -425,7 +456,7 @@ fun GiftPanel(
                     if (created == null) {
                         onNotice("Enter a name and a valid cost first.")
                     } else {
-                        onNotice("Custom gift \"${created.name}\" created (local only).")
+                        onNotice("Custom gift \"${created.name}\" created.")
                     }
                 },
             )
@@ -634,7 +665,7 @@ fun GiftPanel(
                         }
                         repeat(selectedCount * ids.size) { backpackStore.useGift(gift.id) }
                         comboDeadlineMs = System.currentTimeMillis() + GIFT_COMBO_WINDOW_MS
-                        onNotice("${gift.name} x$selectedCount sent from backpack to ${ids.size} $people (local only)")
+                        onNotice("${gift.name} x$selectedCount sent from backpack to ${ids.size} $people")
                         selectedCount = 1
                     } else {
                         if (coins < tapCost) {
@@ -650,7 +681,7 @@ fun GiftPanel(
                         }
                         comboRunTotal += tapCost
                         comboDeadlineMs = System.currentTimeMillis() + GIFT_COMBO_WINDOW_MS
-                        onNotice("${gift.name} x$selectedCount sent to ${ids.size} $people ($tapCost coins, local only)")
+                        onNotice("${gift.name} x$selectedCount sent to ${ids.size} $people ($tapCost coins)")
                         selectedCount = 1
                     }
                 },
