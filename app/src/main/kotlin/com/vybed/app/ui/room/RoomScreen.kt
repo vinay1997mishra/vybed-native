@@ -84,12 +84,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import com.vybed.app.R
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,6 +116,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -360,6 +364,10 @@ fun RoomScreen(
     }
     val mySeatIndex = uiState.seatIndexByUserId[viewModel.myUserId]
         ?: seatedList.indexOf(viewModel.myUserId)
+    // Seat DP centres in root coordinates (userId -> centre), fed
+    // by each SeatTile as it lays out. The Lucky gift flight reads
+    // the receiver's centre from here and flies straight to it.
+    val seatDpCenters = remember { mutableStateMapOf<String, Offset>() }
     val isSeated = mySeatIndex >= 0
     // Received gift value per seated user, for the seat hearts (F2).
     // Keyed on the ledger + the seat list, so a gift or a join
@@ -1039,6 +1047,11 @@ fun RoomScreen(
                     seatName = ::seatName,
                     receivedCoinsFor = { userId -> receivedCoinsByUser[userId] ?: 0L },
                     onSeatTap = ::onSeatTap,
+                    onSeatDpCenter = { userId, center ->
+                        if (seatDpCenters[userId] != center) {
+                            seatDpCenters[userId] = center
+                        }
+                    },
                 )
                 }
 
@@ -1871,14 +1884,22 @@ fun RoomScreen(
             }
 
             // ---- Jeevant gift shows (parallel, taps pass through) ----
-            // Every show at once: big gift 55-70% pop-in/flight,
-            // flower/coin rain on big wins, win orb ONLY above 5x.
-            // No overlay takes pointer input — room taps and game
-            // bets are never blocked.
+            // Every show at once. NORMAL big gift: 55-70% pop-in/
+            // flight, flower/coin rain on big wins, win orb ONLY
+            // above 5x. LUCKY (2026-12-19 final): normal ~1/4
+            // size, at once from the bottom straight to the
+            // receiver's seat DP, no stop in the middle, and NO
+            // background/yellow curtain behind it. No overlay
+            // takes pointer input — room taps and game bets are
+            // never blocked.
             jeevantShows.filter { it.senderId !in blockedUserIds }
                 .forEachIndexed { index, show ->
                 key(show.id) {
-                    JeevantShowOverlay(show = show, stackIndex = index)
+                    JeevantShowOverlay(
+                        show = show,
+                        stackIndex = index,
+                        seatDpCenter = seatDpCenters[show.receiverId],
+                    )
                 }
             }
 
@@ -1986,6 +2007,7 @@ private fun SeatGrid(
     seatName: (String) -> String,
     receivedCoinsFor: (String) -> Long = { 0L },
     onSeatTap: (seatIndex: Int, occupantId: String?) -> Unit,
+    onSeatDpCenter: (userId: String, center: Offset) -> Unit = { _, _ -> },
 ) {
     val seatSize = seatSizeDp(seatCount)
     LazyVerticalGrid(
@@ -2023,22 +2045,48 @@ private fun SeatGrid(
                 // F1: the tile hands its OWN occupant id to the tap
                 // handler — the handler never re-indexes seatedList.
                 onTap = { onSeatTap(index, occupantId) },
+                occupantId = occupantId,
+                onDpCenter = onSeatDpCenter,
             )
         }
     }
 }
 
 /**
- * One jeevant show: rain behind, big gift pop-in + flight toward
- * the seats, win orb (only above 5x) in front. Parallel shows
- * offset slightly so two gifts never hide each other. No pointer
- * input anywhere — taps pass through to the room.
+ * One jeevant show. LUCKY: normal ~1/4 size, straight from the
+ * bottom to the receiver's seat DP with no stop and nothing
+ * behind it ([LuckyGiftFlight]). NORMAL big gift: rain behind,
+ * pop-in + flight toward the seats, win orb (only above 5x) in
+ * front. Parallel shows offset slightly so two gifts never hide
+ * each other. No pointer input anywhere — taps pass through.
  */
 @Composable
-private fun JeevantShowOverlay(show: JeevantGiftShow, stackIndex: Int) {
+private fun JeevantShowOverlay(
+    show: JeevantGiftShow,
+    stackIndex: Int,
+    seatDpCenter: Offset? = null,
+) {
     val progress = remember(show.id) { Animatable(0f) }
-    LaunchedEffect(show.id) {
-        progress.animateTo(1f, tween(durationMillis = 3_200))
+    LaunchedEffect(show.id, show.isLucky) {
+        progress.animateTo(
+            1f,
+            tween(
+                durationMillis = if (show.isLucky) {
+                    LUCKY_GIFT_FLIGHT_MS
+                } else {
+                    3_200
+                },
+            ),
+        )
+    }
+    if (show.isLucky) {
+        LuckyGiftFlight(
+            show = show,
+            stackIndex = stackIndex,
+            seatDpCenter = seatDpCenter,
+            progress = progress.value,
+        )
+        return
     }
     val p = progress.value
     // Pop-in (0-18%), hold, then flight up + fade (78-100%).
@@ -2076,6 +2124,74 @@ private fun JeevantShowOverlay(show: JeevantGiftShow, stackIndex: Int) {
                     winCoins = show.winCoins,
                     progress = (p / 0.30f).coerceIn(0f, 1f),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * The Lucky flight (2026-12-19 final): the gift appears at once
+ * at the bottom at normal ~1/4 width and moves in ONE continuous
+ * straight line to the receiver's seat DP — no pop-in, no hold,
+ * no stop in the middle — shrinking as it lands on the DP and
+ * fading only in the last stretch. NOTHING is drawn behind it:
+ * no background, no yellow curtain, no shadow, no rain, no orb.
+ * If the receiver's seat DP is not on screen (not seated / stage
+ * mode), it flies to the seats area at the top instead, so the
+ * gift is still always seen travelling up. No pointer input.
+ */
+@Composable
+private fun LuckyGiftFlight(
+    show: JeevantGiftShow,
+    stackIndex: Int,
+    seatDpCenter: Offset?,
+    progress: Float,
+) {
+    var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
+    var overlaySize by remember { mutableStateOf(Size.Zero) }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                overlayOrigin = coords.positionInRoot()
+                overlaySize = Size(
+                    coords.size.width.toFloat(),
+                    coords.size.height.toFloat(),
+                )
+            },
+    ) {
+        if (overlaySize.width > 0f && overlaySize.height > 0f) {
+            val p = progress.coerceIn(0f, 1f)
+            val giftPx = overlaySize.width * LUCKY_GIFT_WIDTH_FRACTION
+            // Start: bottom centre (parallel sends fan out a
+            // little so they never hide each other).
+            val startX = overlaySize.width / 2f + (stackIndex - 1) * 28f
+            val startY = overlaySize.height - giftPx / 2f
+            // End: the receiver's seat DP centre, in this
+            // overlay's own coordinates.
+            val end = seatDpCenter?.minus(overlayOrigin)
+                ?: Offset(overlaySize.width / 2f, overlaySize.height * 0.22f)
+            val centerX = luckyFlightLerp(startX, end.x, p)
+            val centerY = luckyFlightLerp(startY, end.y, p)
+            val scale = 1f - p * 0.65f
+            val alpha = if (p < 0.85f) {
+                1f
+            } else {
+                (1f - (p - 0.85f) / 0.15f).coerceIn(0f, 1f)
+            }
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (centerX - giftPx / 2f).toInt(),
+                            (centerY - giftPx / 2f).toInt(),
+                        )
+                    }
+                    .scale(scale)
+                    .alpha(alpha),
+                contentAlignment = Alignment.Center,
+            ) {
+                JeevantBigGift(show = show)
             }
         }
     }
@@ -2367,6 +2483,8 @@ private fun SeatTile(
     role: SeatRole,
     receivedCoins: Long = 0L,
     onTap: () -> Unit,
+    occupantId: String? = null,
+    onDpCenter: (userId: String, center: Offset) -> Unit = { _, _ -> },
 ) {
     Column(
         modifier = Modifier
@@ -2401,7 +2519,21 @@ private fun SeatTile(
         // ring 12dp bahar nikalta hai (Canvas overflow, clip nahi
         // hota). Ring sirf occupied + speaking seat par dikhta hai.
         Box(
-            modifier = Modifier.size(size),
+            modifier = Modifier
+                .size(size)
+                .onGloballyPositioned { coords ->
+                    // DP centre in root coordinates — the Lucky
+                    // gift flight lands exactly here.
+                    occupantId?.let { userId ->
+                        onDpCenter(
+                            userId,
+                            coords.positionInRoot() + Offset(
+                                coords.size.width / 2f,
+                                coords.size.height / 2f,
+                            ),
+                        )
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             if (isSpeaking) {

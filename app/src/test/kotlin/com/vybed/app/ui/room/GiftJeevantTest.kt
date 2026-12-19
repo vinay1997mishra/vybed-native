@@ -39,6 +39,31 @@ class GiftJeevantTest {
     }
 
     @Test
+    fun luckyGiftIsNormalQuarterWidthNormalGiftStaysBig() {
+        // Lucky: ~1/4 width whatever the price or multiplier.
+        assertEquals(0.25f, LUCKY_GIFT_WIDTH_FRACTION)
+        assertEquals(0.25f, jeevantGiftWidthFraction(true, 10L, 1.0))
+        assertEquals(0.25f, jeevantGiftWidthFraction(true, 300_000L, 1000.0))
+        // Normal gift: the big show is untouched.
+        assertEquals(0.55f, jeevantGiftWidthFraction(false, 10L, 1.0))
+        assertEquals(0.70f, jeevantGiftWidthFraction(false, 300_000L, 0.0))
+    }
+
+    @Test
+    fun luckyFlightMovesContinuouslyWithNoStop() {
+        // Bottom (800) -> seat DP (200): every step moves, the
+        // middle is passed through, never held.
+        assertEquals(800f, luckyFlightLerp(800f, 200f, 0f))
+        assertEquals(650f, luckyFlightLerp(800f, 200f, 0.25f))
+        assertEquals(500f, luckyFlightLerp(800f, 200f, 0.5f))
+        assertEquals(350f, luckyFlightLerp(800f, 200f, 0.75f))
+        assertEquals(200f, luckyFlightLerp(800f, 200f, 1f))
+        // Progress outside 0..1 is clamped, never overshoots.
+        assertEquals(800f, luckyFlightLerp(800f, 200f, -1f))
+        assertEquals(200f, luckyFlightLerp(800f, 200f, 2f))
+    }
+
+    @Test
     fun winOrbOnlyAbove5x() {
         assertFalse(shouldShowJeevantWinOrb(1.0))
         assertFalse(shouldShowJeevantWinOrb(5.0))

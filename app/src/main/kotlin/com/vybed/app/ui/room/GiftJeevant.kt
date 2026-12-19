@@ -56,9 +56,16 @@ import kotlin.random.Random
 
 /**
  * Jeevant (alive) gift show — Native Kotlin port of the approved
- * Tinni pattern (2026-12-17): big gift 55-70% of screen width,
- * flower/coin/sparkle rain, small counting strip, win orb only
- * above 5x, chat win card. Native dark purple-gold look.
+ * Tinni pattern (2026-12-17): NORMAL big gift 55-70% of screen
+ * width, flower/coin/sparkle rain, small counting strip, win orb
+ * only above 5x, chat win card. Native dark purple-gold look.
+ *
+ * LUCKY final (2026-12-19): a Lucky gift is NORMAL size (about
+ * 1/4 of screen width), flies at once from the bottom straight
+ * to the receiver's seat DP without stopping in the middle, and
+ * has NO background / yellow curtain / shadow behind it — ever.
+ * The flight itself lives in RoomScreen's overlay; the size and
+ * path rules below are the single source both read.
  *
  * SERVER TRUTH RULE: every value shown here (count, multiplier,
  * win coins, received coins) comes from the server gift event /
@@ -107,6 +114,37 @@ fun jeevantGiftWidthFraction(unitCoinCost: Long, multiplier: Double): Float = wh
     multiplier >= 100.0 || unitCoinCost > BIG_GIFT_COIN_THRESHOLD -> 0.70f
     multiplier >= 25.0 || unitCoinCost >= 20_000L -> 0.63f
     else -> 0.55f
+}
+
+/** Lucky gift width: normal size, about 1/4 of the screen width. */
+const val LUCKY_GIFT_WIDTH_FRACTION: Float = 0.25f
+
+/** Lucky flight time, bottom -> seat DP, with no hold in between. */
+const val LUCKY_GIFT_FLIGHT_MS: Int = 1_100
+
+/**
+ * Gift width for one show: Lucky is ALWAYS the normal ~1/4 size
+ * (price and multiplier never inflate it); a normal gift keeps
+ * the big 55-70% show above.
+ */
+fun jeevantGiftWidthFraction(
+    isLucky: Boolean,
+    unitCoinCost: Long,
+    multiplier: Double,
+): Float = if (isLucky) {
+    LUCKY_GIFT_WIDTH_FRACTION
+} else {
+    jeevantGiftWidthFraction(unitCoinCost, multiplier)
+}
+
+/**
+ * One axis of the Lucky flight: a straight, continuous move from
+ * [start] to [end] over the whole progress — no pop-in, no hold,
+ * no stop in the middle. Progress is clamped to 0..1.
+ */
+fun luckyFlightLerp(start: Float, end: Float, progress: Float): Float {
+    val p = progress.coerceIn(0f, 1f)
+    return start + (end - start) * p
 }
 
 /** Win orb shows ONLY above 5x. 1x/2x/5x = counting strip + chat card. */
@@ -523,19 +561,26 @@ fun JeevantRainAnimated(tier: Int, seed: Int = 7, onDone: () -> Unit) {
 /** Designed fallback (shared art — see [GiftFallbackArt]). */
 @Composable
 fun JeevantGiftFallback(giftName: String, sizeDp: Float) {
-    GiftFallbackArt(giftName = giftName, size = sizeDp.dp)
+    // Sent-gift show: NO background behind the gift, ever
+    // (2026-12-19) — the fallback glyph stands on its own.
+    GiftFallbackArt(giftName = giftName, size = sizeDp.dp, showBackground = false)
 }
 
 /**
- * The big gift itself: 55-70% of screen width, SVGA when the
- * existing gate allows it, else the real server photo, else the
- * designed fallback — a sent gift is never invisible and never
- * trapped inside a gold circle border.
+ * The gift itself: Lucky at normal ~1/4 width, a normal big gift
+ * at 55-70% of screen width; SVGA when the existing gate allows
+ * it, else the real server photo, else the designed fallback —
+ * a sent gift is never invisible, never trapped inside a gold
+ * circle border, and never has a background behind it.
  */
 @Composable
 fun JeevantBigGift(show: JeevantGiftShow, modifier: Modifier = Modifier) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
-    val fraction = jeevantGiftWidthFraction(show.unitCoinCost, show.multiplier)
+    val fraction = jeevantGiftWidthFraction(
+        show.isLucky,
+        show.unitCoinCost,
+        show.multiplier,
+    )
     val sizeDp = screenWidthDp * fraction
     val size = sizeDp.dp
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
@@ -582,7 +627,7 @@ private fun JeevantGiftPhotoOrFallback(show: JeevantGiftShow, sizeDp: Float) {
     if (giftImageKey(show.gift).isBlank()) {
         JeevantGiftFallback(giftName = show.gift.name, sizeDp = sizeDp)
     } else {
-        GiftImage(gift = show.gift, size = sizeDp.dp)
+        GiftImage(gift = show.gift, size = sizeDp.dp, showBackground = false)
     }
 }
 

@@ -60,6 +60,10 @@ fun GiftImage(
     size: Dp,
     modifier: Modifier = Modifier,
     onReady: () -> Unit = {},
+    // The sent-gift show passes false: no background / yellow
+    // curtain behind a flying gift, ever (2026-12-19). The gift
+    // box keeps its designed tile look.
+    showBackground: Boolean = true,
 ) {
     // Keyed on the media keys too: a server catalog refresh that
     // gives this gift a real photo replaces the fallback at once.
@@ -79,6 +83,7 @@ fun GiftImage(
             giftName = gift.name,
             size = size,
             modifier = modifier,
+            showBackground = showBackground,
         )
         return
     }
@@ -110,21 +115,31 @@ fun GiftFallbackArt(
     giftName: String,
     size: Dp,
     modifier: Modifier = Modifier,
+    showBackground: Boolean = true,
 ) {
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFFF3C4),
-                        Color(0xFFFF8FC7),
-                        Color(0xFF7B2FF7),
-                    ),
-                ),
-            )
-            .border(2.dp, VybeDColors.GoldBright, CircleShape),
+            .then(
+                if (showBackground) {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFFFF3C4),
+                                    Color(0xFFFF8FC7),
+                                    Color(0xFF7B2FF7),
+                                ),
+                            ),
+                        )
+                        .border(2.dp, VybeDColors.GoldBright, CircleShape)
+                } else {
+                    // Flying sent gift: transparent behind it —
+                    // no yellow curtain, no border, no shadow.
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
