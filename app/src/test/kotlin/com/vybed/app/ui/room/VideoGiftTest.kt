@@ -53,7 +53,8 @@ class VideoGiftTest {
         // BASE_GIFT_CATALOG + extras carry ZERO `video_key` — the value
         // only arrives via owner D1 overrides at runtime. The field
         // exists so server data can flow through; nothing is invented.
-        assertEquals(121, allGifts().size)
+        // 102 shown gifts (19 CP dropped from the 121 bundled).
+        assertEquals(102, allGifts().size)
         assertTrue(allGifts().all { it.videoKey.isBlank() })
     }
 

@@ -14,8 +14,11 @@ import org.junit.Test
 class GiftCatalogTest {
 
     @Test
-    fun catalogue_has121Gifts() {
-        assertEquals(121, allGifts().size)
+    fun catalogue_has102Gifts_cpDropped() {
+        // 121 bundled - 19 CP (dropped, never shown) = 102.
+        assertEquals(102, allGifts().size)
+        assertTrue(allGifts().none { it.category == "cp" })
+        assertNull(giftById("cp-heart"))
     }
 
     @Test
@@ -23,7 +26,7 @@ class GiftCatalogTest {
         val byCategory = allGifts().groupBy { it.category }
         assertEquals(33, byCategory["normal"]?.size)
         assertEquals(65, byCategory["lucky"]?.size)
-        assertEquals(19, byCategory["cp"]?.size)
+        assertEquals(null, byCategory["cp"]?.size)
         assertEquals(4, byCategory["exclusive"]?.size)
     }
 
@@ -41,9 +44,7 @@ class GiftCatalogTest {
         val lucky = allGifts().filter { it.category == "lucky" }
         assertEquals(10L, lucky.minOf { it.coinCost })
         assertEquals(5_000L, lucky.maxOf { it.coinCost })
-        val cp = allGifts().filter { it.category == "cp" }
-        assertEquals(44_444L, cp.minOf { it.coinCost })
-        assertEquals(6_100_000L, cp.maxOf { it.coinCost })
+        assertTrue(allGifts().none { it.category == "cp" })
     }
 
     @Test
@@ -52,13 +53,13 @@ class GiftCatalogTest {
     }
 
     @Test
-    fun normalLuckyCp_matchExplicitCategory() {
+    fun normalLucky_matchExplicitCategory_noCpTab() {
         assertEquals(33, giftsForCategory(GiftCategory.NORMAL).size)
         assertEquals(65, giftsForCategory(GiftCategory.LUCKY).size)
-        assertEquals(19, giftsForCategory(GiftCategory.CP).size)
+        // CP gifts are dropped: no CP tab exists at all.
+        assertTrue(GiftCategory.entries.none { it.label == "CP" })
         assertTrue(giftsForCategory(GiftCategory.NORMAL).all { it.category == "normal" })
         assertTrue(giftsForCategory(GiftCategory.LUCKY).all { it.category == "lucky" })
-        assertTrue(giftsForCategory(GiftCategory.CP).all { it.category == "cp" })
     }
 
     @Test
@@ -111,6 +112,57 @@ class GiftCatalogTest {
         assertEquals(0L, totalGiftCost(rose, 0))
         val universe = giftById("ultimate-royal-universe")!!
         assertEquals(60_000_000L, totalGiftCost(universe, 2))
+    }
+
+    @Test
+    fun serverMerge_serverWinsNewAppendedCpDropped() {
+        val server = listOf(
+            GiftItem("rose", "Rose Server", "", 250L, 0, "normal",
+                assetKey = "gifts/normal-3d/rose-v2.png"),
+            GiftItem("brand-new", "Brand New", "", 999L, 0, "normal",
+                assetKey = "gifts/normal-3d/brand-new.png"),
+            GiftItem("cp-heart", "My Heart", "", 44_444L, 0, "cp"),
+            GiftItem("rose", "Rose Dup", "", 1L, 0, "normal"),
+        )
+        val merged = mergeServerGifts(server)
+        val rose = merged.first { it.id == "rose" }
+        assertEquals(250L, rose.coinCost)
+        assertEquals("gifts/normal-3d/rose-v2.png", rose.assetKey)
+        assertTrue(merged.any { it.id == "brand-new" })
+        assertTrue(merged.none { it.category == "cp" })
+        assertEquals(merged.size, merged.map { it.id }.toSet().size)
+        // Bundled gifts the server did not mention stay.
+        assertTrue(merged.any { it.id == "glass-balloon" })
+    }
+
+    @Test
+    fun serverEntry_mapsAllFields_blankKeysFallBackToBundled() {
+        val entry = com.vybed.app.data.api.GiftCatalogEntry(
+            id = "rose", name = "Rose", coinCost = 300L, category = "normal",
+            svgaKey = "", assetKey = "gifts/normal-3d/rose.png",
+            videoKey = "gifts/video/rose.mp4",
+        )
+        val gift = entry.toGiftItem()
+        assertEquals(300L, gift.coinCost)
+        assertEquals("gifts/normal-3d/rose.png", gift.assetKey)
+        assertEquals("gifts/video/rose.mp4", gift.videoKey)
+        // Blank server SVGA keeps the bundled animation key.
+        assertEquals("gifts/svga/rose.svga", gift.svgaKey)
+    }
+
+    @Test
+    fun catalogCache_roundTrips() {
+        val gifts = listOf(
+            GiftItem("rose", "Rose", "", 100L, 0, "normal",
+                svgaKey = "gifts/svga/rose.svga",
+                assetKey = "gifts/normal-3d/rose.png"),
+            GiftItem("new-one", "New One", "", 5L, 3, "luxury",
+                videoKey = "gifts/video/new-one.mp4",
+                assetKey = "uploads/new-one.png"),
+        )
+        assertEquals(gifts, decodeGiftCatalogCache(encodeGiftCatalogCache(gifts)))
+        assertTrue(decodeGiftCatalogCache(null).isEmpty())
+        assertTrue(decodeGiftCatalogCache("garbage").isEmpty())
     }
 
     @Test

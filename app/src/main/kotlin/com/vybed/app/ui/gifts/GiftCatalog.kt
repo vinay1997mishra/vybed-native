@@ -1,19 +1,29 @@
 package com.vybed.app.ui.gifts
 
 import android.content.Context
+import com.vybed.app.data.api.GiftCatalogEntry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 
 /**
- * Gift catalogue — Phase 5, Part AB. LOCAL ONLY, no server.
+ * Gift catalogue — server first (jeevant, 2026-12-18).
  *
- * Source of truth: `gift-catalog-source.json` at the repo root, extracted
- * from the live Worker `gift_catalog.js`. EXACTLY 117 entries, copied
- * verbatim — normal 33 (100–30,000,000 coins), lucky/glass 65
- * (10–5,000), CP 19 (44,444–6,100,000) — plus 4 exclusive extras.
- * No invented names or prices.
+ * The live list comes from `GET /api/gifts/catalog`
+ * ([GiftCatalogEntry.toGiftItem] + [mergeServerGifts]): id, name,
+ * price, category and every media key (`asset_key` / `svga_key` /
+ * `video_key`) are the server's, so a gift added on the server shows
+ * in the box with its real photo and price, no APK needed. The
+ * bundled list below (extracted from the Worker `gift_catalog.js`:
+ * normal 33, lucky/glass 65, CP 19, plus 4 exclusive extras) is only
+ * the offline/failure fallback and the media-key filler for server
+ * rows that carry no key of their own.
+ *
+ * CP gifts are DROPPED (Mr. Wrong): they never render anywhere —
+ * [allGifts], every category and the server merge all filter the
+ * "cp" category out, so a CP row can never come back through the
+ * server list either.
  */
 
 /** One gift in the catalogue. coinCost is Long: top gifts cost 30,000,000. */
@@ -42,18 +52,25 @@ data class GiftItem(
      * (connect time), the overlay plays it with no rework. Until then
      * every catalogue entry stays "" and video playback is dormant.
      * Flutter precedence (`room_screen.dart`): big SVGA first, then
-     * video, then GLB, else the fly effect — see [GiftEffectOverlay].
+     * video, then GLB, else the photo/fallback — see JeevantBigGift.
      */
     val videoKey: String = "",
+    /**
+     * Server `asset_key` — the gift's real photo object key. Wins
+     * over the category-derived key in [giftImageKey]; "" = derive
+     * from category/id (bundled gifts) or no photo (designed
+     * fallback art, never blank, never emoji).
+     */
+    val assetKey: String = "",
 )
 
-/** The 10 gift categories (Flutter `gifts_screen.dart` labels). */
+/** The gift categories (Flutter `gifts_screen.dart` labels, minus CP). */
 enum class GiftCategory(val label: String) {
     POPULAR("Popular"),
     NORMAL("Normal"),
     GIFT_BOX("Gift Box"),
     LUCKY("Lucky"),
-    CP("CP"),
+    // CP tab dropped with the CP gifts — never returns.
     COUNTRY("Country"),
     LUXURY("Luxury"),
     BACKPACK("Backpack"),
@@ -189,8 +206,17 @@ private val EXCLUSIVE_EXTRAS: List<GiftItem> = listOf(
     GiftItem(id = "vip-phoenix", name = "Golden Phoenix", emoji = "\uD83D\uDD25", coinCost = 100000L, vipLevel = 3, category = "exclusive"),
 )
 
-/** All 121 gifts: the 117 catalogue entries + the 4 exclusive extras. */
-fun allGifts(): List<GiftItem> = CATALOGUE + EXCLUSIVE_EXTRAS
+/** True for a dropped CP gift — never shown, never sent. */
+fun isDroppedCpGift(gift: GiftItem): Boolean = gift.category == "cp"
+
+/**
+ * All bundled gifts the panel may show: the catalogue + exclusive
+ * extras with every CP gift filtered out (102 today). The raw
+ * [CATALOGUE] still holds the CP rows so a server CP row is
+ * recognised and dropped the same way.
+ */
+fun allGifts(): List<GiftItem> =
+    (CATALOGUE + EXCLUSIVE_EXTRAS).filterNot { isDroppedCpGift(it) }
 
 /** One gift by id, or null when the id is not in the catalogue. */
 fun giftById(id: String): GiftItem? = allGifts().firstOrNull { it.id == id }
@@ -208,14 +234,19 @@ fun giftById(id: String): GiftItem? = allGifts().firstOrNull { it.id == id }
  * rendered a transparent blank box. The photo is the visual for
  * those gifts; emoji is never a fallback.
  */
-fun giftImageKey(gift: GiftItem): String = when (gift.category) {
-    "lucky" -> "gifts/glass/${gift.id.removePrefix("glass-")}.png"
-    "normal" -> {
-        val base = gift.svgaKey.substringAfterLast('/').removeSuffix(".svga")
-            .ifBlank { gift.id }
-        "gifts/normal-3d/$base.png"
+fun giftImageKey(gift: GiftItem): String {
+    // The server's own photo key always wins — a new server gift
+    // shows its real photo even when its category has no derived key.
+    gift.assetKey.trim().takeIf { it.isNotEmpty() }?.let { return it }
+    return when (gift.category) {
+        "lucky" -> "gifts/glass/${gift.id.removePrefix("glass-")}.png"
+        "normal" -> {
+            val base = gift.svgaKey.substringAfterLast('/').removeSuffix(".svga")
+                .ifBlank { gift.id }
+            "gifts/normal-3d/$base.png"
+        }
+        else -> ""
     }
-    else -> ""
 }
 
 /**
@@ -226,7 +257,9 @@ fun giftImageKey(gift: GiftItem): String = when (gift.category) {
  */
 fun giftThumbKey(gift: GiftItem): String {
     val imageKey = giftImageKey(gift)
-    if (imageKey.isBlank()) return ""
+    // Only the mirrored gift-photo tree has 256px thumbs; any other
+    // server key loads its full photo directly (no guessed thumb).
+    if (!imageKey.startsWith("gifts/") || !imageKey.endsWith(".png")) return ""
     return "gifts/thumb/" + imageKey.removePrefix("gifts/").removeSuffix(".png") + ".webp"
 }
 
@@ -241,7 +274,8 @@ fun giftThumbKey(gift: GiftItem): String {
  * - Country = category "country" (none exist — empty, same as above).
  * - Backpack = owned backpack gifts, passed in by the caller.
  * - Custom = locally-created custom gifts, passed in by the caller.
- * - Normal / Lucky / CP = the explicit category.
+ * - Normal / Lucky = the explicit category. (No CP tab: CP gifts
+ *   are dropped entirely.)
  */
 fun giftsForCategory(
     category: GiftCategory,
@@ -251,7 +285,6 @@ fun giftsForCategory(
     GiftCategory.POPULAR -> allGifts()
     GiftCategory.NORMAL -> CATALOGUE.filter { it.category == "normal" }
     GiftCategory.LUCKY -> CATALOGUE.filter { it.category == "lucky" }
-    GiftCategory.CP -> CATALOGUE.filter { it.category == "cp" }
     GiftCategory.LUXURY -> allGifts().filter { it.category == "luxury" || it.coinCost >= 1_000_000L }
     GiftCategory.GIFT_BOX -> CATALOGUE.filter { it.category == "gift_box" }
     GiftCategory.COUNTRY -> CATALOGUE.filter { it.category == "country" }
@@ -296,7 +329,9 @@ fun resolveCategoryGifts(
 ): ResolvedCategoryGifts {
     val local = giftsForCategory(category, backpackGifts, customGifts)
     if (remoteGifts == null) return ResolvedCategoryGifts(local, false)
-    val remote = remoteGifts.filter { remoteGiftMatchesCategory(it, category, backpackGifts, customGifts) }
+    val remote = remoteGifts
+        .filterNot { isDroppedCpGift(it) }
+        .filter { remoteGiftMatchesCategory(it, category, backpackGifts, customGifts) }
     if (remote.isNotEmpty()) return ResolvedCategoryGifts(remote, false)
     return ResolvedCategoryGifts(local, local.isNotEmpty())
 }
@@ -311,7 +346,6 @@ private fun remoteGiftMatchesCategory(
     GiftCategory.POPULAR -> true
     GiftCategory.NORMAL -> gift.category == "normal"
     GiftCategory.LUCKY -> gift.category == "lucky"
-    GiftCategory.CP -> gift.category == "cp"
     GiftCategory.LUXURY -> gift.category == "luxury" || gift.coinCost >= 1_000_000L
     GiftCategory.GIFT_BOX -> gift.category == "gift_box"
     GiftCategory.COUNTRY -> gift.category == "country"
@@ -356,6 +390,91 @@ fun searchGifts(gifts: List<GiftItem>, query: String): List<GiftItem> {
 /** Total price of sending one gift to [recipientCount] people. */
 fun totalGiftCost(gift: GiftItem, recipientCount: Int): Long =
     gift.coinCost * recipientCount.coerceAtLeast(0).toLong()
+
+/**
+ * One server catalog row as a panel gift. Every field is the
+ * server's; a blank server media key falls back to the bundled
+ * gift with the same id (its derived photo/SVGA still works), so a
+ * server row can never blank out a gift the phone already knows.
+ */
+fun GiftCatalogEntry.toGiftItem(): GiftItem {
+    val bundled = giftById(id)
+    return GiftItem(
+        id = id,
+        name = name.ifBlank { bundled?.name ?: id },
+        emoji = emoji?.takeIf { it.isNotBlank() } ?: bundled?.emoji ?: "",
+        coinCost = if (coinCost > 0L) coinCost else bundled?.coinCost ?: 0L,
+        vipLevel = vipLevel,
+        category = category?.takeIf { it.isNotBlank() } ?: bundled?.category ?: "normal",
+        svgaKey = svgaKey?.takeIf { it.isNotBlank() } ?: bundled?.svgaKey ?: "",
+        videoKey = videoKey?.takeIf { it.isNotBlank() } ?: bundled?.videoKey ?: "",
+        assetKey = assetKey?.takeIf { it.isNotBlank() } ?: bundled?.assetKey ?: "",
+    )
+}
+
+/**
+ * Server catalog merged over the bundled list: the server row wins
+ * for every id it carries (price/photo/category are server truth),
+ * bundled gifts the server did not mention stay (a partial server
+ * list never empties a tab), server-only gifts are appended, and
+ * CP rows are dropped from both sides. Duplicate server ids keep
+ * the first row.
+ */
+fun mergeServerGifts(serverGifts: List<GiftItem>): List<GiftItem> {
+    val serverById = LinkedHashMap<String, GiftItem>()
+    for (gift in serverGifts) {
+        if (gift.id.isBlank() || isDroppedCpGift(gift)) continue
+        if (gift.id !in serverById) serverById[gift.id] = gift
+    }
+    val merged = allGifts().map { bundled -> serverById.remove(bundled.id) ?: bundled }
+    return merged + serverById.values
+}
+
+// ---------------------------------------------------------------------------
+// Server-catalog disk cache (gift box opens instantly, no re-download)
+// ---------------------------------------------------------------------------
+
+private const val GIFT_CACHE_FIELD_SEP = "\u001F"
+
+/**
+ * Encodes the merged server catalog for the disk cache: one gift
+ * per line, unit-separated fields, backslash-escaped. Pure Kotlin
+ * (no org.json) so it is JVM-unit-testable.
+ */
+fun encodeGiftCatalogCache(gifts: List<GiftItem>): String =
+    gifts.filterNot { isDroppedCpGift(it) }.joinToString("\n") { gift ->
+        listOf(
+            gift.id, gift.name, gift.emoji, gift.coinCost.toString(),
+            gift.vipLevel.toString(), gift.category, gift.svgaKey,
+            gift.videoKey, gift.assetKey,
+        ).joinToString(GIFT_CACHE_FIELD_SEP) { field ->
+            field.replace("\\", "\\\\")
+                .replace("\n", "\\n")
+                .replace(GIFT_CACHE_FIELD_SEP, " ")
+        }
+    }
+
+/** Decodes [encodeGiftCatalogCache]; garbage lines are skipped. */
+fun decodeGiftCatalogCache(raw: String?): List<GiftItem> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return raw.split("\n").mapNotNull { line ->
+        val fields = line.split(GIFT_CACHE_FIELD_SEP).map { field ->
+            field.replace("\\n", "\n").replace("\\\\", "\\")
+        }
+        if (fields.size < 9 || fields[0].isBlank()) return@mapNotNull null
+        GiftItem(
+            id = fields[0],
+            name = fields[1],
+            emoji = fields[2],
+            coinCost = fields[3].toLongOrNull() ?: 0L,
+            vipLevel = fields[4].toIntOrNull() ?: 0,
+            category = fields[5],
+            svgaKey = fields[6],
+            videoKey = fields[7],
+            assetKey = fields[8],
+        )
+    }.filterNot { isDroppedCpGift(it) }
+}
 
 /**
  * Favourite gifts (star toggle in the panel), persisted in the shared

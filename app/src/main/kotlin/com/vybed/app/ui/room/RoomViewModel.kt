@@ -3,11 +3,13 @@ package com.vybed.app.ui.room
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.vybed.app.data.api.ApiClient
 import com.vybed.app.data.api.BackendApi
 import com.vybed.app.data.api.BannerRow
 import com.vybed.app.data.api.BannersResponse
 import com.vybed.app.data.api.ClaimLuckyPouchResponse
 import com.vybed.app.data.api.CreateLuckyPouchResponse
+import com.vybed.app.data.api.GiftEventRow
 import com.vybed.app.data.api.GiftRankingRow
 import com.vybed.app.data.api.GlobalBannersResponse
 import com.vybed.app.data.api.JoinRequestRow
@@ -33,18 +35,25 @@ import com.vybed.app.ui.games.luckyRangeBounds
 import com.vybed.app.ui.games.luckySplit
 import com.vybed.app.ui.games.resolveDraw
 import com.vybed.app.ui.gifts.GiftItem
+import com.vybed.app.ui.gifts.decodeGiftCatalogCache
+import com.vybed.app.ui.gifts.encodeGiftCatalogCache
+import com.vybed.app.ui.gifts.giftById
+import com.vybed.app.ui.gifts.mergeServerGifts
+import com.vybed.app.ui.gifts.toGiftItem
 import com.vybed.app.ui.party.RoomItem
 import com.vybed.app.ui.party.withOwnerId
 import com.vybed.app.ui.me.VipCatalog
 import com.vybed.app.ui.settings.BlocklistStore
 import com.vybed.app.ui.store.StoreCatalog
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
@@ -72,17 +81,27 @@ object GiftEffectIds {
     fun next(): Long = counter.incrementAndGet()
 }
 
+/** How long one jeevant big-gift show stays on screen. */
+internal const val JEEVANT_SHOW_VISIBLE_MS: Long = 3_400L
+
+/** How long a counting strip stays after its run's last tap. */
+internal const val JEEVANT_STRIP_VISIBLE_MS: Long = 6_000L
+
+/** Gift-events poll cadence while the room is open. */
+internal const val GIFT_EVENTS_POLL_MS: Long = 2_500L
+
+/** Disk-cache key for the merged server gift catalog. */
+private const val GIFT_CATALOG_CACHE_KEY = "gift_catalog_cache_v1"
+
 /**
- * Room screen ViewModel — LOCAL ONLY. Phase 3 part B: the room screen is
- * complete, all buttons/functions at once, app-only UI + local state.
- *
- * No network here: no sockets, no API calls. Everything
- * is local state on this phone: sitting, muting, chat (never saved — Dart
- * parity: room chat is not saved on the server), gifts (local demo
- * catalogue + combo), BGM player state (no real audio yet), Basic Tools
- * state (block-effects toggles, charm counter, room settings, seat
- * requests/locks/kicks, Lucky Number, Lucky Pouch, rocket + chest),
- * and room messages. Real members / server state come with the backend.
+ * Room screen ViewModel. Server state (members, seats, chat,
+ * banners, BGM metadata) syncs through [BackendApi] when attached;
+ * gifts are server truth (jeevant, 2026-12-18): server catalog,
+ * optimistic send + server confirm/rollback, other users' gift
+ * events polled live, Lucky win only from the server. Local-only
+ * pieces remain where no server route exists yet (Basic Tools
+ * toggles, charm counter, Lucky Number/Pouch, rocket chest,
+ * backpack consume) — each labelled where it lives.
  *
  * Seated users are user ids only ([RoomUiState.seatedUserIds]); the room
  * owner sits on seat 0 and two placeholder guests sit next to them so
@@ -108,6 +127,12 @@ data class LocalChatMessage(
     val avatarKey: String? = null,
     /** Sender VIP level (server row) — VIP tag beside the name. */
     val vipLevel: Int = 0,
+    /**
+     * Jeevant gift/win card (server gift event) — when set, the chat
+     * renders the gradient card instead of a text bubble, and a
+     * combo updates THIS row in place (same key), never spam.
+     */
+    val giftCard: JeevantChatCard? = null,
 )
 
 /** One block-effects toggle kind (Basic Tools -> Block effects). */
@@ -335,24 +360,12 @@ data class Recipient(
 )
 
 /**
- * A gift effect to show full-screen ([GiftEffectOverlay]): the gift,
- * how many copies went out, who received them, and a unique id so a
- * new send restarts the overlay animation.
- */
-data class GiftEffect(
-    val gift: GiftItem,
-    val count: Int,
-    val recipientNames: List<String>,
-    val id: Long,
-)
-
-/**
- * Pure state transition for one (already paid-for) gift send: combo +1,
- * last gift name, charm counter, one system chat line. Pure so the
- * rapid-send rule is unit-testable on the JVM (no Android runtime):
- * two back-to-back calls with no dispatcher advancement must already
- * show combo 2 — that is the proof the send applies synchronously
- * and never waits for the effect overlay.
+ * Pure state transition for one optimistic gift send: combo +1 per
+ * copy, last gift name, charm counter, lifetime total. NO chat
+ * line here — the jeevant chat card (upserted by
+ * [withJeevantChatCard]) is the chat record, and it only ever
+ * carries server-confirmed values. Pure so the rapid-send rule is
+ * unit-testable: two back-to-back calls must already show combo 2.
  */
 internal fun RoomUiState.withGiftSendApplied(
     gift: GiftItem,
@@ -368,14 +381,69 @@ internal fun RoomUiState.withGiftSendApplied(
         lastGiftName = gift.name,
         counterValue = counter,
         giftLifetimeTotal = giftLifetimeTotal + gift.coinCost * totalCopies,
-        messages = messages + LocalChatMessage(
-            senderName = "",
-            text = "You sent ${gift.name} x$totalCopies to $count " +
-                "${if (count == 1) "person" else "people"} (local only)",
-            isSystem = true,
-        ),
     )
 }
+
+/**
+ * Pure rollback of [withGiftSendApplied] when the server refuses
+ * the send: combo/counter/lifetime go back exactly, never below
+ * zero. The optimistic show/strip/card are removed by the caller.
+ */
+internal fun RoomUiState.withGiftSendRolledBack(
+    gift: GiftItem,
+    recipientCount: Int,
+    copies: Int = 1,
+): RoomUiState {
+    val copiesEach = copies.coerceAtLeast(1)
+    val totalCopies = copiesEach * recipientCount.coerceAtLeast(0)
+    return copy(
+        giftCombo = (giftCombo - copiesEach).coerceAtLeast(0),
+        counterValue = if (counterEnabled) {
+            (counterValue - totalCopies).coerceAtLeast(0)
+        } else {
+            counterValue
+        },
+        giftLifetimeTotal = (giftLifetimeTotal - gift.coinCost * totalCopies)
+            .coerceAtLeast(0L),
+    )
+}
+
+/**
+ * Pure jeevant chat-card upsert: the same sender+receiver+gift run
+ * updates its ONE card row in place (xN/coins grow, Highest/Pro
+ * only turn on); a new run appends one card. The row keeps its id
+ * and position, so the chat never spams a line per tap and the
+ * list never re-lays out.
+ */
+internal fun RoomUiState.withJeevantChatCard(card: JeevantChatCard): RoomUiState {
+    val existing = messages.indexOfFirst { it.giftCard?.key == card.key }
+    if (existing < 0) {
+        return copy(
+            messages = messages + LocalChatMessage(
+                senderName = card.senderName,
+                text = "",
+                isSystem = false,
+                senderId = card.senderId.takeIf { it.isNotBlank() },
+                giftCard = card,
+            ),
+        )
+    }
+    val old = messages[existing]
+    val oldCard = old.giftCard ?: card
+    val merged = card.copy(
+        isHighest = oldCard.isHighest || card.isHighest,
+        isPro = oldCard.isPro || card.isPro,
+    )
+    return copy(
+        messages = messages.toMutableList().also {
+            it[existing] = old.copy(giftCard = merged)
+        },
+    )
+}
+
+/** Pure chat-card removal (optimistic send rolled back). */
+internal fun RoomUiState.withJeevantChatCardRemoved(key: String): RoomUiState =
+    copy(messages = messages.filterNot { it.giftCard?.key == key })
 
 /**
  * Pure owner-id change transition (Mr. Wrong, 2026-12-08 — FINAL):
@@ -482,18 +550,6 @@ internal fun Map<String, SeatReaction>.withReactionCleared(
     if (this[userId]?.messageId != messageId) return this
     return this - userId
 }
-
-/**
- * Stale-clear guard for the gift effect overlay. The overlay clears
- * itself when ITS animation finishes — but with fast combo sends a
- * newer effect may already have replaced the old one by then, and an
- * unconditional clear would wipe the NEW gift mid-flight. Only the
- * effect that is still showing may clear itself: [clearingId] must
- * match [currentId]. A null [clearingId] (explicit manual clear)
- * always clears.
- */
-internal fun shouldClearGiftEffect(currentId: Long?, clearingId: Long?): Boolean =
-    clearingId == null || currentId == clearingId
 
 /**
  * Normalises a theme id to a known local theme: unknown ids (e.g. a
@@ -659,20 +715,191 @@ class RoomViewModel(
     /** Coin balance (local demo balance — see AppState). */
     val coins: StateFlow<Long> = appState.coins
 
-    private val _lastGiftEffect = MutableStateFlow<GiftEffect?>(null)
-    /** The gift effect the overlay is showing right now, if any. */
-    val lastGiftEffect: StateFlow<GiftEffect?> = _lastGiftEffect.asStateFlow()
+    // ---- Jeevant gift shows (server truth, 2026-12-18) ----
+    //
+    // Big gift shows run in PARALLEL (never a queue, never one slot
+    // cutting another off): my optimistic show on tap, the server
+    // response confirming it in place, and every other user's
+    // server gift event beside it. Counting strips accumulate per
+    // sender+receiver+gift run. Exactly-once: every server event id
+    // and every send idempotency key passes [giftGate] once — a
+    // re-delivery (response + poll) can never show or count twice.
+
+    private val _jeevantShows = MutableStateFlow<List<JeevantGiftShow>>(emptyList())
+    /** Parallel big-gift shows on screen right now. */
+    val jeevantShows: StateFlow<List<JeevantGiftShow>> = _jeevantShows.asStateFlow()
+
+    private val _jeevantStrips = MutableStateFlow<List<JeevantGiftShow>>(emptyList())
+    /** Counting-strip runs (xN accumulating), newest last. */
+    val jeevantStrips: StateFlow<List<JeevantGiftShow>> = _jeevantStrips.asStateFlow()
+
+    /** Exactly-once gate for gift shows (event ids + idempotency keys). */
+    private val giftGate = JeevantExactlyOnceGate()
+
+    /** Strip expiry generations: a fresh tap extends its run's life. */
+    private val stripGenerations = mutableMapOf<String, Long>()
+
+    /** Biggest server win seen this room session (Highest tag). */
+    private var sessionHighestWinCoins = 0L
+
+    /** First gift-events load is history: baseline only, no shows. */
+    private var giftEventsBaselineDone = false
 
     /**
-     * Clears the current gift effect (the overlay auto-clears too).
-     * Id-guarded: when [effectId] is given, clears ONLY if that
-     * effect is still the one showing — a stale overlay finishing
-     * late must never wipe a newer fast-combo gift mid-flight.
+     * Server gift catalog (merged over the bundled list), null until
+     * the disk cache or the server answers. The gift panel passes
+     * this as `remoteGifts`; null = bundled list, honestly labelled.
      */
-    fun clearGiftEffect(effectId: Long? = null) {
-        if (shouldClearGiftEffect(_lastGiftEffect.value?.id, effectId)) {
-            _lastGiftEffect.value = null
+    private val _serverGifts = MutableStateFlow<List<GiftItem>?>(null)
+    val serverGifts: StateFlow<List<GiftItem>?> = _serverGifts.asStateFlow()
+
+    /** True when the server catalog fetch failed (panel shows the note). */
+    private val _giftCatalogLoadFailed = MutableStateFlow(false)
+    val giftCatalogLoadFailed: StateFlow<Boolean> =
+        _giftCatalogLoadFailed.asStateFlow()
+
+    private var giftCatalogRequested = false
+
+    /**
+     * Loads the server gift catalog once per room: disk cache first
+     * (box opens instantly with real server gifts), then a fresh
+     * `GET /api/gifts/catalog` replaces it and re-caches. A failed
+     * fetch keeps the cache/bundled list and flags the note — the
+     * box never goes empty. Disconnected: bundled list only.
+     */
+    fun loadServerGiftCatalog() {
+        if (giftCatalogRequested) return
+        giftCatalogRequested = true
+        val prefs = appState.appContext
+            .getSharedPreferences("vybed_local", android.content.Context.MODE_PRIVATE)
+        val cached = decodeGiftCatalogCache(prefs.getString(GIFT_CATALOG_CACHE_KEY, null))
+        if (cached.isNotEmpty()) {
+            _serverGifts.value = mergeServerGifts(cached)
         }
+        val api = backendApi ?: return
+        viewModelScope.launch {
+            val response = try {
+                api.giftCatalog(myUserId)
+            } catch (_: Exception) {
+                null
+            }
+            val rows = response?.takeIf { it.ok }?.gifts.orEmpty()
+            if (rows.isEmpty()) {
+                if (_serverGifts.value == null) _giftCatalogLoadFailed.value = true
+                return@launch
+            }
+            val merged = mergeServerGifts(rows.map { it.toGiftItem() })
+            _serverGifts.value = merged
+            _giftCatalogLoadFailed.value = false
+            prefs.edit()
+                .putString(GIFT_CATALOG_CACHE_KEY, encodeGiftCatalogCache(merged))
+                .apply()
+        }
+    }
+
+    /** Gift by id: server catalog first, bundled list second. */
+    private fun resolveGift(giftId: String): GiftItem? =
+        _serverGifts.value?.firstOrNull { it.id == giftId } ?: giftById(giftId)
+
+    /**
+     * Puts one show on screen (parallel) + its counting strip +
+     * chat card, and arms its auto-clear. Blocked gift effects hide
+     * the big show/rain only — strip and card still record the gift.
+     * [accumulateStrip] false = replace the run (server confirm of
+     * an optimistic show: the count was already stripped on tap).
+     */
+    private fun publishJeevantShow(
+        show: JeevantGiftShow,
+        accumulateStrip: Boolean = true,
+    ) {
+        if (!_uiState.value.blockGiftEffects) {
+            _jeevantShows.value = addJeevantShowParallel(
+                _jeevantShows.value, show, maxParallel = 24,
+            )
+            launchShowTimeout(show.id)
+        }
+        _jeevantStrips.value = if (accumulateStrip) {
+            accumulateJeevantStrip(_jeevantStrips.value, show, maxStrips = 24)
+        } else {
+            val existing = _jeevantStrips.value
+                .firstOrNull { it.runKey == show.runKey }
+            if (existing == null) {
+                accumulateJeevantStrip(_jeevantStrips.value, show, maxStrips = 24)
+            } else {
+                // Confirm in place: keep the accumulated count, take
+                // the server's multiplier/win/received for this send.
+                val confirmed = existing.copy(
+                    multiplier = show.multiplier,
+                    winCoins = existing.winCoins + show.winCoins,
+                    receivedCoins = existing.receivedCoins,
+                    isHighest = existing.isHighest || show.isHighest,
+                    isPro = existing.isPro || show.isPro,
+                    optimistic = false,
+                )
+                _jeevantStrips.value.filterNot { it.runKey == show.runKey } + confirmed
+            }
+        }
+        launchStripTimeout(show.runKey)
+        val strip = _jeevantStrips.value.firstOrNull { it.runKey == show.runKey }
+        if (strip != null) {
+            _uiState.update { it.withJeevantChatCard(jeevantChatCardFromShow(strip)) }
+        }
+    }
+
+    /** Removes one show/strip/card (server refused the send). */
+    private fun removeJeevantShow(show: JeevantGiftShow) {
+        _jeevantShows.value = removeJeevantShow(_jeevantShows.value, show.id)
+        val strip = _jeevantStrips.value.firstOrNull { it.runKey == show.runKey }
+        if (strip != null && strip.count <= show.count) {
+            _jeevantStrips.value = removeJeevantStrip(_jeevantStrips.value, show.runKey)
+            _uiState.update { it.withJeevantChatCardRemoved(show.runKey) }
+        } else if (strip != null) {
+            val reduced = strip.copy(
+                count = strip.count - show.count,
+                receivedCoins = (strip.receivedCoins - show.receivedCoins)
+                    .coerceAtLeast(0L),
+            )
+            _jeevantStrips.value =
+                _jeevantStrips.value.filterNot { it.runKey == show.runKey } + reduced
+            _uiState.update {
+                it.withJeevantChatCard(jeevantChatCardFromShow(reduced))
+            }
+        }
+    }
+
+    /** Big show auto-clear (~3.4s); a confirmed show re-arms it. */
+    private fun launchShowTimeout(showId: String) {
+        viewModelScope.launch {
+            delay(JEEVANT_SHOW_VISIBLE_MS)
+            // Only clear if this exact show is still the optimistic/
+            // confirmed one on screen — a newer show has its own id.
+            _jeevantShows.value = removeJeevantShow(_jeevantShows.value, showId)
+        }
+    }
+
+    /** Strip auto-clear 6s after the run's last update. */
+    private fun launchStripTimeout(runKey: String) {
+        val generation = (stripGenerations[runKey] ?: 0L) + 1L
+        stripGenerations[runKey] = generation
+        viewModelScope.launch {
+            delay(JEEVANT_STRIP_VISIBLE_MS)
+            if (stripGenerations[runKey] == generation) {
+                _jeevantStrips.value = removeJeevantStrip(_jeevantStrips.value, runKey)
+            }
+        }
+    }
+
+    /**
+     * Highest tag: this win is the biggest SERVER win seen in this
+     * room session. (Room-wide all-time highest needs the server
+     * hisab — until that lands, only wins actually seen here can
+     * earn the tag; nothing is guessed.)
+     */
+    private fun markHighestIfBiggest(show: JeevantGiftShow): JeevantGiftShow {
+        if (show.winCoins <= 0L) return show
+        val isHighest = show.winCoins > sessionHighestWinCoins
+        if (isHighest) sessionHighestWinCoins = show.winCoins
+        return if (isHighest) show.copy(isHighest = true) else show
     }
 
     private val _lastEntryEffect = MutableStateFlow<EntryEffect?>(null)
@@ -719,16 +946,11 @@ class RoomViewModel(
         _lastEntryEffect.value = entryQueue.removeFirstOrNull()
     }
 
-    // ---- Lucky gift display (local only, 2026-12-08, reference video) ----
+    // ---- Lucky display state (server wins only) ----
     //
-    // VybeD has NO server Lucky rebate engine (Flutter has none
-    // either) — the win is computed locally in [computeLuckyWin]
-    // when a category-"lucky" gift is sent (see [applyGiftSend]).
-    // The UI only renders these flows, never the win math itself.
-
-    private val _luckyWin = MutableStateFlow<LuckyWin?>(null)
-    /** The Lucky win waiting on the blue send strip, if any. */
-    val luckyWin: StateFlow<LuckyWin?> = _luckyWin.asStateFlow()
+    // No local roll, no claim: the win arrives in the send response
+    // / gift event and the server credits the wallet itself. The UI
+    // renders the jeevant show/strip/orb + this top banner.
 
     private val _luckyBanner = MutableStateFlow<LuckyBanner?>(null)
 
@@ -743,37 +965,12 @@ class RoomViewModel(
     /** The big-win top banner, if one is showing. */
     val luckyBanner: StateFlow<LuckyBanner?> = _luckyBanner.asStateFlow()
 
-    private val _winOrb = MutableStateFlow<LuckyWin?>(null)
-    /**
-     * The centre win-orb popup (video UPDATE §4), if one is showing.
-     * Set on EVERY Lucky win with winCoins > 0 (this send's own win,
-     * not the strip's accumulated total); cleared on dismiss/timeout.
-     */
-    val winOrb: StateFlow<LuckyWin?> = _winOrb.asStateFlow()
-
-    private val _coinRain = MutableStateFlow(false)
-    /**
-     * Gold coin rain (video UPDATE §3): true only on a BIG Lucky win
-     * (multiplier >= [LUCKY_BIG_WIN_MULTIPLIER]); auto-clears after
-     * ~3s. A second big win while it is showing extends it — the
-     * generation guard stops the first win's timer clearing the
-     * second win's rain.
-     */
-    val coinRain: StateFlow<Boolean> = _coinRain.asStateFlow()
-
-    /** Generation counter for the coin-rain auto-clear (see above). */
-    private var coinRainGeneration = 0L
-
-    /**
-     * Room-session total of all Lucky wins (local only): backs the
-     * "Total won ..." chat line (video UPDATE §7). Only ever grows
-     * while this room is open; a new room starts a fresh ViewModel
-     * at 0.
-     */
-    private var totalLuckyWon = 0L
-
     private val _luckyPrizePool = MutableStateFlow(0L)
-    /** Real-time prize pool (local): 10% of every Lucky spend joins it. */
+    /**
+     * Prize pool display: 10% of every SERVER-CONFIRMED Lucky spend
+     * in this session joins it. (A server pool total endpoint does
+     * not exist yet — this never credits anyone, it only displays.)
+     */
     val luckyPrizePool: StateFlow<Long> = _luckyPrizePool.asStateFlow()
 
     private val _luckyPackagesActive = MutableStateFlow(false)
@@ -788,50 +985,11 @@ class RoomViewModel(
     /** Recipients of the last sent gift (for the Combo re-send). */
     private var lastSentRecipientIds: List<String> = emptyList()
 
-    /**
-     * Claims the win on the blue send strip — REAL: the win coins
-     * land in the local wallet at once through the existing coin-apply
-     * path ([AppState.adjustCoins] + one ledger entry). A win can
-     * only ever be claimed once: the [canClaimLuckyWin] guard refuses
-     * a second claim (and a null win). Returns false when there is
-     * nothing claimable — no change.
-     */
-    fun claimLuckyWin(): Boolean {
-        val win = _luckyWin.value
-        if (!canClaimLuckyWin(win) || win == null) return false
-        if (win.winCoins > 0L) {
-            appState.adjustCoins(win.winCoins)
-            appState.addTransaction(
-                label = "Lucky gift win (${win.gift.name} x${win.count})",
-                coinsDelta = win.winCoins,
-                diamondsDelta = 0L,
-            )
-        }
-        _luckyWin.value = win.claimed()
-        return true
-    }
-
     /** Hides the top Lucky banner (auto-dismissed by the UI after a few seconds). */
     fun dismissLuckyBanner() {
         _luckyBanner.value = null
     }
 
-    /** Hides the centre win orb (auto-dismissed by the UI after ~3s). */
-    fun dismissWinOrb() {
-        _winOrb.value = null
-    }
-
-    /** Hides the gold coin rain (auto-clears ~3s after a big win). */
-    fun dismissCoinRain() {
-        _coinRain.value = false
-    }
-
-    /**
-     * Backstop for the orb's UI auto-dismiss: if the UI never calls
-     * [dismissWinOrb] (e.g. the popup left composition early), the
-     * state still clears ~3s after the win. The id guard stops a
-     * stale timer clearing a NEWER win's orb.
-     */
     /** Backstop for the gift ribbon: clears after the 2s-hold animation. */
     private fun launchRibbonTimeout() {
         viewModelScope.launch {
@@ -840,19 +998,35 @@ class RoomViewModel(
         }
     }
 
-    private fun launchWinOrbTimeout(winId: Long) {
-        viewModelScope.launch {
-            delay(LUCKY_WIN_ORB_VISIBLE_MS)
-            if (_winOrb.value?.id == winId) _winOrb.value = null
-        }
-    }
-
-    /** Backstop for the coin rain: clears ~2.8s after the LATEST big win. */
-    private fun launchCoinRainTimeout() {
-        val generation = ++coinRainGeneration
-        viewModelScope.launch {
-            delay(LUCKY_COIN_RAIN_MS)
-            if (coinRainGeneration == generation) _coinRain.value = false
+    /**
+     * One server-confirmed Lucky win (mine or another user's):
+     * prize pool, packages banner and — on a big win — the top
+     * banner broadcast. [comboCount]/[comboTotalValue] are the
+     * counting strip's accumulated run, per the banner rule.
+     */
+    private fun onServerLuckyWin(
+        show: JeevantGiftShow,
+        senderVipLevel: Int,
+    ) {
+        if (!show.isLucky || show.winCoins <= 0L) return
+        _luckyPrizePool.value +=
+            poolContributionFor(show.unitCoinCost * show.count.toLong())
+        hasLuckyWinThisSession = true
+        _luckyPackagesActive.value =
+            isLuckyPackagesActive(_luckyPrizePool.value, hasLuckyWinThisSession)
+        val strip = _jeevantStrips.value.firstOrNull { it.runKey == show.runKey }
+        val comboCount = strip?.count ?: show.count
+        val comboTotalValue = show.gift.coinCost * comboCount.toLong()
+        if (shouldShowLuckyBanner(show.multiplier, comboTotalValue, comboCount)) {
+            val banner = LuckyBanner(
+                winnerName = show.senderName,
+                winnerLevel = senderVipLevel,
+                giftName = show.gift.name,
+                winCoins = show.winCoins,
+                multiplier = show.multiplier,
+            )
+            _luckyBanner.value = banner
+            LuckyWinBroadcast.publish(banner)
         }
     }
 
@@ -867,7 +1041,215 @@ class RoomViewModel(
     fun comboSendLastGift(): Boolean {
         val gift = _lastSentGift.value ?: return false
         if (lastSentRecipientIds.isEmpty()) return false
-        return sendGiftToRecipients(gift, lastSentRecipientIds)
+        // Seat/room chhod chuka recipient har touch par drop,
+        // baki sab par gift chalti rahe (2026-12-20 final bar).
+        val ids = comboRecipientsStillSeated(
+            lastSentRecipientIds, _uiState.value.seatedUserIds,
+        )
+        if (ids.isEmpty()) return false
+        return sendGiftToRecipients(gift, ids, deferToComboQueue = true)
+    }
+
+    // ---- Combo-button server queue (count-batch) ----
+    // Har touch ka gift/counting/coin-cut turant screen par hota
+    // hai; server par touch count-batch me jate hain (max
+    // COMBO_BATCH_MAX_TOUCHES touch = har ID ko ek send count xN),
+    // batch serial chalte hain. Select All par har touch ke alag
+    // send se gift gir jate the — batch se debit/diamonds exact.
+
+    private class ComboPendingBatch(
+        val gift: GiftItem,
+        val recipientIds: List<String>,
+        var touches: Int = 0,
+        val shows: MutableList<JeevantGiftShow> = mutableListOf(),
+    )
+
+    private var comboPending: ComboPendingBatch? = null
+    private var comboFlushJob: Job? = null
+    private var comboFlushing = false
+
+    private fun enqueueComboTouch(
+        gift: GiftItem,
+        recipientIds: List<String>,
+        shows: List<JeevantGiftShow>,
+    ) {
+        var pending = comboPending
+        if (pending == null || pending.gift.id != gift.id ||
+            pending.recipientIds != recipientIds
+        ) {
+            // Gift/recipient badla: purana batch pehle bhejo.
+            if (pending != null && pending.touches > 0) {
+                val old = pending
+                comboPending = null
+                viewModelScope.launch { flushComboBatch(old) }
+            }
+            pending = ComboPendingBatch(gift, recipientIds)
+            comboPending = pending
+        }
+        pending.touches += 1
+        pending.shows.addAll(shows)
+        if (comboBatchReady(pending.touches)) {
+            flushComboPendingNow()
+        } else if (!comboFlushing && comboFlushJob?.isActive != true) {
+            comboFlushJob = viewModelScope.launch {
+                delay(COMBO_BATCH_WINDOW_MS)
+                flushComboPendingNow()
+            }
+        }
+    }
+
+    private fun flushComboPendingNow() {
+        if (comboFlushing) return
+        val pending = comboPending ?: return
+        if (pending.touches <= 0) return
+        comboPending = null
+        comboFlushJob?.cancel()
+        comboFlushJob = null
+        viewModelScope.launch { flushComboBatch(pending) }
+    }
+
+    private suspend fun flushComboBatch(batch: ComboPendingBatch) {
+        comboFlushing = true
+        try {
+            sendComboBatchToServer(batch)
+        } finally {
+            comboFlushing = false
+            // Flush ke dauran jama touch turant agle batch me.
+            val next = comboPending
+            if (next != null && next.touches > 0 &&
+                (comboBatchReady(next.touches) ||
+                    comboFlushJob?.isActive != true)
+            ) {
+                flushComboPendingNow()
+            }
+        }
+    }
+
+    private suspend fun sendComboBatchToServer(batch: ComboPendingBatch) {
+        val gift = batch.gift
+        val touches = batch.touches
+        // Batch bhejne se pehle bhi seat/room chhodne wala drop:
+        // uska hissa refund + strip/card wapas, baki exact jayega.
+        val ids = comboRecipientsStillSeated(
+            batch.recipientIds, _uiState.value.seatedUserIds,
+        )
+        val dropped = batch.recipientIds.filter { it !in ids }
+        if (dropped.isNotEmpty()) {
+            batch.shows.filter { it.receiverId in dropped }
+                .forEach { removeJeevantShow(it) }
+            appState.adjustCoins(
+                gift.coinCost * touches.toLong() * dropped.size,
+            )
+            _uiState.update {
+                it.withGiftSendRolledBack(gift, dropped.size, touches)
+            }
+        }
+        if (ids.isEmpty()) return
+        val api = backendApi
+        if (api == null) {
+            batch.shows.filter { it.receiverId in ids }
+                .forEach { removeJeevantShow(it) }
+            appState.adjustCoins(
+                gift.coinCost * touches.toLong() * ids.size,
+            )
+            _uiState.update {
+                it.withGiftSendRolledBack(gift, ids.size, touches)
+            }
+            setServerError("gifts_disabled")
+            return
+        }
+        val results = ids.map { receiverId ->
+            coroutineScope {
+                async {
+                    val response = try {
+                        api.sendGift(
+                            roomId = room.id,
+                            senderUserId = myUserId,
+                            receiverUserId = receiverId,
+                            giftId = gift.id,
+                            coinCost = gift.coinCost,
+                            count = touches,
+                            idempotencyKey = ApiClient.newIdempotencyKey(),
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                    receiverId to response
+                }
+            }
+        }.awaitAll()
+        var failedCount = 0
+        var firstError: String? = null
+        val sentIds = mutableListOf<String>()
+        for ((receiverId, response) in results) {
+            val confirmed = response?.let {
+                jeevantShowFromServer(
+                    response = it,
+                    gift = gift,
+                    senderName = myDisplayName,
+                    receiverName = recipientDisplayName(receiverId),
+                    fallbackId = "",
+                    senderId = myUserId,
+                    receiverId = receiverId,
+                )
+            }
+            if (confirmed == null || response == null) {
+                failedCount += 1
+                if (firstError == null) firstError = response?.error
+                batch.shows.filter { it.receiverId == receiverId }
+                    .forEach { removeJeevantShow(it) }
+                appState.adjustCoins(gift.coinCost * touches.toLong())
+                continue
+            }
+            sentIds.add(receiverId)
+            giftGate.tryAccept(confirmed.id)
+            val marked = markHighestIfBiggest(confirmed)
+            // Touch wale optimistic show pehle hi ud chuke; strip
+            // par sirf server win/multiplier judta hai, count
+            // dobara nahi (counting har touch par badh chuka).
+            val strip = _jeevantStrips.value
+                .firstOrNull { it.runKey == marked.runKey }
+            if (strip != null) {
+                val updated = strip.copy(
+                    winCoins = strip.winCoins + marked.winCoins,
+                    multiplier = marked.multiplier,
+                    isHighest = strip.isHighest || marked.isHighest,
+                    isPro = strip.isPro || marked.isPro,
+                    optimistic = false,
+                )
+                _jeevantStrips.value =
+                    _jeevantStrips.value.filterNot {
+                        it.runKey == marked.runKey
+                    } + updated
+                _uiState.update {
+                    it.withJeevantChatCard(jeevantChatCardFromShow(updated))
+                }
+            }
+            val actualDebit = if (response.giftTotalCost > 0L) {
+                response.giftTotalCost
+            } else {
+                gift.coinCost * touches.toLong()
+            }
+            val adjustment = gift.coinCost * touches.toLong() -
+                actualDebit + response.luckyWinCoins
+            if (adjustment != 0L) appState.adjustCoins(adjustment)
+            onServerLuckyWin(marked, appState.vipLevel.value)
+        }
+        if (failedCount > 0) {
+            _uiState.update {
+                it.withGiftSendRolledBack(gift, failedCount, touches)
+            }
+            setServerError(firstError)
+        }
+        if (sentIds.isNotEmpty()) {
+            appState.addTransaction(
+                label = "Sent ${gift.name} x${touches * sentIds.size}",
+                coinsDelta = -gift.coinCost * touches.toLong() *
+                    sentIds.size,
+                diamondsDelta = 0L,
+            )
+            recordGiftHistory(gift, sentIds, touches)
+        }
     }
 
     /** Display name for a seated user id (owner / me / placeholder guest). */
@@ -990,6 +1372,10 @@ class RoomViewModel(
         // room khulte hi app crash ho jata tha (emu check 2026-12-14).
         refreshRoom()
         refreshRoomLock()
+        // Server gift catalog (disk cache + fresh fetch) and the
+        // live gift-events poll — other users' gifts land jeevant.
+        loadServerGiftCatalog()
+        startGiftEventsPoll()
     }
 
     /**
@@ -1186,9 +1572,9 @@ class RoomViewModel(
     /**
      * Gift-announcement chat line (Flutter `_isRoomGiftAnnouncement`,
      * audit §2 row 44): a gift event also lands in the chat, not
-     * just the overlay. My own sends already get a system line in
-     * [withGiftSendApplied]; this is the other-users line, called
-     * when a live gift event arrives (connect-time hook).
+     * just the overlay. Live gift events land as jeevant chat
+     * cards ([applyServerGiftEvents]); this plain line remains for
+     * connect-time announcements without an event row.
      */
     fun announceGift(senderName: String, giftName: String, receiverName: String) {
         _uiState.update { it.withGiftAnnouncement(senderName, giftName, receiverName) }
@@ -1356,67 +1742,221 @@ class RoomViewModel(
         return true
     }
 
-    // ---- Gifts ----
+    // ---- Gifts (server truth) ----
 
     /**
      * Sends one gift to several recipients at once — every recipient
-     * is resolved inline, in order, on the calling thread. NEVER
-     * one-by-one with delays (Mr. Wrong's rule: sequential 3���4s per
-     * recipient is far too slow).
+     * in PARALLEL, never one-by-one with delays.
      *
-     * Total cost = coinCost x recipient count, cut INSTANTLY via
-     * [AppState.adjustCoins] BEFORE any animation or chat line. When
-     * the balance is too low, returns false and NOTHING changes — no
-     * coins cut, no combo, no chat line, no effect. [fromBackpack]
-     * skips the coin cut (a backpack send consumes owned copies
-     * instead — the panel checks the count first).
+     * SPEED + SERVER TRUTH: the tap applies instantly on this
+     * thread — coins cut optimistically, combo +1, jeevant big gift
+     * + counting strip + chat card on screen the same frame — and
+     * one `POST /api/gifts/send` per recipient fires behind it
+     * (own idempotency key per recipient, exactly-once on the
+     * server). The response reconciles: wallet from
+     * `sender_coin_balance`, multiplier/win from
+     * `lucky_multiplier`/`lucky_win_coins` (never rolled locally),
+     * the optimistic show confirmed in place. A refused/failed send
+     * rolls EVERYTHING back — coins, combo, show, strip, card — and
+     * shows a clear error: a gift the server did not take is never
+     * shown as sent, and the receiver really receives (normal 100%,
+     * Lucky 20%, applied by the server).
      *
-     * FAST COMBO (2026-12-08): the WHOLE send applies SYNCHRONOUSLY
-     * on the calling thread — coins, combo +1, chat line, ledger AND
-     * the effect are all set before this function returns. There used
-     * to be a `viewModelScope.launch { async { ... }.awaitAll() }`
-     * around the apply step: name resolution is a pure `when` (no
-     * I/O, nothing to await), so the launch only DEFERRED the combo
-     * and the effect behind coroutine dispatch — a rapid second tap
-     * could land before the first send's combo/effect existed, and
-     * two sends could apply out of order. Nothing in the send path
-     * waits for the effect overlay: the overlay is fire-and-forget
-     * (it restarts per effect id and clears itself), so the next
-     * send goes out immediately. No delay, no await, no launch here.
+     * [fromBackpack] consumes owned copies instead of coins. The
+     * server has no backpack-consume endpoint yet, so a backpack
+     * send stays a local consume with the jeevant show — it is NOT
+     * claimed server-wired (blocker, see report).
      *
-     * On success: combo +1 per send action (not per recipient —
-     * combo counts consecutive sends), charm counter +1 per gift,
-     * one chat system line, ONE wallet ledger entry for the total,
-     * and the gift effect (unless gift effects are blocked).
+     * Returns false (nothing changes) when there is no recipient or
+     * the balance cannot cover the total.
      */
     fun sendGiftToRecipients(
         gift: GiftItem,
         recipientIds: List<String>,
         fromBackpack: Boolean = false,
         count: Int = 1,
+        deferToComboQueue: Boolean = false,
     ): Boolean {
         // One id, one gift: the same id twice must never charge twice
-        // or count twice (Tinni gift-box bug class). First occurrence
-        // wins, order kept, every distinct recipient stays.
+        // or count twice. First occurrence wins, order kept.
         val ids = dedupeUserIds(recipientIds)
         if (ids.isEmpty()) return false
-        // Batch 2: the count goes out in ONE call — charge
-        // price x count x recipients once (never a per-copy loop, so
-        // a 7777 tap is one charge, one ledger write per recipient).
         val copies = count.coerceAtLeast(1)
         val totalCost = giftSendTotal(gift.coinCost, copies, ids.size)
-        // Cut coins FIRST, synchronously — before any animation.
+        // Optimistic coin cut FIRST, synchronously — before any
+        // animation. Server balance reconciles it on response.
         if (!fromBackpack && !appState.adjustCoins(-totalCost)) return false
-        // Names are a pure lookup — resolve them inline, no coroutine.
-        // The whole send (combo, chat, ledger, effect) applies NOW,
-        // on this thread, so a second rapid tap already sees combo +1.
-        applyGiftSend(gift, ids, ids.map { recipientDisplayName(it) }, totalCost, fromBackpack, copies)
-        // Gift history for the Manage screen (Gifts section): one
-        // entry per recipient, local only. Placeholder ids
-        // ("guest_…", "local-user") are not valid internal IDs, so
-        // recordGift skips them — the section stays honestly empty
-        // until real user IDs are gifted. Never let the ledger break
-        // a gift send.
+        val names = ids.map { recipientDisplayName(it) }
+        _uiState.update { it.withGiftSendApplied(gift, names, copies) }
+        _lastSentGift.value = gift
+        lastSentRecipientIds = ids
+        // Gift ribbon: a VIP sender gets the full-width ribbon in
+        // the shared top slot — one banner at a time.
+        if (giftRibbonTierForVipLevel(appState.vipLevel.value) != null) {
+            GiftRibbonBroadcast.publish(
+                GiftRibbon(
+                    vipLevel = appState.vipLevel.value,
+                    senderName = myDisplayName,
+                    receiverName = names.firstOrNull() ?: "",
+                    giftName = gift.name,
+                ),
+            )
+            launchRibbonTimeout()
+        }
+        val myAvatarUrl = com.vybed.app.data.api.ApiOrigin
+            .fileUrlForKey(myAvatarKey).takeIf { it.isNotBlank() }
+        // One optimistic show per recipient, all at once (parallel).
+        val shows = ids.mapIndexed { index, receiverId ->
+            jeevantOptimisticShow(
+                idempotencyKey = ApiClient.newIdempotencyKey(),
+                gift = gift,
+                senderId = myUserId,
+                senderName = myDisplayName,
+                receiverId = receiverId,
+                receiverName = names[index],
+                count = copies,
+                senderAvatarUrl = myAvatarUrl,
+            )
+        }
+        shows.forEach { show ->
+            giftGate.tryAccept(show.id)
+            publishJeevantShow(show)
+        }
+        if (fromBackpack) {
+            // Local consume only (no server endpoint yet): the show
+            // stands, no coins move, no win is invented.
+            appState.addTransaction(
+                label = "Sent ${gift.name} x${copies * ids.size} (backpack)",
+                coinsDelta = 0L,
+                diamondsDelta = 0L,
+            )
+            recordGiftHistory(gift, ids, copies)
+            return true
+        }
+        if (deferToComboQueue) {
+            // Combo touch: gift/counting turant upar ho chuka,
+            // server send count-batch queue se jayega.
+            enqueueComboTouch(gift, ids, shows)
+            return true
+        }
+        val api = backendApi
+        if (api == null) {
+            // Disconnected: nothing can reach the server, so nothing
+            // may pretend to be sent — full rollback + clear error.
+            rollbackGiftSend(gift, ids, copies, totalCost, shows)
+            setServerError("gifts_disabled")
+            return false
+        }
+        viewModelScope.launch {
+            // All recipients in parallel; each settles on its own.
+            val results = shows.map { show ->
+                async {
+                    val response = try {
+                        api.sendGift(
+                            roomId = room.id,
+                            senderUserId = myUserId,
+                            receiverUserId = show.receiverId,
+                            giftId = gift.id,
+                            coinCost = gift.coinCost,
+                            count = copies,
+                            idempotencyKey = show.id,
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                    show to response
+                }
+            }.awaitAll()
+            var anyFailed = false
+            var firstError: String? = null
+            for ((show, response) in results) {
+                val confirmed = response?.let {
+                    jeevantShowFromServer(
+                        response = it,
+                        gift = gift,
+                        senderName = myDisplayName,
+                        receiverName = show.receiverName,
+                        fallbackId = show.id,
+                        senderId = myUserId,
+                        receiverId = show.receiverId,
+                        senderAvatarUrl = myAvatarUrl,
+                    )
+                }
+                if (confirmed == null || response == null) {
+                    anyFailed = true
+                    if (firstError == null) firstError = response?.error
+                    // This recipient's gift never happened: show,
+                    // strip and card come back; coins refund below.
+                    removeJeevantShow(show)
+                    appState.adjustCoins(gift.coinCost * copies.toLong())
+                    continue
+                }
+                // Exactly-once: the poll will deliver this event too;
+                // the gate drops the second sight.
+                giftGate.tryAccept(confirmed.id)
+                val marked = markHighestIfBiggest(confirmed)
+                // Confirm the optimistic show in place (same run):
+                // big gift updates, strip takes the server win.
+                _jeevantShows.value = removeJeevantShow(_jeevantShows.value, show.id)
+                publishJeevantShow(marked, accumulateStrip = false)
+                // Wallet truth, order-independent across parallel
+                // recipients: optimistic cut was list price; the
+                // server debited gift_total_cost (VIP discount) and
+                // credited the Lucky win. Adjust by the difference.
+                val actualDebit = if (response.giftTotalCost > 0L) {
+                    response.giftTotalCost
+                } else {
+                    gift.coinCost * copies.toLong()
+                }
+                val adjustment = gift.coinCost * copies.toLong() -
+                    actualDebit + response.luckyWinCoins
+                if (adjustment != 0L) appState.adjustCoins(adjustment)
+                onServerLuckyWin(marked, appState.vipLevel.value)
+            }
+            if (anyFailed) {
+                // Combo/counter/lifetime back for the failed share.
+                val failedCount = results.count { (_, response) ->
+                    response == null || (!response.ok && !response.duplicate)
+                }
+                if (failedCount > 0) {
+                    _uiState.update {
+                        it.withGiftSendRolledBack(gift, failedCount, copies)
+                    }
+                }
+                setServerError(firstError)
+            }
+            val sentIds = results
+                .filter { (_, response) ->
+                    response != null && (response.ok || response.duplicate)
+                }
+                .map { (show, _) -> show.receiverId }
+            if (sentIds.isNotEmpty()) {
+                appState.addTransaction(
+                    label = "Sent ${gift.name} x${copies * sentIds.size}",
+                    coinsDelta = -gift.coinCost * copies.toLong() * sentIds.size,
+                    diamondsDelta = 0L,
+                )
+                recordGiftHistory(gift, sentIds, copies)
+            }
+        }
+        return true
+    }
+
+    /** Full rollback of an optimistic send that never left the phone. */
+    private fun rollbackGiftSend(
+        gift: GiftItem,
+        recipientIds: List<String>,
+        copies: Int,
+        totalCost: Long,
+        shows: List<JeevantGiftShow>,
+    ) {
+        shows.forEach { removeJeevantShow(it) }
+        appState.adjustCoins(totalCost)
+        _uiState.update { it.withGiftSendRolledBack(gift, recipientIds.size, copies) }
+    }
+
+    /** Gift history ledger for the Manage screen (best-effort). */
+    private fun recordGiftHistory(gift: GiftItem, ids: List<String>, copies: Int) {
         try {
             val history = GiftHistoryStore.get(appState.appContext)
             ids.forEach { id ->
@@ -1425,175 +1965,113 @@ class RoomViewModel(
                     toUserId = id,
                     giftName = gift.name,
                     coins = gift.coinCost * copies,
-                    // Lucky flag: the ledger's received value is 20%
-                    // for Lucky gifts (Mr. Wrong, 2026-12-09) — the
-                    // seat-heart calculator, ranking and rocket read
-                    // that received value, never the raw spend.
+                    // Lucky received value is 20% (seat-heart
+                    // calculator / ranking / rocket read that).
                     isLucky = isLuckyGift(gift),
                 )
             }
         } catch (_: Exception) {
             // Ledger is best-effort; the gift already sent.
         }
-        return true
     }
 
-    /** Applies one (already paid-for) multi-recipient gift send. */
-    private fun applyGiftSend(
-        gift: GiftItem,
-        recipientIds: List<String>,
-        recipientNames: List<String>,
-        totalCost: Long,
-        fromBackpack: Boolean,
-        copies: Int = 1,
-    ) {
-        // Lucky math spends the WHOLE send: price x copies x
-        // recipients (count == 1 keeps the old behaviour exactly).
-        val count = recipientNames.size * copies.coerceAtLeast(1)
-        _uiState.update { it.withGiftSendApplied(gift, recipientNames, copies) }
-        // Gift ribbon (Batch 2 part 3, Flutter `_showGiftRibbon`):
-        // a VIP sender gets the full-width ribbon in the shared top
-        // slot — one banner at a time, auto-dismiss after the 2s hold.
-        if (giftRibbonTierForVipLevel(appState.vipLevel.value) != null) {
-            GiftRibbonBroadcast.publish(
-                GiftRibbon(
-                    vipLevel = appState.vipLevel.value,
-                    senderName = myDisplayName,
-                    receiverName = recipientNames.firstOrNull() ?: "",
-                    giftName = gift.name,
-                ),
-            )
-            launchRibbonTimeout()
+    /**
+     * Applies server gift events (other users' gifts, and my own
+     * confirmed by the poll): exactly-once through [giftGate], then
+     * jeevant show + strip + chat card in parallel. The FIRST load
+     * is room history — baseline only, no replayed shows. My own
+     * events already confirmed by the send response are dropped by
+     * the gate; an own event the response missed still shows.
+     */
+    fun applyServerGiftEvents(events: List<GiftEventRow>) {
+        if (events.isEmpty()) {
+            giftEventsBaselineDone = true
+            return
         }
-        // The Combo button re-sends this exact gift to these exact
-        // recipients — remember them (the panel closing resets the
-        // combo count, but the last gift stays for the button).
-        _lastSentGift.value = gift
-        lastSentRecipientIds = recipientIds
-        // Lucky gift display (local only): a category-"lucky" send
-        // rolls a win, grows the prize pool, shows the blue send
-        // strip (+ the top banner on a big win) and the chat line.
-        // Non-Lucky gifts skip all of this — no win, no strip.
-        if (isLuckyGift(gift)) {
-            val result = computeLuckyWin(gift, count)
-            if (result.winCoins > 0L) {
-                _luckyPrizePool.value += result.poolContribution
-                totalLuckyWon = accumulateTotalWon(totalLuckyWon, result.winCoins)
-                // An unclaimed earlier win is never lost: it rolls
-                // into the new strip, so one receive claims it all —
-                // BOTH the coins AND the ×N count accumulate (video:
-                // the strip count grows ×114 → ×268 across sends).
-                val pending = _luckyWin.value?.takeIf { !it.claimed }
-                _luckyWin.value = accumulateLuckyWin(
-                    pending = pending,
-                    id = GiftEffectIds.next(),
-                    senderName = myDisplayName,
-                    gift = gift,
-                    count = count,
-                    multiplier = result.multiplier,
-                    winCoins = result.winCoins,
+        if (!giftEventsBaselineDone) {
+            events.forEach { giftGate.tryAccept(it.id) }
+            giftEventsBaselineDone = true
+            return
+        }
+        for (event in events) {
+            if (!giftGate.tryAccept(event.id)) continue
+            // Mera apna gift optimistic + confirm se pehle hi strip
+            // par hai; poll wala wahi event dobara counting
+            // badha dega (2026-12-20 x173 wala double). Skip.
+            if (event.senderUserId == myUserId) continue
+            val gift = resolveGift(event.giftId) ?: GiftItem(
+                id = event.giftId,
+                name = event.giftId,
+                emoji = "",
+                coinCost = event.coinCost,
+                vipLevel = 0,
+                category = "normal",
+            )
+            val senderVip = _uiState.value.vipLevelByUserId[event.senderUserId] ?: 0
+            val avatarUrl = com.vybed.app.data.api.ApiOrigin.fileUrlForKey(
+                _uiState.value.memberCosmetics[event.senderUserId]?.avatarKey,
+            ).takeIf { it.isNotBlank() }
+            val show = jeevantShowFromEvent(event, gift, avatarUrl, senderVip)
+                ?: continue
+            val marked = markHighestIfBiggest(show)
+            publishJeevantShow(marked)
+            onServerLuckyWin(marked, senderVip)
+            // Seat-heart ledger: the receiver's heart grows by the
+            // received value (Lucky 20% / normal 100%).
+            try {
+                GiftHistoryStore.get(appState.appContext).recordGift(
+                    fromUserId = event.senderUserId,
+                    toUserId = event.receiverUserId,
+                    giftName = gift.name,
+                    coins = gift.coinCost * marked.count.toLong(),
+                    isLucky = marked.isLucky,
                 )
-                // "Large lucky packages!" banner (video UPDATE §5):
-                // live once a Lucky win has happened this session
-                // AND the prize pool is above zero.
-                hasLuckyWinThisSession = true
-                _luckyPackagesActive.value =
-                    isLuckyPackagesActive(_luckyPrizePool.value, hasLuckyWinThisSession)
-                // Win orb (video UPDATE §4): every win with
-                // winCoins > 0 gets the centre blue orb — this
-                // send's own win, not the strip's accumulated
-                // total (video: "Win 90000, 30 Times").
-                val orbWin = LuckyWin(
-                    id = GiftEffectIds.next(),
-                    senderName = myDisplayName,
-                    gift = gift,
-                    count = count,
-                    multiplier = result.multiplier,
-                    winCoins = result.winCoins,
-                )
-                _winOrb.value = orbWin
-                launchWinOrbTimeout(orbWin.id)
-                // Gold coin rain (video UPDATE §3): big wins only.
-                if (shouldShowCoinRain(result.multiplier)) {
-                    _coinRain.value = true
-                    launchCoinRainTimeout()
-                }
-                // Banner trigger uses the COMBO run's numbers, not
-                // one send's: the strip's accumulated ×N is the combo
-                // count (it grows across consecutive sends — video:
-                // ×114 → ×268), and the total value is price × that
-                // accumulated count. `count` here is only this send's
-                // recipient count — never the combo.
-                val comboCount = _luckyWin.value?.count ?: count
-                val comboTotalValue = gift.coinCost * comboCount.toLong()
-                if (shouldShowLuckyBanner(result.multiplier, comboTotalValue, comboCount)) {
-                    val banner = LuckyBanner(
-                        winnerName = myDisplayName,
-                        winnerLevel = appState.vipLevel.value,
-                        giftName = gift.name,
-                        winCoins = result.winCoins,
-                        multiplier = result.multiplier,
-                    )
-                    // Own-room slot stays as-is...
-                    _luckyBanner.value = banner
-                    // ...AND the win is broadcast app-wide: the
-                    // banner shows in EVERY room, winning room
-                    // included (see [LuckyWinBroadcast] dedup rule —
-                    // the shared flow is the single rendered source).
-                    LuckyWinBroadcast.publish(banner)
-                }
-                addSystemMessage(
-                    luckyChatLine(
-                        giftName = gift.name,
-                        count = count,
-                        winCoins = result.winCoins,
-                        toAll = count == _uiState.value.seatedUserIds.size,
-                        recipientNames = recipientNames,
-                    ),
-                )
-                // Session total (video UPDATE §7): "Total won
-                // 1500000 by sending 1x250000 coins".
-                addSystemMessage(
-                    totalWonChatLine(totalLuckyWon, count, gift.coinCost),
-                )
+            } catch (_: Exception) {
+                // Best-effort; the show already stands.
             }
         }
-        appState.addTransaction(
-            label = if (fromBackpack) {
-                "Sent ${gift.name} x$count (backpack)"
-            } else {
-                "Sent ${gift.name} x$count"
-            },
-            coinsDelta = if (fromBackpack) 0L else -totalCost,
-            diamondsDelta = 0L,
-        )
-        // Blocked gift effects: the chat line still appears, but no overlay.
-        if (!_uiState.value.blockGiftEffects) {
-            _lastGiftEffect.value = GiftEffect(
-                gift = gift,
-                count = count,
-                recipientNames = recipientNames,
-                // Monotonic counter, never the wall clock: two sends in
-                // the same millisecond must still restart the overlay.
-                id = GiftEffectIds.next(),
-            )
+    }
+
+    /**
+     * Gift-events poll while the room is open: other users' gifts
+     * land live (jeevant show + strip + card), exactly-once. The
+     * cursor only moves forward; a failed poll retries next tick.
+     */
+    private fun startGiftEventsPoll() {
+        val api = backendApi ?: return
+        viewModelScope.launch {
+            while (true) {
+                delay(GIFT_EVENTS_POLL_MS)
+                val response = try {
+                    api.roomGiftEvents(room.id, giftEventsAfter)
+                } catch (_: Exception) {
+                    null
+                }
+                if (response != null && response.ok && response.events.isNotEmpty()) {
+                    giftEventsAfter += response.events.size
+                    _uiState.update {
+                        it.copy(giftEventsSeen = it.giftEventsSeen + response.events.size)
+                    }
+                    applyServerGiftEvents(response.events)
+                }
+            }
         }
     }
 
     /**
      * Old single-gift entry point, kept for any other callers: sends
-     * to all seated users. Now goes through the parallel send, so it
-     * cuts coins too.
+     * to all seated users through the same server path.
      */
     fun sendGift(giftName: String, giftCost: Int) {
-        val gift = GiftItem(
-            id = giftName.lowercase().replace(" ", "-"),
-            name = giftName,
-            emoji = "\uD83C\uDF81",
-            coinCost = giftCost.toLong(),
-            vipLevel = 0,
-            category = "normal",
-        )
+        val gift = resolveGift(giftName.lowercase().replace(" ", "-"))
+            ?: GiftItem(
+                id = giftName.lowercase().replace(" ", "-"),
+                name = giftName,
+                emoji = "",
+                coinCost = giftCost.toLong(),
+                vipLevel = 0,
+                category = "normal",
+            )
         sendGiftToRecipients(gift, seatedRecipients.map { it.id })
     }
 
@@ -2826,7 +3304,7 @@ class RoomViewModel(
                             }
                         }
                 }
-                giftEventsAfter = result.giftEventsAfter
+                giftEventsAfter = maxOf(giftEventsAfter, result.giftEventsAfter)
                 // Refresh chalte hue maine khud unmute kiya ho to
                 // purana snapshot use wapas mute nahi karega: naya
                 // local unmute (stamp snapshot se naya) jeetega.
@@ -2875,6 +3353,9 @@ class RoomViewModel(
                         null
                     },
                 )
+                // Server gift events -> jeevant shows (first load is
+                // history baseline; later loads are live gifts).
+                applyServerGiftEvents(result.giftEvents)
             } catch (_: Exception) {
                 // A refresh must never crash the room: keep last-known
                 // state and show the generic error.
@@ -3818,23 +4299,11 @@ internal fun RoomUiState.withGiftEventsApplied(
     myUserId: String,
 ): RoomUiState {
     if (response == null || !response.ok || response.events.isEmpty()) return this
-    val lines = response.events
-        .filter { it.senderUserId != myUserId }
-        .map { event ->
-            LocalChatMessage(
-                senderName = "",
-                text = "${event.senderName ?: "Someone"} sent a gift x${event.count}",
-                isSystem = true,
-                // Sender id drives the blocked-user chat filter
-                // (Global Block gap d) — a blocked user's gift line
-                // is hidden like their chat lines.
-                senderId = event.senderUserId,
-            )
-        }
-    return copy(
-        messages = messages + lines,
-        giftEventsSeen = giftEventsSeen + response.events.size,
-    )
+    // Jeevant: no chat line per event here — the ViewModel turns
+    // each event into a parallel show + counting strip + ONE
+    // upserted chat card (applyServerGiftEvents, exactly-once).
+    // This transition only advances the seen counter.
+    return copy(giftEventsSeen = giftEventsSeen + response.events.size)
 }
 
 /** Active + global banners, deduped by id (Batch 2 renders them). */
@@ -3947,6 +4416,8 @@ internal data class RoomSyncResult(
     val error: String?,
     /** Gift-events cursor for the next poll. */
     val giftEventsAfter: Int,
+    /** Gift events fetched this refresh (jeevant shows, VM-side). */
+    val giftEvents: List<GiftEventRow> = emptyList(),
 )
 
 /**
@@ -4092,11 +4563,13 @@ internal suspend fun syncRoomFromServer(
 
         val giftEvents = giftEventsD.await()
         var nextAfter = giftEventsAfter
+        var fetchedGiftEvents: List<GiftEventRow> = emptyList()
         if (giftEvents == null) note(null)
         else if (!giftEvents.ok) note(giftEvents.error)
         else {
             current = current.withGiftEventsApplied(giftEvents, userId)
             nextAfter = giftEventsAfter + giftEvents.events.size
+            fetchedGiftEvents = giftEvents.events
         }
 
         val activeBanners = activeBannersD.await()
@@ -4141,6 +4614,6 @@ internal suspend fun syncRoomFromServer(
         else if (!rocket.ok) note(rocket.error)
         else current = current.withRocketRewardApplied(rocket)
 
-        RoomSyncResult(current, failed, firstError, nextAfter)
+        RoomSyncResult(current, failed, firstError, nextAfter, fetchedGiftEvents)
     }
 }

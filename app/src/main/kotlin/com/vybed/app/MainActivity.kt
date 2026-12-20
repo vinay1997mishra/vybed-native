@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
+import com.vybed.app.data.ProblemReporter
 import com.vybed.app.data.api.ApiClient
 import com.vybed.app.data.cache.DisplayCache
 import com.vybed.app.data.session.SessionStore
@@ -110,6 +111,11 @@ class MainActivity : ComponentActivity() {
         val appState = AppState(this, backendApi)
         val displayCache = DisplayCache(this)
 
+        // Ghost2 app-problem tool (2026-12-19): slow/atakna/gift/
+        // awaaz ki problem sirf apne GCloud backend par jati hai.
+        ProblemReporter.configure(backendApi) { appState.userId.value.orEmpty() }
+        ProblemReporter.install(window)
+
         // LiveKit wiring (2026-12-08): ek hi VoiceController poori
         // app ke liye. Backend URL sirf BuildConfig se aata hai
         // (gradle property `livekitBackendBaseUrl`); khaali ho to
@@ -130,6 +136,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             VybeDApp(appState, sessionStore, controller, backendApi, displayCache)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ProblemReporter.setResumed(true)
+    }
+
+    override fun onPause() {
+        ProblemReporter.setResumed(false)
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -6,21 +6,21 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import kotlin.random.Random
 
 /**
  * Fixed big-win multipliers, banner tier colours and the app-wide
  * Lucky win broadcast (2026-12-08, Mr. Wrong orders).
  *
- * Pure JVM tests — the roll, the tier mapping and the broadcast
- * object are plain Kotlin with no Android, no coroutines, no I/O.
+ * Pure JVM tests — the fixed set, the tier mapping and the
+ * broadcast object are plain Kotlin (the win itself is rolled by
+ * the server, never on the phone).
  * What this file does NOT cover (needs a phone / Robolectric, not a
  * plain JVM test): [RoomViewModel] actually calling
  * `LuckyWinBroadcast.publish` (it needs an Android Context +
  * SharedPreferences via AppState — same documented limit as
  * [LuckyGiftTest]) or a second [RoomScreen] rendering the banner.
- * The publish call-site is the big-win branch of
- * [RoomViewModel.applyGiftSend]; the shared flow it publishes to is
+ * The publish call-site is the server-win branch of the
+ * ViewModel; the shared flow it publishes to is
  * what is tested here, including the winning-room case.
  */
 class LuckyWinBroadcastTest {
@@ -58,42 +58,14 @@ class LuckyWinBroadcastTest {
     }
 
     @Test
-    fun bigWinMultiplier_neverOutsideFixedSet() {
-        // 20,000 seeded draws: every multiplier >= 100x is one of
-        // the ten fixed values — never a random number like 137x.
-        val random = Random(20261208L)
-        var big = 0
-        repeat(20_000) {
-            val multiplier = rollLuckyMultiplier(random)
-            if (multiplier >= 100.0) {
-                big++
-                assertTrue(
-                    "big multiplier $multiplier not in fixed set",
-                    multiplier in LUCKY_BANNER_MULTIPLIERS,
-                )
-            } else {
-                // Small tiers stay continuous and under 100x.
-                assertTrue(multiplier >= 0.2)
-                assertTrue(multiplier < 100.0)
-            }
+    fun bigWinMultiplier_serverValuesFromFixedSet() {
+        // Jeevant: the SERVER rolls; a big win (>= 100x) always
+        // carries one of the ten fixed multipliers, capped at
+        // LUCKY_MAX_MULTIPLIER. The phone never rolls its own.
+        for (multiplier in LUCKY_BANNER_MULTIPLIERS) {
+            assertTrue(multiplier >= 100.0)
+            assertTrue(multiplier <= LUCKY_MAX_MULTIPLIER)
         }
-        // The seeded run really hits big wins (not a vacuous pass).
-        assertTrue(big > 0)
-    }
-
-    @Test
-    fun rollBigWinMultiplier_onlySetValuesBelow1000() {
-        // The 0.9% tier picks from the set (100x–750x); the 1000x
-        // jackpot is its own 0.1% branch, never picked here.
-        val random = Random(7L)
-        repeat(1_000) {
-            val multiplier = rollBigWinMultiplier(random)
-            assertTrue(multiplier in LUCKY_BANNER_MULTIPLIERS)
-            assertTrue(multiplier < 1000.0)
-        }
-        // 1000x is still reachable: it is in the set and is the
-        // jackpot branch of rollLuckyMultiplier (LUCKY_MAX_MULTIPLIER).
-        assertTrue(1000.0 in LUCKY_BANNER_MULTIPLIERS)
         assertEquals(1000.0, LUCKY_MAX_MULTIPLIER, 0.0)
     }
 

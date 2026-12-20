@@ -2,6 +2,7 @@ package com.vybed.app.data.voice
 
 import android.content.Context
 import android.media.AudioManager
+import com.vybed.app.data.ProblemReporter
 import com.vybed.app.data.api.VybeDJson
 import io.livekit.android.AudioOptions
 import io.livekit.android.LiveKit
@@ -9,6 +10,7 @@ import io.livekit.android.LiveKitOverrides
 import io.livekit.android.audio.AudioProcessorOptions
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.room.Room
+import io.livekit.android.room.track.LocalAudioTrackOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -146,6 +148,20 @@ class LiveKitTokenClient(
     }
 }
 
+/**
+ * Background noise pakka on (Mr. Wrong, 2026-12-19): shor hatana,
+ * goonj band, awaaz barabar, typing ka shor — sab pakka on, SDK ke
+ * bharose chhoda nahi. Android SDK me voiceIsolation wala option
+ * nahi hai, baki sab yahan hain.
+ */
+internal val NOISE_CAPTURE_OPTIONS = LocalAudioTrackOptions(
+    noiseSuppression = true,
+    echoCancellation = true,
+    autoGainControl = true,
+    highPassFilter = true,
+    typingNoiseDetection = true,
+)
+
 /** Mic publish fail hone par ek retry se pehle ki der. */
 internal const val MIC_PUBLISH_RETRY_DELAY_MILLIS: Long = 600L
 
@@ -215,6 +231,9 @@ class LiveKitVoiceClient(
     private var room: Room? = null
     private var publishMic: Boolean = false
 
+    /** Khud leave kiya hai to disconnect awaaz tootna nahi ginna. */
+    private var leaving: Boolean = false
+
     // Speed (2026-12-15): token client ek hi reuse — har join par
     // naya OkHttp matlab naya TLS handshake, voice der se.
     private var cachedTokenClient: Pair<String, LiveKitTokenClient>? = null
@@ -275,6 +294,13 @@ class LiveKitVoiceClient(
                         )
                     }
                     is RoomEvent.Disconnected -> {
+                        if (!leaving && state == VoiceConnectionState.JOINED) {
+                            ProblemReporter.report(
+                                type = "voice_break",
+                                route = "/room",
+                                roomId = roomName.orEmpty(),
+                            )
+                        }
                         setRemotes(emptySet())
                         roomName = null
                         move(VoiceEvent.LEFT)
@@ -305,11 +331,21 @@ class LiveKitVoiceClient(
         val tokenResponse = tokenClientFor(backendBaseUrl)
             .fetchToken(sessionToken, deviceId, liveKitRoomName)
             ?: run {
+                ProblemReporter.report(
+                    type = "voice_join_fail",
+                    route = "/room",
+                    roomId = liveKitRoomName,
+                )
                 move(VoiceEvent.JOIN_FAILED)
                 return LiveKitJoinResult.NotReady
             }
         val liveKitUrl = tokenResponse.url
         if (liveKitUrl.isNullOrBlank()) {
+            ProblemReporter.report(
+                type = "voice_join_fail",
+                route = "/room",
+                roomId = liveKitRoomName,
+            )
             move(VoiceEvent.JOIN_FAILED)
             return LiveKitJoinResult.NotReady
         }
@@ -335,6 +371,7 @@ class LiveKitVoiceClient(
             return LiveKitJoinResult.Joining
         }
         this.publishMic = publishMic
+        leaving = false
         move(VoiceEvent.JOIN_REQUESTED)
         val liveRoom = runCatching {
             LiveKit.create(
@@ -349,16 +386,27 @@ class LiveKitVoiceClient(
             )
         }.getOrNull()
             ?: run {
+                ProblemReporter.report(
+                    type = "voice_join_fail",
+                    route = "/room",
+                    roomId = roomName.orEmpty(),
+                )
                 move(VoiceEvent.JOIN_FAILED)
                 return LiveKitJoinResult.NotReady
             }
         room = liveRoom
+        applyNoiseOptions(liveRoom)
         observeEvents(liveRoom)
         val connected = runCatching {
             liveRoom.connect(url, token)
             true
         }.getOrDefault(false)
         if (!connected) {
+            ProblemReporter.report(
+                type = "voice_join_fail",
+                route = "/room",
+                roomId = roomName.orEmpty(),
+            )
             room = null
             roomName = null
             move(VoiceEvent.JOIN_FAILED)
@@ -374,6 +422,7 @@ class LiveKitVoiceClient(
 
     /** Room chhodta hai (client dobara join ke liye ready rehta hai). */
     fun leave() {
+        leaving = true
         singingProcessor.enabled = false
         singingProcessor.resetGrade()
         move(VoiceEvent.LEAVE_REQUESTED)
@@ -424,7 +473,16 @@ class LiveKitVoiceClient(
      * message dikhayegi, technical naam kabhi nahi). OFF fail hone
      * par koi error nahi — user ne khud band kiya hai.
      */
+    /** Mic track bane usse pehle noise wale option pakke lagao. */
+    private fun applyNoiseOptions(liveRoom: Room) {
+        runCatching {
+            liveRoom.localParticipant?.audioTrackCaptureDefaults =
+                NOISE_CAPTURE_OPTIONS
+        }
+    }
+
     private suspend fun applyMicEnabled(liveRoom: Room, enabled: Boolean) {
+        if (enabled) applyNoiseOptions(liveRoom)
         val first = runCatching {
             liveRoom.localParticipant?.setMicrophoneEnabled(enabled)
         }
@@ -443,6 +501,11 @@ class LiveKitVoiceClient(
         if (second.isSuccess) {
             onMicPublishSucceeded?.invoke()
         } else {
+            ProblemReporter.report(
+                type = "mic_fail",
+                route = "/room",
+                roomId = roomName.orEmpty(),
+            )
             onMicPublishFailed?.invoke()
         }
     }
@@ -472,6 +535,7 @@ class LiveKitVoiceClient(
 
     /** Disconnect + scope cancel (sign-out / app shutdown). */
     fun release() {
+        leaving = true
         singingProcessor.enabled = false
         singingProcessor.resetGrade()
         scope.launch { runCatching { room?.disconnect() } }

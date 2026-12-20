@@ -791,7 +791,7 @@ class RoomWiringTest {
     }
 
     @Test
-    fun giftEventsApply_onlyOtherUsersBecomeChatLines() {
+    fun giftEventsApply_countsSeen_noChatLineSpam() {
         val response = RoomGiftEventsResponse(
             ok = true,
             events = listOf(
@@ -801,10 +801,9 @@ class RoomWiringTest {
         )
         val after = baseState().withGiftEventsApplied(response, "me")
         assertEquals(2, after.giftEventsSeen)
-        assertEquals(3, after.messages.size)
-        assertTrue(after.messages.last().isSystem)
-        assertTrue(after.messages.last().text.contains("Ara"))
-        assertTrue(after.messages.last().text.contains("x2"))
+        // Jeevant: shows/cards are VM-side exactly-once; this
+        // transition adds no chat line per event.
+        assertEquals(baseState().messages.size, after.messages.size)
     }
 
     @Test

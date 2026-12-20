@@ -2,6 +2,7 @@ package com.vybed.app.ui.room
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +16,13 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import com.vybed.app.data.assetBaseUrl
+import com.vybed.app.data.buildAssetUrl
+import com.vybed.app.ui.gifts.giftImageKey
+import com.vybed.app.ui.gifts.giftThumbKey
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -83,11 +91,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import com.vybed.app.R
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -99,6 +111,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -110,6 +123,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -197,15 +211,13 @@ fun RoomScreen(
         factory = RoomViewModel.factory(room, appState, appState.backendApi()),
     )
     val uiState by viewModel.uiState.collectAsState()
-    // Gift effect on its own flow: the overlay used to collect the whole
-    // uiState too (see GiftEffectOverlay) — one subscription less here.
-    val giftEffect by viewModel.lastGiftEffect.collectAsState()
+    // Jeevant gift shows on their own flows: parallel big gifts +
+    // counting strips, server truth (optimistic tap, server confirm,
+    // other users' events). No blue strip, no claim button, no
+    // every-win orb — win orb only above 5x, inside the show.
+    val jeevantShows by viewModel.jeevantShows.collectAsState()
+    val jeevantStrips by viewModel.jeevantStrips.collectAsState()
     val entryEffect by viewModel.lastEntryEffect.collectAsState()
-    // Lucky gift display (local only): top banner, blue send strip,
-    // prize pool (in the GiftPanel) and the Combo button.
-    val luckyWin by viewModel.luckyWin.collectAsState()
-    val winOrb by viewModel.winOrb.collectAsState()
-    val coinRain by viewModel.coinRain.collectAsState()
     // The top banner is GLOBAL (video UPDATE §5 + 13:19 clarification):
     // the shared broadcast flow is the single rendered source — the
     // winning room sees its own win through it too, so the local
@@ -359,6 +371,10 @@ fun RoomScreen(
     }
     val mySeatIndex = uiState.seatIndexByUserId[viewModel.myUserId]
         ?: seatedList.indexOf(viewModel.myUserId)
+    // Seat DP centres in root coordinates (userId -> centre), fed
+    // by each SeatTile as it lays out. The Lucky gift flight reads
+    // the receiver's centre from here and flies straight to it.
+    val seatDpCenters = remember { mutableStateMapOf<String, Offset>() }
     val isSeated = mySeatIndex >= 0
     // Received gift value per seated user, for the seat hearts (F2).
     // Keyed on the ledger + the seat list, so a gift or a join
@@ -1038,6 +1054,11 @@ fun RoomScreen(
                     seatName = ::seatName,
                     receivedCoinsFor = { userId -> receivedCoinsByUser[userId] ?: 0L },
                     onSeatTap = ::onSeatTap,
+                    onSeatDpCenter = { userId, center ->
+                        if (seatDpCenters[userId] != center) {
+                            seatDpCenters[userId] = center
+                        }
+                    },
                 )
                 }
 
@@ -1869,48 +1890,51 @@ fun RoomScreen(
                 }
             }
 
-            // ---- Gift effect overlay (full-screen, taps pass through) ----
-            // Fire-and-forget: the overlay restarts per effect id and
-            // clears itself; the id is passed so a stale overlay
-            // finishing late can never wipe a newer fast-combo gift.
-            GiftEffectOverlay(
-                effect = giftEffect,
-                combo = uiState.giftCombo,
-                onClear = { viewModel.clearGiftEffect(giftEffect?.id) },
-            )
-
-            // ---- Lucky send strip (blue, mid-screen, video §2) ----
-            // Shows on every Lucky gift send until its win is claimed
-            // (or rolled into the next send's strip — an unclaimed win
-            // is never lost). "receive" claims the win into the local
-            // wallet, exactly once.
-            val pendingWin = luckyWin
-            if (pendingWin != null && !pendingWin.claimed) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LuckySendStrip(
-                        win = pendingWin,
-                        onReceive = {
-                            if (viewModel.claimLuckyWin()) {
-                                notice("You received ${pendingWin.winCoins} coins (Lucky win).")
-                            }
-                        },
+            // ---- Jeevant gift shows (parallel, taps pass through) ----
+            // Every show at once. NORMAL big gift: 55-70% pop-in/
+            // flight, flower/coin rain on big wins, win orb ONLY
+            // above 5x. LUCKY (2026-12-19 final): normal ~1/4
+            // size, at once from the bottom straight to the
+            // receiver's seat DP, no stop in the middle, and NO
+            // background/yellow curtain behind it. No overlay
+            // takes pointer input — room taps and game bets are
+            // never blocked.
+            jeevantShows.filter { it.senderId !in blockedUserIds }
+                .forEachIndexed { index, show ->
+                key(show.id) {
+                    JeevantShowOverlay(
+                        show = show,
+                        stackIndex = index,
+                        seatDpCenter = seatDpCenters[show.receiverId],
                     )
                 }
             }
 
-            // ---- Combo button (big pink/red circle, bottom right, video §5) ----
+            // ---- Counting strips (chat ke thik upar) ----
+            // One strip per sender run, xN ticking in place, red
+            // +coins pill, milestone gold. Fixed place above the
+            // bottom bar so chat/welcome never collide with it.
+            val visibleStrips = jeevantStrips.filter { it.senderId !in blockedUserIds }.takeLast(3)
+            if (visibleStrips.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 12.dp, end = 96.dp, bottom = 132.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    visibleStrips.forEach { strip ->
+                        key(strip.runKey) {
+                            JeevantCountingStrip(show = strip)
+                        }
+                    }
+                }
+            }
+
+            // ---- Combo button (big pink/red circle, bottom right) ----
             // Appears after the first gift is sent in this room; tap =
             // re-send that gift to the same recipients, fast path.
-            // F8: hidden while a full-screen overlay (ranking / games /
-            // sharing) is open, so it never floats over ranking rows
-            // or seats — it only ever sits over the chat area, above
-            // the bottom bar (bottom 132dp clears the input row +
-            // bottom bar).
+            // Hidden while a full-screen overlay (ranking / games /
+            // sharing) is open.
             if (lastSentGift != null && !showRanking && !showGames && !showSharing) {
                 Box(
                     modifier = Modifier
@@ -1923,23 +1947,6 @@ fun RoomScreen(
                         }
                     })
                 }
-            }
-
-            // ---- Gold coin rain (big win only, video UPDATE §3) ----
-            if (coinRain) {
-                GoldCoinRain(onDone = { viewModel.dismissCoinRain() })
-            }
-
-            // ---- Win orb popup (every win, video UPDATE §4) ----
-            // Separate from the blue send strip: the orb shows this
-            // send's own win ("Win 90000, 30 Times") and dismisses
-            // itself after ~3s.
-            val orbWin = winOrb
-            if (orbWin != null) {
-                WinOrbPopup(
-                    win = orbWin,
-                    onDismiss = { viewModel.dismissWinOrb() },
-                )
             }
 
             // ---- Vehicle entry overlay (native animation, taps pass through) ----
@@ -2007,6 +2014,7 @@ private fun SeatGrid(
     seatName: (String) -> String,
     receivedCoinsFor: (String) -> Long = { 0L },
     onSeatTap: (seatIndex: Int, occupantId: String?) -> Unit,
+    onSeatDpCenter: (userId: String, center: Offset) -> Unit = { _, _ -> },
 ) {
     val seatSize = seatSizeDp(seatCount)
     LazyVerticalGrid(
@@ -2044,7 +2052,197 @@ private fun SeatGrid(
                 // F1: the tile hands its OWN occupant id to the tap
                 // handler — the handler never re-indexes seatedList.
                 onTap = { onSeatTap(index, occupantId) },
+                occupantId = occupantId,
+                onDpCenter = onSeatDpCenter,
             )
+        }
+    }
+}
+
+/**
+ * One jeevant show. LUCKY: normal ~1/4 size, straight from the
+ * bottom to the receiver's seat DP with no stop and nothing
+ * behind it ([LuckyGiftFlight]). NORMAL big gift: rain behind,
+ * pop-in + flight toward the seats, win orb (only above 5x) in
+ * front. Parallel shows offset slightly so two gifts never hide
+ * each other. No pointer input anywhere — taps pass through.
+ */
+@Composable
+private fun JeevantShowOverlay(
+    show: JeevantGiftShow,
+    stackIndex: Int,
+    seatDpCenter: Offset? = null,
+) {
+    val progress = remember(show.id) { Animatable(0f) }
+    LaunchedEffect(show.id, show.isLucky) {
+        progress.animateTo(
+            1f,
+            tween(
+                durationMillis = if (show.isLucky) {
+                    if (show.count > 1) LUCKY_STREAM_TOTAL_MS
+                    else LUCKY_GIFT_FLIGHT_MS
+                } else {
+                    3_200
+                },
+            ),
+        )
+    }
+    if (show.isLucky) {
+        LuckyGiftFlight(
+            show = show,
+            stackIndex = stackIndex,
+            seatDpCenter = seatDpCenter,
+            progress = progress.value,
+        )
+        return
+    }
+    val p = progress.value
+    // Pop-in (0-18%), hold, then flight up + fade (78-100%).
+    val popScale = when {
+        p < 0.18f -> 0.35f + (p / 0.18f) * 0.75f
+        p < 0.30f -> 1.10f - ((p - 0.18f) / 0.12f) * 0.10f
+        else -> 1.0f
+    }
+    val flight = ((p - 0.78f) / 0.22f).coerceIn(0f, 1f)
+    val alpha = (1f - flight).coerceIn(0f, 1f)
+    val rainTier = jeevantRainTier(show.unitCoinCost, show.multiplier)
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (rainTier > 0) {
+            JeevantRain(
+                progress = p,
+                tier = rainTier,
+                seed = show.id.hashCode(),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(
+                    x = (stackIndex * 18 - 18).dp,
+                    y = (-40 - (flight * 220f).toInt() + stackIndex * 14).dp,
+                )
+                .scale(popScale * (1f - flight * 0.55f))
+                .alpha(alpha),
+            contentAlignment = Alignment.Center,
+        ) {
+            JeevantBigGift(show = show)
+            if (shouldShowJeevantWinOrb(show.multiplier)) {
+                JeevantWinOrb(
+                    multiplier = show.multiplier,
+                    winCoins = show.winCoins,
+                    progress = (p / 0.30f).coerceIn(0f, 1f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The Lucky flight (2026-12-19 final): the gift appears at once
+ * at the bottom at normal ~1/4 width and moves in ONE continuous
+ * straight line to the receiver's seat DP — no pop-in, no hold,
+ * no stop in the middle — shrinking as it lands on the DP and
+ * fading only in the last stretch. NOTHING is drawn behind it:
+ * no background, no yellow curtain, no shadow, no rain, no orb.
+ * If the receiver's seat DP is not on screen (not seated / stage
+ * mode), it flies to the seats area at the top instead, so the
+ * gift is still always seen travelling up. No pointer input.
+ */
+@Composable
+private fun LuckyGiftFlight(
+    show: JeevantGiftShow,
+    stackIndex: Int,
+    seatDpCenter: Offset?,
+    progress: Float,
+) {
+    var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
+    var overlaySize by remember { mutableStateOf(Size.Zero) }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                overlayOrigin = coords.positionInRoot()
+                overlaySize = Size(
+                    coords.size.width.toFloat(),
+                    coords.size.height.toFloat(),
+                )
+            },
+    ) {
+        if (overlaySize.width > 0f && overlaySize.height > 0f) {
+            val giftPx = overlaySize.width * LUCKY_GIFT_WIDTH_FRACTION
+            // Start: bottom centre (parallel sends fan out a
+            // little so they never hide each other).
+            val startX = overlaySize.width / 2f + (stackIndex - 1) * 28f
+            val startY = overlaySize.height - giftPx / 2f
+            // End: the receiver's seat DP centre, in this
+            // overlay's own coordinates.
+            val end = seatDpCenter?.minus(overlayOrigin)
+                ?: Offset(overlaySize.width / 2f, overlaySize.height * 0.22f)
+            // Ek-baari combo: saari copies ek hi paint layer me
+            // stream hoti hain (launch 600ms ke andar, flight
+            // 600ms, aakhri copy ~1.2s me DP par). Ek touch = ek
+            // copy, wahi rasta. Peeche koi background/yellow nahi.
+            val copies = luckyStreamCopies(show.count)
+            val totalMs = if (show.count > 1) {
+                LUCKY_STREAM_TOTAL_MS
+            } else {
+                LUCKY_GIFT_FLIGHT_MS
+            }
+            val elapsedMs = (progress.coerceIn(0f, 1f) * totalMs).toInt()
+            val thumbUrl = remember(show.gift.id, show.gift.assetKey) {
+                buildAssetUrl(assetBaseUrl, giftThumbKey(show.gift))
+                    .ifBlank {
+                        buildAssetUrl(assetBaseUrl, giftImageKey(show.gift))
+                    }
+            }
+            val painter = rememberAsyncImagePainter(model = thumbUrl)
+            if (thumbUrl.isBlank() ||
+                painter.state is AsyncImagePainter.State.Error
+            ) {
+                // Photo nahi to designed fallback, ek copy DP ki
+                // taraf — gift kabhi blank nahi.
+                val p = luckyStreamCopyProgress(elapsedMs, 0, 1)
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (luckyFlightLerp(startX, end.x, p) -
+                                    giftPx / 2f).toInt(),
+                                (luckyFlightLerp(startY, end.y, p) -
+                                    giftPx / 2f).toInt(),
+                            )
+                        }
+                        .scale(1f - p * 0.65f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    JeevantBigGift(show = show)
+                }
+            } else {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    for (i in 0 until copies) {
+                        val p = luckyStreamCopyProgress(
+                            elapsedMs, i, copies,
+                        )
+                        if (p <= 0f) continue
+                        val cx = luckyFlightLerp(startX, end.x, p)
+                        val cy = luckyFlightLerp(startY, end.y, p)
+                        val copyPx = giftPx * (1f - p * 0.65f)
+                        val alpha = if (p < 0.85f) {
+                            1f
+                        } else {
+                            (1f - (p - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                        }
+                        translate(cx - copyPx / 2f, cy - copyPx / 2f) {
+                            with(painter) {
+                                draw(
+                                    size = Size(copyPx, copyPx),
+                                    alpha = alpha,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -2083,7 +2281,12 @@ private fun RoomChatList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(messages, key = { it.id }) { message ->
-            if (message.isSystem) {
+            val giftCard = message.giftCard
+            if (giftCard != null) {
+                // Jeevant win/gift card: one row per run, updated
+                // in place — never a line per tap.
+                JeevantChatCardView(card = giftCard)
+            } else if (message.isSystem) {
                 Text(
                     text = message.text,
                     color = VybeDColors.Muted,
@@ -2330,6 +2533,8 @@ private fun SeatTile(
     role: SeatRole,
     receivedCoins: Long = 0L,
     onTap: () -> Unit,
+    occupantId: String? = null,
+    onDpCenter: (userId: String, center: Offset) -> Unit = { _, _ -> },
 ) {
     Column(
         modifier = Modifier
@@ -2364,7 +2569,21 @@ private fun SeatTile(
         // ring 12dp bahar nikalta hai (Canvas overflow, clip nahi
         // hota). Ring sirf occupied + speaking seat par dikhta hai.
         Box(
-            modifier = Modifier.size(size),
+            modifier = Modifier
+                .size(size)
+                .onGloballyPositioned { coords ->
+                    // DP centre in root coordinates — the Lucky
+                    // gift flight lands exactly here.
+                    occupantId?.let { userId ->
+                        onDpCenter(
+                            userId,
+                            coords.positionInRoot() + Offset(
+                                coords.size.width / 2f,
+                                coords.size.height / 2f,
+                            ),
+                        )
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             if (isSpeaking) {
