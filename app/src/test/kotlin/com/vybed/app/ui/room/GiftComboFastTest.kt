@@ -190,4 +190,33 @@ class GiftComboFastTest {
         // Rollback removal takes the card row away.
         assertEquals(0, state.withJeevantChatCardRemoved(key).messages.size)
     }
+
+    @Test
+    fun comboBatchAndSeatFilter() {
+        assertFalse(comboBatchReady(19))
+        assertTrue(comboBatchReady(20))
+        assertEquals(
+            listOf("a", "c"),
+            comboRecipientsStillSeated(listOf("a", "b", "c"), setOf("a", "c")),
+        )
+        // Seated list khali (poll glitch): koi drop nahi.
+        assertEquals(
+            listOf("a", "b"),
+            comboRecipientsStillSeated(listOf("a", "b"), emptySet()),
+        )
+    }
+
+    @Test
+    fun luckyStreamCopiesLaunchAndFlight() {
+        assertEquals(1, luckyStreamCopies(1))
+        assertEquals(30, luckyStreamCopies(120))
+        assertEquals(30, luckyStreamCopies(7777))
+        // Aakhri copy 600ms launch window ke andar, flight 600ms:
+        // pura combo ~1.2s me seat DP par.
+        assertTrue(luckyStreamLaunchMs(29, 30) < LUCKY_STREAM_LAUNCH_MS)
+        assertEquals(1200, LUCKY_STREAM_TOTAL_MS)
+        assertEquals(0f, luckyStreamCopyProgress(0, 29, 30))
+        assertEquals(1f, luckyStreamCopyProgress(1200, 29, 30))
+        assertEquals(1f, luckyStreamCopyProgress(600, 0, 30))
+    }
 }

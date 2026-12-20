@@ -16,6 +16,13 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import com.vybed.app.data.assetBaseUrl
+import com.vybed.app.data.buildAssetUrl
+import com.vybed.app.ui.gifts.giftImageKey
+import com.vybed.app.ui.gifts.giftThumbKey
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -2072,7 +2079,8 @@ private fun JeevantShowOverlay(
             1f,
             tween(
                 durationMillis = if (show.isLucky) {
-                    LUCKY_GIFT_FLIGHT_MS
+                    if (show.count > 1) LUCKY_STREAM_TOTAL_MS
+                    else LUCKY_GIFT_FLIGHT_MS
                 } else {
                     3_200
                 },
@@ -2161,7 +2169,6 @@ private fun LuckyGiftFlight(
             },
     ) {
         if (overlaySize.width > 0f && overlaySize.height > 0f) {
-            val p = progress.coerceIn(0f, 1f)
             val giftPx = overlaySize.width * LUCKY_GIFT_WIDTH_FRACTION
             // Start: bottom centre (parallel sends fan out a
             // little so they never hide each other).
@@ -2171,27 +2178,70 @@ private fun LuckyGiftFlight(
             // overlay's own coordinates.
             val end = seatDpCenter?.minus(overlayOrigin)
                 ?: Offset(overlaySize.width / 2f, overlaySize.height * 0.22f)
-            val centerX = luckyFlightLerp(startX, end.x, p)
-            val centerY = luckyFlightLerp(startY, end.y, p)
-            val scale = 1f - p * 0.65f
-            val alpha = if (p < 0.85f) {
-                1f
+            // Ek-baari combo: saari copies ek hi paint layer me
+            // stream hoti hain (launch 600ms ke andar, flight
+            // 600ms, aakhri copy ~1.2s me DP par). Ek touch = ek
+            // copy, wahi rasta. Peeche koi background/yellow nahi.
+            val copies = luckyStreamCopies(show.count)
+            val totalMs = if (show.count > 1) {
+                LUCKY_STREAM_TOTAL_MS
             } else {
-                (1f - (p - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                LUCKY_GIFT_FLIGHT_MS
             }
-            Box(
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            (centerX - giftPx / 2f).toInt(),
-                            (centerY - giftPx / 2f).toInt(),
-                        )
+            val elapsedMs = (progress.coerceIn(0f, 1f) * totalMs).toInt()
+            val thumbUrl = remember(show.gift.id, show.gift.assetKey) {
+                buildAssetUrl(assetBaseUrl, giftThumbKey(show.gift))
+                    .ifBlank {
+                        buildAssetUrl(assetBaseUrl, giftImageKey(show.gift))
                     }
-                    .scale(scale)
-                    .alpha(alpha),
-                contentAlignment = Alignment.Center,
+            }
+            val painter = rememberAsyncImagePainter(model = thumbUrl)
+            if (thumbUrl.isBlank() ||
+                painter.state is AsyncImagePainter.State.Error
             ) {
-                JeevantBigGift(show = show)
+                // Photo nahi to designed fallback, ek copy DP ki
+                // taraf — gift kabhi blank nahi.
+                val p = luckyStreamCopyProgress(elapsedMs, 0, 1)
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (luckyFlightLerp(startX, end.x, p) -
+                                    giftPx / 2f).toInt(),
+                                (luckyFlightLerp(startY, end.y, p) -
+                                    giftPx / 2f).toInt(),
+                            )
+                        }
+                        .scale(1f - p * 0.65f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    JeevantBigGift(show = show)
+                }
+            } else {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    for (i in 0 until copies) {
+                        val p = luckyStreamCopyProgress(
+                            elapsedMs, i, copies,
+                        )
+                        if (p <= 0f) continue
+                        val cx = luckyFlightLerp(startX, end.x, p)
+                        val cy = luckyFlightLerp(startY, end.y, p)
+                        val copyPx = giftPx * (1f - p * 0.65f)
+                        val alpha = if (p < 0.85f) {
+                            1f
+                        } else {
+                            (1f - (p - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                        }
+                        translate(cx - copyPx / 2f, cy - copyPx / 2f) {
+                            with(painter) {
+                                draw(
+                                    size = Size(copyPx, copyPx),
+                                    alpha = alpha,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

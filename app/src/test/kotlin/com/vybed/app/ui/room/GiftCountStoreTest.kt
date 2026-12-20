@@ -14,7 +14,7 @@ class GiftCountStoreTest {
 
     @Test
     fun countOptions_areExactlyFlutterChips() {
-        assertEquals(listOf(1, 7, 77, 177, 777, 7777), GIFT_COUNT_OPTIONS)
+        assertEquals(listOf(1, 7, 77, 120, 177, 777, 7777), GIFT_COUNT_OPTIONS)
     }
 
     @Test

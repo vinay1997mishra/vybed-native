@@ -120,7 +120,38 @@ fun jeevantGiftWidthFraction(unitCoinCost: Long, multiplier: Double): Float = wh
 const val LUCKY_GIFT_WIDTH_FRACTION: Float = 0.25f
 
 /** Lucky flight time, bottom -> seat DP, with no hold in between. */
-const val LUCKY_GIFT_FLIGHT_MS: Int = 1_100
+const val LUCKY_GIFT_FLIGHT_MS: Int = 600
+
+/**
+ * Ek-baari combo stream (2026-12-20 final bar): saari copies
+ * [LUCKY_STREAM_LAUNCH_MS] ke andar launch, har copy ki flight
+ * [LUCKY_GIFT_FLIGHT_MS], aakhri copy ~1.2 second me seat DP par —
+ * har size (7/77/120/177/777/7777) 1-2 second me pura. Dikhne
+ * wali copies [LUCKY_STREAM_MAX_COPIES] tak (ek hi paint layer,
+ * counting asal total xN dikhata hai).
+ */
+const val LUCKY_STREAM_LAUNCH_MS: Int = 600
+const val LUCKY_STREAM_MAX_COPIES: Int = 30
+const val LUCKY_STREAM_TOTAL_MS: Int =
+    LUCKY_STREAM_LAUNCH_MS + LUCKY_GIFT_FLIGHT_MS
+
+/** Stream me dikhne wali copies: count, lekin cap tak. */
+fun luckyStreamCopies(count: Int): Int =
+    count.coerceIn(1, LUCKY_STREAM_MAX_COPIES)
+
+/** Copy [index] ka launch time (ms): saari copies launch window me. */
+fun luckyStreamLaunchMs(index: Int, copies: Int): Int =
+    if (copies <= 1) 0 else index * LUCKY_STREAM_LAUNCH_MS / copies
+
+/**
+ * Copy [index] ki flight progress 0..1 at [elapsedMs]: launch se
+ * pehle 0, flight ke baad 1, beech me seedha bina ruke.
+ */
+fun luckyStreamCopyProgress(elapsedMs: Int, index: Int, copies: Int): Float {
+    val start = luckyStreamLaunchMs(index, copies)
+    return ((elapsedMs - start).toFloat() / LUCKY_GIFT_FLIGHT_MS)
+        .coerceIn(0f, 1f)
+}
 
 /**
  * Gift width for one show: Lucky is ALWAYS the normal ~1/4 size

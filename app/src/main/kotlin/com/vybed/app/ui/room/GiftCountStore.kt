@@ -28,7 +28,7 @@ package com.vybed.app.ui.room
  */
 
 /** Exact Flutter Combo chips (`room_screen.dart:4416`). */
-val GIFT_COUNT_OPTIONS: List<Int> = listOf(1, 7, 77, 177, 777, 7777)
+val GIFT_COUNT_OPTIONS: List<Int> = listOf(1, 7, 77, 120, 177, 777, 7777)
 
 /** Combo ring window (Flutter `_startGiftComboTimer`, 5s). */
 const val GIFT_COMBO_WINDOW_MS: Long = 5_000L
@@ -79,3 +79,31 @@ fun comboSecondsRemaining(elapsedMs: Long): Int =
 
 /** True once the 5s window has drained. */
 fun isComboExpired(elapsedMs: Long): Boolean = elapsedMs >= GIFT_COMBO_WINDOW_MS
+
+/**
+ * Combo-button server queue (2026-12-20 final bar): har touch ka
+ * gift/counting turant screen par, lekin server par touch count-batch
+ * me jate hain — ek batch me zyada se zyada itne touch (har ID ko ek
+ * send, count = touch ginati). Select All par har touch ke alag
+ * 12 send se kuch gift gir jate the; batch se hisaab exact rehta hai.
+ */
+const val COMBO_BATCH_MAX_TOUCHES: Int = 20
+
+/** Pehle pending touch ke baad batch bhejne ki der (ms). */
+const val COMBO_BATCH_WINDOW_MS: Long = 800L
+
+/** Batch abhi bhejo ya nahi: cap bhar gaya to turant. */
+fun comboBatchReady(pendingTouches: Int): Boolean =
+    pendingTouches >= COMBO_BATCH_MAX_TOUCHES
+
+/**
+ * Combo recipient filter: seat/room chhod chuka ID drop, baki sab
+ * par gift chalti rahe. Seated list khali ho (poll glitch) to koi
+ * drop nahi — gift rukni nahi chahiye.
+ */
+fun comboRecipientsStillSeated(
+    recipientIds: List<String>,
+    seatedUserIds: Set<String>,
+): List<String> =
+    if (seatedUserIds.isEmpty()) recipientIds
+    else recipientIds.filter { it in seatedUserIds }

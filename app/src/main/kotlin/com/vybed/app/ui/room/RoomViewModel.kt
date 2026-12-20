@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
@@ -812,7 +813,9 @@ class RoomViewModel(
         accumulateStrip: Boolean = true,
     ) {
         if (!_uiState.value.blockGiftEffects) {
-            _jeevantShows.value = addJeevantShowParallel(_jeevantShows.value, show)
+            _jeevantShows.value = addJeevantShowParallel(
+                _jeevantShows.value, show, maxParallel = 24,
+            )
             launchShowTimeout(show.id)
         }
         _jeevantStrips.value = if (accumulateStrip) {
@@ -1038,7 +1041,221 @@ class RoomViewModel(
     fun comboSendLastGift(): Boolean {
         val gift = _lastSentGift.value ?: return false
         if (lastSentRecipientIds.isEmpty()) return false
-        return sendGiftToRecipients(gift, lastSentRecipientIds)
+        // Seat/room chhod chuka recipient har touch par drop,
+        // baki sab par gift chalti rahe (2026-12-20 final bar).
+        val ids = comboRecipientsStillSeated(
+            lastSentRecipientIds, _uiState.value.seatedUserIds,
+        )
+        if (ids.isEmpty()) return false
+        return sendGiftToRecipients(gift, ids, deferToComboQueue = true)
+    }
+
+    // ---- Combo-button server queue (count-batch) ----
+    // Har touch ka gift/counting/coin-cut turant screen par hota
+    // hai; server par touch count-batch me jate hain (max
+    // COMBO_BATCH_MAX_TOUCHES touch = har ID ko ek send count xN),
+    // batch serial chalte hain. Select All par har touch ke alag
+    // send se gift gir jate the — batch se debit/diamonds exact.
+
+    private class ComboPendingBatch(
+        val gift: GiftItem,
+        val recipientIds: List<String>,
+        var touches: Int = 0,
+        val shows: MutableList<JeevantGiftShow> = mutableListOf(),
+    )
+
+    private var comboPending: ComboPendingBatch? = null
+    private var comboFlushJob: Job? = null
+    private var comboFlushing = false
+
+    private fun enqueueComboTouch(
+        gift: GiftItem,
+        recipientIds: List<String>,
+        shows: List<JeevantGiftShow>,
+    ) {
+        var pending = comboPending
+        if (pending == null || pending.gift.id != gift.id ||
+            pending.recipientIds != recipientIds
+        ) {
+            // Gift/recipient badla: purana batch pehle bhejo.
+            if (pending != null && pending.touches > 0) {
+                val old = pending
+                comboPending = null
+                viewModelScope.launch { flushComboBatch(old) }
+            }
+            pending = ComboPendingBatch(gift, recipientIds)
+            comboPending = pending
+        }
+        pending.touches += 1
+        pending.shows.addAll(shows)
+        if (comboBatchReady(pending.touches)) {
+            flushComboPendingNow()
+        } else if (!comboFlushing && comboFlushJob?.isActive != true) {
+            comboFlushJob = viewModelScope.launch {
+                delay(COMBO_BATCH_WINDOW_MS)
+                flushComboPendingNow()
+            }
+        }
+    }
+
+    private fun flushComboPendingNow() {
+        if (comboFlushing) return
+        val pending = comboPending ?: return
+        if (pending.touches <= 0) return
+        comboPending = null
+        comboFlushJob?.cancel()
+        comboFlushJob = null
+        viewModelScope.launch { flushComboBatch(pending) }
+    }
+
+    private suspend fun flushComboBatch(batch: ComboPendingBatch) {
+        comboFlushing = true
+        try {
+            sendComboBatchToServer(batch)
+        } finally {
+            comboFlushing = false
+            // Flush ke dauran jama touch turant agle batch me.
+            val next = comboPending
+            if (next != null && next.touches > 0 &&
+                (comboBatchReady(next.touches) ||
+                    comboFlushJob?.isActive != true)
+            ) {
+                flushComboPendingNow()
+            }
+        }
+    }
+
+    private suspend fun sendComboBatchToServer(batch: ComboPendingBatch) {
+        val gift = batch.gift
+        val touches = batch.touches
+        // Batch bhejne se pehle bhi seat/room chhodne wala drop:
+        // uska hissa refund + strip/card wapas, baki exact jayega.
+        val ids = comboRecipientsStillSeated(
+            batch.recipientIds, _uiState.value.seatedUserIds,
+        )
+        val dropped = batch.recipientIds.filter { it !in ids }
+        if (dropped.isNotEmpty()) {
+            batch.shows.filter { it.receiverId in dropped }
+                .forEach { removeJeevantShow(it) }
+            appState.adjustCoins(
+                gift.coinCost * touches.toLong() * dropped.size,
+            )
+            _uiState.update {
+                it.withGiftSendRolledBack(gift, dropped.size, touches)
+            }
+        }
+        if (ids.isEmpty()) return
+        if (deferToComboQueue) {
+            // Combo touch: gift/counting turant upar ho chuka,
+            // server send count-batch queue se jayega.
+            enqueueComboTouch(gift, ids, shows)
+            return true
+        }
+        val api = backendApi
+        if (api == null) {
+            batch.shows.filter { it.receiverId in ids }
+                .forEach { removeJeevantShow(it) }
+            appState.adjustCoins(
+                gift.coinCost * touches.toLong() * ids.size,
+            )
+            _uiState.update {
+                it.withGiftSendRolledBack(gift, ids.size, touches)
+            }
+            setServerError("gifts_disabled")
+            return
+        }
+        val results = ids.map { receiverId ->
+            coroutineScope {
+                async {
+                    val response = try {
+                        api.sendGift(
+                            roomId = room.id,
+                            senderUserId = myUserId,
+                            receiverUserId = receiverId,
+                            giftId = gift.id,
+                            coinCost = gift.coinCost,
+                            count = touches,
+                            idempotencyKey = ApiClient.newIdempotencyKey(),
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                    receiverId to response
+                }
+            }
+        }.awaitAll()
+        var failedCount = 0
+        var firstError: String? = null
+        val sentIds = mutableListOf<String>()
+        for ((receiverId, response) in results) {
+            val confirmed = response?.let {
+                jeevantShowFromServer(
+                    response = it,
+                    gift = gift,
+                    senderName = myDisplayName,
+                    receiverName = recipientDisplayName(receiverId),
+                    fallbackId = "",
+                    senderId = myUserId,
+                    receiverId = receiverId,
+                )
+            }
+            if (confirmed == null || response == null) {
+                failedCount += 1
+                if (firstError == null) firstError = response?.error
+                batch.shows.filter { it.receiverId == receiverId }
+                    .forEach { removeJeevantShow(it) }
+                appState.adjustCoins(gift.coinCost * touches.toLong())
+                continue
+            }
+            sentIds.add(receiverId)
+            giftGate.tryAccept(confirmed.id)
+            val marked = markHighestIfBiggest(confirmed)
+            // Touch wale optimistic show pehle hi ud chuke; strip
+            // par sirf server win/multiplier judta hai, count
+            // dobara nahi (counting har touch par badh chuka).
+            val strip = _jeevantStrips.value
+                .firstOrNull { it.runKey == marked.runKey }
+            if (strip != null) {
+                val updated = strip.copy(
+                    winCoins = strip.winCoins + marked.winCoins,
+                    multiplier = marked.multiplier,
+                    isHighest = strip.isHighest || marked.isHighest,
+                    isPro = strip.isPro || marked.isPro,
+                    optimistic = false,
+                )
+                _jeevantStrips.value =
+                    _jeevantStrips.value.filterNot {
+                        it.runKey == marked.runKey
+                    } + updated
+                _uiState.update {
+                    it.withJeevantChatCard(jeevantChatCardFromShow(updated))
+                }
+            }
+            val actualDebit = if (response.giftTotalCost > 0L) {
+                response.giftTotalCost
+            } else {
+                gift.coinCost * touches.toLong()
+            }
+            val adjustment = gift.coinCost * touches.toLong() -
+                actualDebit + response.luckyWinCoins
+            if (adjustment != 0L) appState.adjustCoins(adjustment)
+            onServerLuckyWin(marked, appState.vipLevel.value)
+        }
+        if (failedCount > 0) {
+            _uiState.update {
+                it.withGiftSendRolledBack(gift, failedCount, touches)
+            }
+            setServerError(firstError)
+        }
+        if (sentIds.isNotEmpty()) {
+            appState.addTransaction(
+                label = "Sent ${gift.name} x${touches * sentIds.size}",
+                coinsDelta = -gift.coinCost * touches.toLong() *
+                    sentIds.size,
+                diamondsDelta = 0L,
+            )
+            recordGiftHistory(gift, sentIds, touches)
+        }
     }
 
     /** Display name for a seated user id (owner / me / placeholder guest). */
@@ -1564,6 +1781,7 @@ class RoomViewModel(
         recipientIds: List<String>,
         fromBackpack: Boolean = false,
         count: Int = 1,
+        deferToComboQueue: Boolean = false,
     ): Boolean {
         // One id, one gift: the same id twice must never charge twice
         // or count twice. First occurrence wins, order kept.
