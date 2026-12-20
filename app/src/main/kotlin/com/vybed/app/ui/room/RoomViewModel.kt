@@ -1145,12 +1145,6 @@ class RoomViewModel(
             }
         }
         if (ids.isEmpty()) return
-        if (deferToComboQueue) {
-            // Combo touch: gift/counting turant upar ho chuka,
-            // server send count-batch queue se jayega.
-            enqueueComboTouch(gift, ids, shows)
-            return true
-        }
         val api = backendApi
         if (api == null) {
             batch.shows.filter { it.receiverId in ids }
@@ -1837,6 +1831,12 @@ class RoomViewModel(
                 diamondsDelta = 0L,
             )
             recordGiftHistory(gift, ids, copies)
+            return true
+        }
+        if (deferToComboQueue) {
+            // Combo touch: gift/counting turant upar ho chuka,
+            // server send count-batch queue se jayega.
+            enqueueComboTouch(gift, ids, shows)
             return true
         }
         val api = backendApi
