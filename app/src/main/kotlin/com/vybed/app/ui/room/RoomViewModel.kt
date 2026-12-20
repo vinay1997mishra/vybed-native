@@ -819,12 +819,12 @@ class RoomViewModel(
             launchShowTimeout(show.id)
         }
         _jeevantStrips.value = if (accumulateStrip) {
-            accumulateJeevantStrip(_jeevantStrips.value, show)
+            accumulateJeevantStrip(_jeevantStrips.value, show, maxStrips = 24)
         } else {
             val existing = _jeevantStrips.value
                 .firstOrNull { it.runKey == show.runKey }
             if (existing == null) {
-                accumulateJeevantStrip(_jeevantStrips.value, show)
+                accumulateJeevantStrip(_jeevantStrips.value, show, maxStrips = 24)
             } else {
                 // Confirm in place: keep the accumulated count, take
                 // the server's multiplier/win/received for this send.

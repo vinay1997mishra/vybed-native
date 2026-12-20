@@ -1914,7 +1914,7 @@ fun RoomScreen(
             // One strip per sender run, xN ticking in place, red
             // +coins pill, milestone gold. Fixed place above the
             // bottom bar so chat/welcome never collide with it.
-            val visibleStrips = jeevantStrips.filter { it.senderId !in blockedUserIds }
+            val visibleStrips = jeevantStrips.filter { it.senderId !in blockedUserIds }.takeLast(3)
             if (visibleStrips.isNotEmpty()) {
                 Column(
                     modifier = Modifier
