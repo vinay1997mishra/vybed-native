@@ -223,6 +223,15 @@ class ServerErrorMapTest {
     }
 
     @Test
+    fun chatBanned_clearTwoHourMessage() {
+        // Typing abuse ban (2026-12-21): not the room-ban text.
+        assertEquals(
+            "Your chat is banned for 2 hours.",
+            mapServerError("chat_banned"),
+        )
+    }
+
+    @Test
     fun extractSeatNumber_noSeatNumber_returnsNull() {
         assertEquals(null, extractSeatNumber("Room 123, seat occupied"))
         assertEquals(null, extractSeatNumber("Seat is already occupied"))

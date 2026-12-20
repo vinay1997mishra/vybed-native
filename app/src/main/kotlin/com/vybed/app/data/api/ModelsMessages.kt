@@ -175,6 +175,15 @@ data class SendDirectMessageResponse(
     val imageKey: String? = null,
     @SerialName("category")
     val category: String? = null,
+    // First abusive DM (2026-12-21): sent masked (201, [text] is
+    // the starred text) and chat banned 2 hours at once.
+    @SerialName("text")
+    val text: String? = null,
+    @SerialName("chat_banned")
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val chatBanned: Boolean = false,
+    @SerialName("banned_until")
+    val bannedUntil: Long? = null,
     @SerialName("error")
     val error: String? = null,
 )
