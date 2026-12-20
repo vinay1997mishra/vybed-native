@@ -211,7 +211,7 @@ fun jeevantReceivedCoins(totalCoins: Long, isLucky: Boolean): Long =
  * identity can never be deduped, so it must not render as a
  * server gift. Bounded memory: oldest ids fall out past [cap].
  */
-class JeevantExactlyOnceGate(private val cap: Int = 512) {
+class JeevantExactlyOnceGate(private val cap: Int = 8192) {
     private val seen = LinkedHashSet<String>()
 
     @Synchronized

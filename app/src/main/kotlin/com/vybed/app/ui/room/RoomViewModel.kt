@@ -1995,6 +1995,10 @@ class RoomViewModel(
         }
         for (event in events) {
             if (!giftGate.tryAccept(event.id)) continue
+            // Mera apna gift optimistic + confirm se pehle hi strip
+            // par hai; poll wala wahi event dobara counting
+            // badha dega (2026-12-20 x173 wala double). Skip.
+            if (event.senderUserId == myUserId) continue
             val gift = resolveGift(event.giftId) ?: GiftItem(
                 id = event.giftId,
                 name = event.giftId,
