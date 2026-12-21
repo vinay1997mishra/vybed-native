@@ -1552,7 +1552,17 @@ class RoomViewModel(
         // stays even when the server rejects it (e.g.
         // `content_blocked`) — only the small error is shown.
         launchServerCall { api ->
-            syncSendRoomMessage(api, room.id, myUserId, trimmed)
+            syncSendRoomMessage(api, room.id, myUserId, trimmed) { masked ->
+                // Pehli gali star wala gaya — apni line bhi star wali
+                // dikhe, asal gali apne paas bhi nahi (2026-12-21).
+                _uiState.update { state ->
+                    state.copy(
+                        messages = state.messages.map {
+                            if (it.id == message.id) it.copy(text = masked) else it
+                        },
+                    )
+                }
+            }
         }
     }
 
@@ -3925,6 +3935,7 @@ internal suspend fun syncSendRoomMessage(
     roomId: String,
     userId: String,
     text: String,
+    onMasked: (String) -> Unit = {},
 ): RoomCallResult {
     val backend = api ?: return RoomCallResult.LocalOnly
     val response = try {
@@ -3936,6 +3947,7 @@ internal suspend fun syncSendRoomMessage(
     // 2-hour chat ban started now — surface the ban notice at
     // once through the same small-notice path as a failure.
     if (response.ok && response.chatBanned) {
+        response.message?.text?.takeIf { it.isNotBlank() }?.let(onMasked)
         return RoomCallResult.Failed("chat_banned")
     }
     return if (response.ok) {
