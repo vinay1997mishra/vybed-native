@@ -637,6 +637,91 @@ class RoomViewModel(
     /** True when a server client is attached (connect-time only). */
     val isServerConnected: Boolean get() = backendApi != null
 
+    // ---- Room entry gate (Mr. Wrong, 2026-12-21) ----
+    // Dusre room me entry SAFAL hone par hi pehla (minimized) room
+    // exit hoga — seat/presence/voice/circle sab. Entry safal ka
+    // matlab: lock check pass (ya room unlocked/owner) AUR backend
+    // joinRoom ok — join hi password + blacklist/block + kick ka
+    // asal server gate hai. Galat password / block / kick par entry
+    // confirm nahi hoti, pehla room bilkul safe rehta hai.
+    // Disconnected (backendApi null) me local entry turant confirm.
+    private val _entryConfirmed = MutableStateFlow(backendApi == null)
+    val entryConfirmed: StateFlow<Boolean> = _entryConfirmed.asStateFlow()
+
+    /** Entry mana hone ka server error code, ya null. */
+    private val _entryDenied = MutableStateFlow<String?>(null)
+    val entryDenied: StateFlow<String?> = _entryDenied.asStateFlow()
+
+    private var entryJoinInFlight = false
+    private var entryBegunOnce = false
+
+    /**
+     * Room screen khulne par entry shuru karo. [resume] = wahi
+     * minimized room wapas khula hai (entry pehle se confirm, seat/
+     * voice jaisi thi waisi) — dobara join nahi. Fresh entry par
+     * purani confirm state saaf karke lock + join check chalega;
+     * dobara entry par meri purani local seat bhi saaf (server par
+     * seat exit ke samay chhut chuki hoti hai) aur room refresh.
+     */
+    fun beginEntry(resume: Boolean) {
+        if (resume && _entryConfirmed.value) {
+            _entryDenied.value = null
+            return
+        }
+        val first = !entryBegunOnce
+        entryBegunOnce = true
+        _entryConfirmed.value = backendApi == null
+        _entryDenied.value = null
+        entryJoinInFlight = false
+        if (!resume && !first) {
+            _uiState.update {
+                it.copy(
+                    seatedUserIds = it.seatedUserIds - myUserId,
+                    seatIndexByUserId = it.seatIndexByUserId - myUserId,
+                    mySeatTakenAtMillis = 0L,
+                    needRoomPassword = false,
+                    roomPasswordError = false,
+                )
+            }
+            refreshRoom()
+        }
+        refreshRoomLock()
+    }
+
+    /**
+     * Backend join — entry ka asal confirm point. Password codes
+     * par entry dialog wapas; baaki har fail (block/kick/vip/
+     * transport) par entry denied, pehla room safe. Transport
+     * fail (null) par ek retry, taaki ek hiccup entry na roke.
+     */
+    private suspend fun confirmEntryJoin(api: BackendApi, password: String?) {
+        if (_entryConfirmed.value || entryJoinInFlight) return
+        entryJoinInFlight = true
+        try {
+            var result = api.joinRoom(room.id, myUserId, myDisplayName, password)
+            if (result == null) {
+                delay(800L)
+                result = api.joinRoom(room.id, myUserId, myDisplayName, password)
+            }
+            when (entryJoinOutcome(result?.ok == true, result?.error)) {
+                EntryJoinOutcome.CONFIRMED -> {
+                    _entryDenied.value = null
+                    _entryConfirmed.value = true
+                }
+                EntryJoinOutcome.PASSWORD -> _uiState.update {
+                    it.copy(
+                        needRoomPassword = true,
+                        roomPasswordError = password != null,
+                    )
+                }
+                EntryJoinOutcome.DENIED ->
+                    _entryDenied.value = result?.error ?: "entry_failed"
+            }
+        } finally {
+            entryJoinInFlight = false
+        }
+    }
+
     /** Cursor for the server gift-events poll (`after` = events seen). */
     private var giftEventsAfter = 0
 
@@ -1371,7 +1456,8 @@ class RoomViewModel(
         // refreshRoom() chalane se null flow par NPE aata tha aur
         // room khulte hi app crash ho jata tha (emu check 2026-12-14).
         refreshRoom()
-        refreshRoomLock()
+        // Entry gate (lock + join) RoomScreen ke beginEntry se
+        // chalega — resume par dobara join na ho, isliye init me nahi.
         // Server gift catalog (disk cache + fresh fetch) and the
         // live gift-events poll — other users' gifts land jeevant.
         loadServerGiftCatalog()
@@ -2366,22 +2452,44 @@ class RoomViewModel(
         _uiState.update { it.copy(lockPopupLocked = null) }
     }
 
-    /** Room khulte hi asal lock state; locked + dusra user = entry dialog. */
+    /**
+     * Room khulte hi asal lock state; locked + dusra user = entry
+     * dialog (join abhi nahi — pehla room safe). Unlocked/owner par
+     * seedha backend join = entry confirm. Status call fail ho to
+     * bhi join hi asal gate hai (password/block/kick server par
+     * check hota hai), isliye join se hi confirm/deny hoga.
+     */
     fun refreshRoomLock() {
-        launchServer { api ->
-            val result = api.roomLockStatus(room.id) ?: return@launchServer
-            if (!result.ok) return@launchServer
-            _uiState.update {
-                it.copy(
-                    isPrivate = result.locked,
-                    roomPassword = result.password,
-                    needRoomPassword = result.locked && !isRoomOwner,
-                )
+        val api = backendApi
+        if (api == null) {
+            _entryConfirmed.value = true
+            return
+        }
+        launchServer { server ->
+            val result = server.roomLockStatus(room.id)
+            if (result?.ok == true) {
+                _uiState.update {
+                    it.copy(
+                        isPrivate = result.locked,
+                        roomPassword = result.password,
+                        needRoomPassword = result.locked && !isRoomOwner,
+                    )
+                }
+                if (!result.locked || isRoomOwner) {
+                    confirmEntryJoin(server, password = null)
+                }
+            } else {
+                confirmEntryJoin(server, password = null)
             }
         }
     }
 
-    /** Entry dialog ka 4-digit password check — sahi par hi enter. */
+    /**
+     * Entry dialog ka 4-digit password check — sahi password ke
+     * baad backend join bhi safal ho tabhi entry confirm (block/
+     * kick wali ID sahi password par bhi andar nahi, pehla room
+     * safe). Galat password par dialog error, kuch exit nahi.
+     */
     fun submitRoomPassword(password: String) {
         launchServer { api ->
             val result = api.checkRoomLock(room.id, password)
@@ -2389,6 +2497,7 @@ class RoomViewModel(
                 _uiState.update {
                     it.copy(needRoomPassword = false, roomPasswordError = false)
                 }
+                confirmEntryJoin(api, password)
             } else {
                 _uiState.update { it.copy(roomPasswordError = true) }
             }
@@ -4641,3 +4750,21 @@ internal suspend fun syncRoomFromServer(
         RoomSyncResult(current, failed, firstError, nextAfter, fetchedGiftEvents)
     }
 }
+
+/** Backend join ka entry faisla (2026-12-21) — pure, JVM testable. */
+internal enum class EntryJoinOutcome { CONFIRMED, PASSWORD, DENIED }
+
+/**
+ * Join ok = entry confirm. Password codes = entry dialog (pehla
+ * room safe). Baaki sab — blacklist/block, kick, vip, country,
+ * join-prohibited, room-not-found, transport fail — entry denied,
+ * pehla room bilkul safe rehta hai.
+ */
+internal fun entryJoinOutcome(ok: Boolean, error: String?): EntryJoinOutcome =
+    when {
+        ok -> EntryJoinOutcome.CONFIRMED
+        error == "room_locked" ||
+            error == "room_password_required" ||
+            error == "room_password_invalid" -> EntryJoinOutcome.PASSWORD
+        else -> EntryJoinOutcome.DENIED
+    }
