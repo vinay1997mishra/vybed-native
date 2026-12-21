@@ -204,12 +204,41 @@ fun RoomScreen(
     onRoomDeleted: ((String) -> Unit)? = null,
     /** Fired when a cross-room top banner is confirmed (Flutter `_onTopBannerTap`). */
     onOpenRoom: ((String) -> Unit)? = null,
+    /** Har baar room khulne ka token — entry check ek baar per opening. */
+    entryToken: Int = 0,
+    /** Wahi minimized room resume ho raha hai (entry pehle se confirm). */
+    resumeEntry: Boolean = false,
+    /** Entry safal (lock + backend join ok) — tabhi pehla room exit. */
+    onEntryConfirmed: ((String) -> Unit)? = null,
+    /** Entry mana (block/kick/fail) — pehla room safe, wapas wahi. */
+    onEntryDenied: ((String, String?) -> Unit)? = null,
     /** LiveKit wiring (2026-12-08): null = voice nahi (preview/tests). */
     voiceController: VoiceController? = null,
 ) {
+    // key = room.id: har room ka apna ViewModel — dusra room khulne
+    // par pehle room ka state (seat/chat) dusre me nahi ghusega, aur
+    // minimized room resume par wahi ViewModel milega (seat jaisi thi).
     val viewModel: RoomViewModel = viewModel(
+        key = room.id,
         factory = RoomViewModel.factory(room, appState, appState.backendApi()),
     )
+    val entryConfirmed by viewModel.entryConfirmed.collectAsState()
+    val entryDenied by viewModel.entryDenied.collectAsState()
+    // Entry check per opening: fresh entry par lock + backend join,
+    // resume par pehle se confirm entry waisi hi.
+    LaunchedEffect(room.id, entryToken) {
+        viewModel.beginEntry(resumeEntry)
+    }
+    // Live value padho: dobara entry par purani confirm/denied state
+    // ek frame ke liye stale ho sakti hai — beginEntry use saaf kar
+    // chuka hota hai, stale callback pehla room galti se exit na kare.
+    LaunchedEffect(entryConfirmed) {
+        if (viewModel.entryConfirmed.value) onEntryConfirmed?.invoke(room.id)
+    }
+    LaunchedEffect(entryDenied) {
+        val denied = viewModel.entryDenied.value
+        if (denied != null) onEntryDenied?.invoke(room.id, denied)
+    }
     val uiState by viewModel.uiState.collectAsState()
     // Jeevant gift shows on their own flows: parallel big gifts +
     // counting strips, server truth (optimistic tap, server confirm,
@@ -396,15 +425,22 @@ fun RoomScreen(
     // baithte hi mic millisecond me on ho — token/connect ka wait
     // seat tap ke baad nahi. Seat chhodne par sirf mic band,
     // dobara baithne par turant on.
-    LaunchedEffect(room.id) {
+    // Voice join SIRF entry confirm ke baad — galat password / block
+    // / kick par pehle (minimized) room ki voice bilkul safe rahegi.
+    // Confirm hote hi join dusre room ki purani voice khud chhodta hai.
+    LaunchedEffect(room.id, entryConfirmed) {
+        if (!entryConfirmed) return@LaunchedEffect
         val controller = voiceController ?: return@LaunchedEffect
         controller.joinRoom(
             liveKitRoomNameForRoom(room.id),
             publishMic = isSeated && !uiState.muted,
         )
     }
-    LaunchedEffect(isSeated, uiState.muted) {
-        voiceController?.setPublishingMic(isSeated && !uiState.muted)
+    // Pending entry me mic publish bhi mat chhuo — wo pehle room ka hai.
+    LaunchedEffect(isSeated, uiState.muted, entryConfirmed) {
+        if (entryConfirmed) {
+            voiceController?.setPublishingMic(isSeated && !uiState.muted)
+        }
     }
 
     fun seatName(userId: String): String = when (userId) {

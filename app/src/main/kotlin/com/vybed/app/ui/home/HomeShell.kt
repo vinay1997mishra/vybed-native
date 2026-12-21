@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -121,6 +122,17 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
     // the room's local state stays alive behind it. Tapping the bubble
     // resumes the room; the bubble's X leaves it for good.
     var minimizedRoom by remember { mutableStateOf<RoomItem?>(null) }
+    // Entry gate (Mr. Wrong, 2026-12-21): dusre room me entry SAFAL
+    // hone par hi pehla room pura exit (seat/presence/voice/circle).
+    // Sirf minimize/background par ID room me rehti hai. Galat
+    // password / block / kick par pehla room bilkul safe.
+    // confirmedRoomId = jis room ki entry confirm hai (open ya
+    // minimized, ek hi). returnRoom = banner se dusra room khula
+    // hai, entry fail/cancel par wapas isi room me jana hai.
+    var confirmedRoomId by remember { mutableStateOf<String?>(null) }
+    var returnRoom by remember { mutableStateOf<RoomItem?>(null) }
+    var entryToken by remember { mutableIntStateOf(0) }
+    var resumeEntry by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     // Notification panel (Part A, LOCAL ONLY — see NotificationStore):
@@ -161,6 +173,100 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
 
     fun notice(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
+    }
+
+    /** Backend par seat + presence exit — pehle seat, fir room leave. */
+    fun exitRoomBackend(room: RoomItem) {
+        val api = appState.backendApi() ?: return
+        val userId = appState.userId.value ?: return
+        scope.launch {
+            runCatching { api.setSeat(room.id, userId, null, true) }
+            runCatching { api.leaveRoom(room.id, userId) }
+        }
+    }
+
+    /**
+     * Common entry — Party/Discover/Family/banner sab yahi se.
+     * Wahi minimized room dobara tap ho to resume (dusri copy nahi).
+     * Naya room pending khulta hai; minimized pehla room tab tak
+     * safe rehta hai jab tak entry confirm na ho.
+     */
+    fun enterRoom(target: RoomItem) {
+        val minimized = minimizedRoom
+        if (minimized != null && minimized.id == target.id) {
+            minimizedRoom = null
+            returnRoom = null
+            resumeEntry = true
+            entryToken++
+            openRoom = minimized
+            return
+        }
+        if (openRoom?.id == target.id) return
+        returnRoom = null
+        resumeEntry = false
+        entryToken++
+        openRoom = target
+    }
+
+    /** Entry safal: minimized pehla room pura exit, circle band. */
+    fun onEntryConfirmed(roomId: String) {
+        if (openRoom?.id != roomId) return
+        if (confirmedRoomId == roomId) return
+        val previous = minimizedRoom?.takeIf { it.id != roomId }
+        confirmedRoomId = roomId
+        returnRoom = null
+        if (previous != null) {
+            minimizedRoom = null
+            exitRoomBackend(previous)
+        }
+    }
+
+    /**
+     * Pending entry band (cancel/back/denied): pehla room bilkul
+     * safe — banner se aaye the to wapas usi room me (voice wahi
+     * chal rahi hai), list se aaye the to shell par, circle wapas.
+     */
+    fun cancelPendingEntry() {
+        // Pending room ki presence bhi saaf (join beech me gaya ho
+        // to bhi) — confirm wala pehla room isse alag hai, safe hai.
+        openRoom?.takeIf { it.id != confirmedRoomId }
+            ?.let { exitRoomBackend(it) }
+        val back = returnRoom
+        returnRoom = null
+        if (back != null) {
+            minimizedRoom = null
+            resumeEntry = true
+            entryToken++
+            openRoom = back
+        } else {
+            openRoom = null
+        }
+    }
+
+    /** Entry mana (block/kick/fail): notice + pehle room par wapas. */
+    fun onEntryDenied(roomId: String) {
+        if (openRoom?.id != roomId) return
+        if (confirmedRoomId == roomId) return
+        notice("You cannot enter this room.")
+        cancelPendingEntry()
+    }
+
+    /**
+     * Open room band karo. Confirm entry wala room: voice + seat +
+     * presence exit. Pending entry: sirf cancel — pehle room ki
+     * voice/seat/circle ko haath bhi nahi.
+     */
+    fun closeOpenRoom() {
+        val room = openRoom ?: return
+        if (confirmedRoomId == room.id) {
+            voiceController.leave()
+            exitRoomBackend(room)
+            confirmedRoomId = null
+            returnRoom = null
+            openRoom = null
+        } else {
+            cancelPendingEntry()
+        }
     }
 
     // Background wallet refresh after login (Dart parity).
@@ -270,9 +376,8 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
                 weeklyPopupDismissed = true
             }
             openRoom != null -> {
-                voiceController.leave()
-                openRoom = null
-                selectedTab = 0
+                closeOpenRoom()
+                if (openRoom == null) selectedTab = 0
             }
             selectedTab != 0 -> selectedTab = 0
         }
@@ -374,18 +479,29 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
                     room = room,
                     appState = appState,
                     voiceController = voiceController,
-                    // Room band hone par voice bhi chhodo (minimize par
-                    // NAHI — minimized room ki voice chalti rehti hai).
+                    // Room band: confirm entry par voice+seat+presence
+                    // exit; pending entry par sirf cancel, pehla room
+                    // safe. Minimize par NAHI — minimized room ki
+                    // voice/seat chalti rehti hai, sirf circle dikhta hai.
                     onClose = {
-                        voiceController.leave()
-                        navGuard.tryNavigate { openRoom = null }
+                        navGuard.tryNavigate { closeOpenRoom() }
                     },
                     onMinimize = {
                         navGuard.tryNavigate {
-                            minimizedRoom = room
-                            openRoom = null
+                            if (confirmedRoomId == room.id) {
+                                minimizedRoom = room
+                                openRoom = null
+                            } else {
+                                // Entry abhi confirm nahi — minimize
+                                // nahi hoga, pending entry cancel.
+                                cancelPendingEntry()
+                            }
                         }
                     },
+                    entryToken = entryToken,
+                    resumeEntry = resumeEntry,
+                    onEntryConfirmed = { onEntryConfirmed(it) },
+                    onEntryDenied = { roomId, _ -> onEntryDenied(roomId) },
                     onOwnerIdChanged = { oldId, newId ->
                         partyViewModel.syncOwnerId(oldId, newId)
                         openRoom = openRoom?.let {
@@ -400,10 +516,18 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
                             val target = partyState.rooms.firstOrNull {
                                 it.id == targetId || it.roomNumber == targetId
                             }
-                            if (target != null) {
+                            if (target != null && target.id != room.id) {
                                 partyViewModel.recordRecent(target.id)
+                                // Banner entry bhi pending: ye room
+                                // minimized/return ban kar safe rahega,
+                                // target entry confirm par hi exit hoga;
+                                // fail/cancel par wapas isi room me.
+                                minimizedRoom = room
+                                returnRoom = room
+                                resumeEntry = false
+                                entryToken++
                                 openRoom = target
-                            } else {
+                            } else if (target == null) {
                                 notice("That room is not in the list right now.")
                             }
                         }
@@ -469,7 +593,7 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
                     navGuard = navGuard,
                     vipLevel = vipLevel,
                     onSelectTab = { tab -> navGuard.tryNavigate { selectedTab = tab } },
-                    onOpenRoom = { navGuard.tryNavigate { partyViewModel.recordRecent(it.id); openRoom = it } },
+                    onOpenRoom = { navGuard.tryNavigate { partyViewModel.recordRecent(it.id); enterRoom(it) } },
                 )
                 1 -> DiscoverScreen(
                     rooms = partyState.rooms,
@@ -477,7 +601,7 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
                     isRefreshing = partyState.isRefreshing,
                     onRefresh = { partyViewModel.refresh() },
                     navGuard = navGuard,
-                    onOpenRoom = { navGuard.tryNavigate { partyViewModel.recordRecent(it.id); openRoom = it } },
+                    onOpenRoom = { navGuard.tryNavigate { partyViewModel.recordRecent(it.id); enterRoom(it) } },
                     searchResults = partyState.searchResults,
                     onSearch = { partyViewModel.search(it) },
                     globalRooms = partyState.globalSearchRooms,
@@ -490,7 +614,7 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
                 2 -> FamilyScreen(
                     appState = appState,
                     navGuard = navGuard,
-                    onOpenRoom = { navGuard.tryNavigate { partyViewModel.recordRecent(it.id); openRoom = it } },
+                    onOpenRoom = { navGuard.tryNavigate { partyViewModel.recordRecent(it.id); enterRoom(it) } },
                 )
                 3 -> MessageScreen(navGuard = navGuard, voiceController = voiceController)
                 4 -> MeScreen(
@@ -533,14 +657,16 @@ fun HomeShell(appState: AppState, voiceController: VoiceController) {
                 MinimizedRoomBubble(
                     room = minimized,
                     onResume = {
-                        navGuard.tryNavigate {
-                            openRoom = minimized
-                            minimizedRoom = null
-                        }
+                        navGuard.tryNavigate { enterRoom(minimized) }
                     },
-                    // Bubble ka X — room hamesha ke liye chhoda, voice bhi chhodo.
+                    // Bubble ka X — room hamesha ke liye chhoda:
+                    // voice + seat + presence, sab exit.
                     onLeave = {
                         voiceController.leave()
+                        exitRoomBackend(minimized)
+                        if (confirmedRoomId == minimized.id) {
+                            confirmedRoomId = null
+                        }
                         minimizedRoom = null
                     },
                     modifier = Modifier
