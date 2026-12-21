@@ -354,6 +354,7 @@ fun mergeEnvelopeRows(
 fun mapServerError(error: String?): String = when (error) {
     null -> "Connection failed, dobara try karo"
     "content_blocked" -> "Message blocked"
+    "chat_banned" -> "Your chat is banned for 2 hours."
     "friends_required" -> "You need to follow each other to send messages"
     "blocked_user" -> "You can't message this user"
     "messages_disabled" -> "Messages are disabled"
@@ -893,14 +894,20 @@ class MessageStore(
             lastError = mapServerError(response?.error)
             return false
         }
+        // First abusive DM (2026-12-21): masked text is what shows,
+        // and the 2-hour ban notice goes out at once via lastError.
+        val shownText = response.text?.takeIf { it.isNotBlank() } ?: text.trim()
+        if (response.chatBanned) {
+            lastError = mapServerError("chat_banned")
+        }
         appendMessage(
             id = id,
             message = DmMessage(
-                id = messageNewId(), text = text.trim(), fromMe = true,
+                id = messageNewId(), text = shownText, fromMe = true,
                 time = messageNowTime(), kind = DmKind.TEXT,
                 serverId = response.messageId,
             ),
-            lastMessage = text.trim(),
+            lastMessage = shownText,
         )
         return true
     }

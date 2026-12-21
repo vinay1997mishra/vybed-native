@@ -517,6 +517,13 @@ data class SendRoomMessageResponse(
     val ok: Boolean = false,
     @SerialName("message")
     val message: RoomMessageRow? = null,
+    // First abusive message (2026-12-21): sent masked (201) and
+    // chat banned 2 hours at once — app toasts immediately.
+    @SerialName("chat_banned")
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val chatBanned: Boolean = false,
+    @SerialName("banned_until")
+    val bannedUntil: Long? = null,
     @SerialName("error")
     val error: String? = null,
 )

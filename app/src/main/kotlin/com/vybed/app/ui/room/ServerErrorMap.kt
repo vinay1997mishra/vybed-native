@@ -46,6 +46,12 @@ fun mapServerError(raw: String?): String {
         return SERVER_ERROR_ROOM_GONE
     }
 
+    // Chat ban (typing abuse, 2026-12-21) before the room-ban
+    // branch: clear 2-hour message, first abusive message itself.
+    if (lower.contains("chat_banned") || lower.contains("chat banned")) {
+        return SERVER_ERROR_CHAT_BANNED
+    }
+
     // Banned before locked/occupied: a banned user gets the ban
     // message even if the sentence also names a seat.
     if (lower.contains("banned") ||
@@ -92,6 +98,10 @@ const val SERVER_ERROR_ROOM_GONE: String =
 
 /** "This seat is occupied." (no seat number in the server string). */
 const val SERVER_ERROR_SEAT_OCCUPIED: String = "This seat is occupied."
+
+/** "Your chat is banned for 2 hours." */
+const val SERVER_ERROR_CHAT_BANNED: String =
+    "Your chat is banned for 2 hours."
 
 /** "You are banned from this room." */
 const val SERVER_ERROR_BANNED: String = "You are banned from this room."

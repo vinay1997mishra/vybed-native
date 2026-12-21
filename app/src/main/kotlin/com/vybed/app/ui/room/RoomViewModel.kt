@@ -3925,13 +3925,25 @@ internal suspend fun syncSendRoomMessage(
     roomId: String,
     userId: String,
     text: String,
-): RoomCallResult =
-    syncRoomResult(
-        api = api,
-        call = { it.sendRoomMessage(roomId, userId, text) },
-        isOk = { it.ok },
-        errorOf = { it.error },
-    )
+): RoomCallResult {
+    val backend = api ?: return RoomCallResult.LocalOnly
+    val response = try {
+        backend.sendRoomMessage(roomId, userId, text)
+    } catch (_: Exception) {
+        return RoomCallResult.Failed(null)
+    } ?: return RoomCallResult.Failed(null)
+    // First abusive message (2026-12-21): it went masked and the
+    // 2-hour chat ban started now — surface the ban notice at
+    // once through the same small-notice path as a failure.
+    if (response.ok && response.chatBanned) {
+        return RoomCallResult.Failed("chat_banned")
+    }
+    return if (response.ok) {
+        RoomCallResult.Ok
+    } else {
+        RoomCallResult.Failed(response.error)
+    }
+}
 
 /** Flutter `_clearRoomChat` — `POST /api/rooms/:id/messages/clear`. */
 internal suspend fun syncClearRoomChat(
