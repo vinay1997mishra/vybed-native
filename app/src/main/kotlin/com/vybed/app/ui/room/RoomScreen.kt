@@ -2117,6 +2117,8 @@ private fun JeevantShowOverlay(
                 durationMillis = if (show.isLucky) {
                     if (show.count > 1) LUCKY_STREAM_TOTAL_MS
                     else LUCKY_GIFT_FLIGHT_MS
+                } else if (isGoldenTeaCupSingle(show.gift.id, show.count)) {
+                    GOLDEN_TEA_CUP_SHOW_MS
                 } else {
                     3_200
                 },
@@ -2133,13 +2135,15 @@ private fun JeevantShowOverlay(
         return
     }
     val p = progress.value
+    val goldenTeaCup = isGoldenTeaCupSingle(show.gift.id, show.count)
     // Pop-in (0-18%), hold, then flight up + fade (78-100%).
     val popScale = when {
         p < 0.18f -> 0.35f + (p / 0.18f) * 0.75f
         p < 0.30f -> 1.10f - ((p - 0.18f) / 0.12f) * 0.10f
         else -> 1.0f
     }
-    val flight = ((p - 0.78f) / 0.22f).coerceIn(0f, 1f)
+    val flightStart = if (goldenTeaCup) 0.86f else 0.78f
+    val flight = ((p - flightStart) / (1f - flightStart)).coerceIn(0f, 1f)
     val alpha = (1f - flight).coerceIn(0f, 1f)
     val rainTier = jeevantRainTier(show.unitCoinCost, show.multiplier)
     Box(modifier = Modifier.fillMaxSize()) {
