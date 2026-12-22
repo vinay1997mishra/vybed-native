@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,12 +28,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +101,15 @@ internal const val BIG_GIFT_COIN_THRESHOLD: Long = 200_000L
 
 /** Pure rule: is this gift a BIG gift? Price strictly OVER the threshold. */
 internal fun isBigGift(coinCost: Long): Boolean = coinCost > BIG_GIFT_COIN_THRESHOLD
+
+/** Golden Tea Cup (Mr. Wrong, 2026-12-22): x1 par bada centre show. */
+const val GOLDEN_TEA_CUP_GIFT_ID: String = "golden-tea-cup"
+const val GOLDEN_TEA_CUP_SHOW_MS: Int = 5_800
+const val GOLDEN_TEA_CUP_VISIBLE_MS: Long = 6_000L
+const val GOLDEN_TEA_CUP_WIDTH_FRACTION: Float = 0.86f
+
+fun isGoldenTeaCupSingle(giftId: String, count: Int): Boolean =
+    giftId == GOLDEN_TEA_CUP_GIFT_ID && count <= 1
 
 /** Counting-strip milestones: the strip turns gold on these counts. */
 val JEEVANT_MILESTONES: Set<Int> =
@@ -607,26 +621,44 @@ fun JeevantGiftFallback(giftName: String, sizeDp: Float) {
 @Composable
 fun JeevantBigGift(show: JeevantGiftShow, modifier: Modifier = Modifier) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
-    val fraction = jeevantGiftWidthFraction(
-        show.isLucky,
-        show.unitCoinCost,
-        show.multiplier,
-    )
+    val goldenTeaCup = isGoldenTeaCupSingle(show.gift.id, show.count)
+    val fraction = if (goldenTeaCup) {
+        GOLDEN_TEA_CUP_WIDTH_FRACTION
+    } else {
+        jeevantGiftWidthFraction(
+            show.isLucky,
+            show.unitCoinCost,
+            show.multiplier,
+        )
+    }
     val sizeDp = screenWidthDp * fraction
     val size = sizeDp.dp
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         if (shouldPlaySvga(show.gift.svgaKey, show.gift.coinCost)) {
             var loadFailed by remember(show.id) { mutableStateOf(false) }
+            var svgaReady by remember(show.id) { mutableStateOf(false) }
             val url = remember(show.id) { svgaUrlForKey(show.gift.svgaKey) }
             if (loadFailed || url.isBlank()) {
                 JeevantGiftPhotoOrFallback(show, sizeDp)
             } else {
+                // SVGA load hote hue cup photo saaf dikhe; ready hote
+                // hi photo hat jaye, do cup kabhi nahi.
+                if (goldenTeaCup && !svgaReady) {
+                    Box(
+                        modifier = Modifier
+                            .offset(y = (sizeDp * 0.10f).dp)
+                            .alpha(1f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        JeevantGiftPhotoOrFallback(show, sizeDp * 0.887f)
+                    }
+                }
                 androidx.compose.runtime.key(show.id) {
                     SvgaGiftView(
                         url = url,
                         modifier = Modifier.size(size),
                         onLoadFailed = { loadFailed = true },
-                        onReady = {},
+                        onReady = { svgaReady = true },
                     )
                 }
             }
@@ -650,6 +682,58 @@ fun JeevantBigGift(show: JeevantGiftShow, modifier: Modifier = Modifier) {
         } else {
             JeevantGiftPhotoOrFallback(show, sizeDp)
         }
+        if (goldenTeaCup) {
+            GoldenTeaSteamHeart(
+                sizeDp = sizeDp * 0.42f,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
+    }
+}
+
+/**
+ * Steam heart above the Golden Tea Cup (Mr. Wrong, 2026-12-22:
+ * bhaap se heart banta hua dikhna chahiye). Drawn over the SVGA
+ * so the heart is always saaf visible while the cup holds centre.
+ */
+@Composable
+private fun GoldenTeaSteamHeart(sizeDp: Float, modifier: Modifier = Modifier) {
+    val pulse = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            pulse.animateTo(1f, tween(durationMillis = 900))
+            pulse.animateTo(0f, tween(durationMillis = 900))
+        }
+    }
+    val scale = 0.92f + pulse.value * 0.14f
+    Canvas(
+        modifier = modifier
+            .size(sizeDp.dp)
+            .scale(scale)
+            .alpha(0.95f),
+    ) {
+        val w = size.width
+        val h = size.height
+        val heart = Path().apply {
+            moveTo(w * 0.50f, h * 0.88f)
+            cubicTo(w * 0.08f, h * 0.58f, w * 0.06f, h * 0.30f, w * 0.24f, h * 0.18f)
+            cubicTo(w * 0.38f, h * 0.09f, w * 0.48f, h * 0.16f, w * 0.50f, h * 0.28f)
+            cubicTo(w * 0.52f, h * 0.16f, w * 0.62f, h * 0.09f, w * 0.76f, h * 0.18f)
+            cubicTo(w * 0.94f, h * 0.30f, w * 0.92f, h * 0.58f, w * 0.50f, h * 0.88f)
+            close()
+        }
+        drawPath(
+            path = heart,
+            color = Color(0xFFFF7EB6),
+            style = Stroke(width = w * 0.075f, cap = StrokeCap.Round),
+            alpha = 0.55f,
+        )
+        drawPath(
+            path = heart,
+            color = Color.White,
+            style = Stroke(width = w * 0.038f, cap = StrokeCap.Round),
+            alpha = 0.96f,
+        )
     }
 }
 

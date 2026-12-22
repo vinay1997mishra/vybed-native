@@ -901,7 +901,7 @@ class RoomViewModel(
             _jeevantShows.value = addJeevantShowParallel(
                 _jeevantShows.value, show, maxParallel = 24,
             )
-            launchShowTimeout(show.id)
+            launchShowTimeout(show)
         }
         _jeevantStrips.value = if (accumulateStrip) {
             accumulateJeevantStrip(_jeevantStrips.value, show, maxStrips = 24)
@@ -953,9 +953,16 @@ class RoomViewModel(
     }
 
     /** Big show auto-clear (~3.4s); a confirmed show re-arms it. */
-    private fun launchShowTimeout(showId: String) {
+    private fun launchShowTimeout(show: JeevantGiftShow) {
+        val showId = show.id
         viewModelScope.launch {
-            delay(JEEVANT_SHOW_VISIBLE_MS)
+            delay(
+                if (isGoldenTeaCupSingle(show.gift.id, show.count)) {
+                    GOLDEN_TEA_CUP_VISIBLE_MS
+                } else {
+                    JEEVANT_SHOW_VISIBLE_MS
+                },
+            )
             // Only clear if this exact show is still the optimistic/
             // confirmed one on screen — a newer show has its own id.
             _jeevantShows.value = removeJeevantShow(_jeevantShows.value, showId)

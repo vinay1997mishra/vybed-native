@@ -204,4 +204,13 @@ class GiftJeevantTest {
         assertTrue(isJeevantMilestone(700))
         assertFalse(isJeevantMilestone(31))
     }
+    @Test
+    fun goldenTeaCupSingleGetsFullCentreShowComboStaysFast() {
+        assertTrue(isGoldenTeaCupSingle("golden-tea-cup", 1))
+        assertFalse(isGoldenTeaCupSingle("golden-tea-cup", 120))
+        assertFalse(isGoldenTeaCupSingle("glass-balloon", 1))
+        assertEquals(5_800, GOLDEN_TEA_CUP_SHOW_MS)
+        assertEquals(6_000L, GOLDEN_TEA_CUP_VISIBLE_MS)
+        assertEquals(0.86f, GOLDEN_TEA_CUP_WIDTH_FRACTION)
+    }
 }
